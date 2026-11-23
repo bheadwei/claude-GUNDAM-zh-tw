@@ -37,11 +37,8 @@
       "Bash(yum:*)",
       "Bash(apt:*)",
       "Bash(winget:*)",
-      "Read(*)",
-      "Write(*)",
-      "Edit(*)",
-      "Glob(*)",
-      "Grep(*)",
+      "Write(./**)",
+      "Edit(./**)",
       "Bash(bash:*)",
       "Bash(sh:*)",
       "Bash(chmod:*)"

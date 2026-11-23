@@ -61,6 +61,7 @@ red='\033[38;2;255;85;85m'
 yellow='\033[38;2;230;200;0m'
 white='\033[38;2;220;220;220m'
 magenta='\033[38;2;180;140;255m'
+track='\033[38;2;60;60;60m'
 dim='\033[2m'
 reset='\033[0m'
 
@@ -106,10 +107,10 @@ build_bar() {
             for ((i=0; i<filled; i++)); do f+="●"; done
             for ((i=0; i<empty; i++)); do e+="○"; done
             printf "${col}${f}${dim}${e}${reset}" ;;
-        solid)       # ▐██░░▌ 實心條 + 外框
+        solid)       # ███ 實心條，空的部分用深灰實心塊（░ 在 Windows Terminal 會畫成網點）
             for ((i=0; i<filled; i++)); do f+="█"; done
-            for ((i=0; i<empty; i++)); do e+="░"; done
-            printf "${dim}▐${reset}${col}${f}${dim}${e}▌${reset}" ;;
+            for ((i=0; i<empty; i++)); do e+="█"; done
+            printf "${col}${f}${track}${e}${reset}" ;;
         squares)     # ■□ 粗方塊
             for ((i=0; i<filled; i++)); do f+="■"; done
             for ((i=0; i<empty; i++)); do e+="□"; done
