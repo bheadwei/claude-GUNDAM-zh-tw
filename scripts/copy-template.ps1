@@ -57,6 +57,7 @@ $excludeDirs = @(
     'tmp',
     'workshop',
     '.github',
+    '.playwright-mcp',
     # .claude 子目錄
     'taskmaster-data',
     'qa-history',
@@ -118,6 +119,11 @@ foreach ($dir in $excludeDirs) {
 # copy-template.sh 的 EXCLUDES（"/scripts/"）要一致
 $robocopyArgs += '/XD'
 $robocopyArgs += (Join-Path $sourcePath 'scripts')
+
+# 根目錄 pic\：模板 repo 本機的截圖暫存（已 gitignore）。同樣錨定根目錄，專案自己的 pic\ 不能被誤排。
+# copy-template.sh 的 EXCLUDES（"/pic/"）要一致
+$robocopyArgs += '/XD'
+$robocopyArgs += (Join-Path $sourcePath 'pic')
 
 # 模板自己的測試（hook 測試、skill 壓力測試題）：只服務模板開發，專案用不到。
 # 同樣用完整路徑錨定，'tests' 這個名字在專案其他位置也常見。

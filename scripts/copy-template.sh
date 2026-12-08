@@ -91,6 +91,11 @@ EXCLUDES=(
 
     # 模板開發工作目錄（不該帶到新專案）
     "workshop/"
+    # 模板 repo 本機的截圖暫存（已 gitignore）；錨定根目錄，專案自己的 pic/ 不能被誤排。
+    # copy-template.ps1 一樣用完整路徑 /XD
+    "/pic/"
+    # Playwright MCP 沒給檔名時的截圖輸出目錄
+    ".playwright-mcp/"
 
     # 模板自身的 CI（專案的 CI 是專案自己的事；想沿用手動複製即可）
     ".github/"
