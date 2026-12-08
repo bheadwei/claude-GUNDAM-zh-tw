@@ -22,6 +22,8 @@
 
 > `.claude/hooks/*.sh` 與 `statusline.sh` 皆為 bash 腳本。Windows 原生 PowerShell 無法執行，**必須裝 Git Bash**。
 
+> 想在 Claude 需要你（權限確認、問問題、長任務做完）時收到系統通知：見 `.claude/guides/WORKFLOW.md`「需要你時的通知」。
+
 ### 開新專案
 
 ```bash

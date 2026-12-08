@@ -4,7 +4,7 @@
 
 | 層 | 數量 | 何時生效 | 可否略過 |
 |---|---|---|---|
-| **Hooks** | 10 | 事件觸發，機器執行 | 只有明確逃生門 |
+| **Hooks** | 11 | 事件觸發，機器執行 | 只有明確逃生門 |
 | **Rules** | 6 | 每個 session 全量載入 | 否（但靠模型遵守） |
 | **Skills** | 30 | 情境觸發，按需載入 | 是（需被想起來） |
 | **Commands** | 29 | 使用者主動叫 | — |
@@ -229,6 +229,7 @@ PreToolUse 閘門攔截（.current-task-mode 不存在）
 | Agent 完成 | `post-agent-report.sh` | 把 pending handoff 注入對話，提示接下一棒；**非同步啟動的 agent 記下報告期望，交由延後稽核** |
 | 寫檔後 | `post-write.sh` | 記錄 WBS 變更歷史；**文件影響偵測**（改到 API／schema／對外介面時記進 `.doc-impact` 並提醒一次）；寫 wbs／plan／架構文件或程式碼檔時在背景重產專案圖解（程式碼檔節流 30 秒） |
 | Context 將壓縮 | `pre-compact.sh` | 自動快照 |
+| 我在等你回應／長回合做完 | `attention-notify.sh` | 權限確認、AskUserQuestion 約 6 秒沒回答、MCP 要輸入 →「需要你回應」；回合 ≥ 30 秒做完 →「做完了」。回 OSC 777 給 terminal，本機轉成系統通知，不搶焦點（設定見下方「需要你時的通知」） |
 
 ### 閘門的逃生門
 
@@ -240,6 +241,7 @@ PreToolUse 閘門攔截（.current-task-mode 不存在）
 | `PITFALL_GATE=off` | 只關坑閘門，保留任務模式閘門 |
 | `DOC_SYNC_GATE=off` | 只關文件影響偵測與 `/verify` 的文件關卡 |
 | `REPORT_AUDIT=off` | 只關 agent 報告稽核 |
+| `ATTENTION_NOTIFY=off` | 關掉「需要你時的通知」（放使用者層 `~/.claude/settings.json` 的 `env`，見下方小節） |
 
 ### 坑閘門：同一個坑不踩第二次
 
@@ -365,6 +367,46 @@ worktree 裡連 plan 都沒有，agent 不知道要實作什麼。
 
 完整程序（建立、派工、合併順序、清理判準）見 `worktree-orchestration` skill。
 入口有兩個：`/task-next` 的平行選項（WBS 驅動）與 `/worktree`（臨時隔離）。
+
+### 需要你時的通知
+
+Claude 要你按權限確認、問你問題、或做完一輪長任務時，`attention-notify.sh` 回一段 OSC 777 給
+Claude Code，Claude Code 寫進自己的 terminal，再由 VS Code 擴充套件轉成系統通知。
+**不把視窗拉到最上層**，所以你在別的程式打字時按鍵不會誤打進確認畫面。
+這一節是設定步驟的唯一來源；hook 的行為細節見 `.claude/hooks/README.md`。
+
+**需要**：Claude Code v2.1.141 以上（`terminalSequence` 從這版開始）。
+
+**1. 裝擴充套件**：VS Code 裝 `tangentyh.vscode-terminal-osc-notifier-enhanced`
+（Terminal Notification Enhanced）。用 Remote-SSH 連到 VM 時，裝在**本機**（Windows 那端）VS Code 就收得到
+（2026-12-08 實測）。建議開 `terminalNotification.skipWhenActive`：你正在看那個 terminal 時不跳。
+
+**2. 不用設定就生效**。要關掉或改門檻，放**使用者層 `~/.claude/settings.json` 的 `env`**：
+
+```json
+{
+  "env": {
+    "ATTENTION_NOTIFY": "off",
+    "ATTENTION_NOTIFY_MIN_SEC": "60"
+  }
+}
+```
+
+| 變數 | 預設 | 效果 |
+|---|---|---|
+| `ATTENTION_NOTIFY` | （開） | `off` 關掉全部通知 |
+| `ATTENTION_NOTIFY_MIN_SEC` | `30` | 回合至少幾秒才發「做完了」；`0` 表示每輪都發；不是純數字就用 30 |
+
+- 「使用者層」指**跑 Claude Code 的那台機器**：Remote-SSH 時是 VM 上的 `~/.claude/settings.json`；
+  在 Windows 本機跑時是 `%USERPROFILE%\.claude\settings.json`
+- **不是專案的 `.env` 檔**：hook 不讀 `.env`。Claude Code 只把 settings 的 `env` 傳進 hook
+- 放使用者層而不是專案 `.claude/settings.json`：通知是個人偏好，專案設定會進版控、影響全隊
+
+**3. 別跟內建通知同時開**：Claude Code 內建通知（`/config` 的 `preferredNotifChannel`）也開著的話，
+同一件事會收到兩則。擇一：關掉內建，或設 `ATTENTION_NOTIFY=off`。
+
+**不會通知的情況**：subagent 做完、Claude 閒置等輸入（`idle_prompt`，跟「做完了」是同一件事）、
+短於門檻的回合、6 秒內就回答的 AskUserQuestion。
 
 ### Skills（按需載入）
 

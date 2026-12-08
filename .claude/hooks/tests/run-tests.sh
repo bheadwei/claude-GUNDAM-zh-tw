@@ -6486,6 +6486,135 @@ fi
 expect_eq "現況分頁不拆檔：templates/overview/ 沒有 now.js" no "$([ -e "$HOOK_DIR/../templates/overview/now.js" ] && echo yes || echo no)"
 
 # =========================================================================
+section "attention-notify.sh — 需要你時發通知（terminalSequence）"
+# =========================================================================
+# Claude 等人時回一行 {"terminalSequence":"ESC]777;notify;<標題>;<本文>BEL"}；不呼叫 jq。
+AN_BOX="$SANDBOX/an/shop"
+AN_TM="$AN_BOX/.claude/taskmaster-data"
+AN_NEED=$'\e]777;notify;Claude Code · shop;需要你回應\a'
+
+an_reset() { rm -rf "$SANDBOX/an"; mkdir -p "$AN_BOX"; }
+# an_run <payload> [ENV=VAL ...]：CLAUDE_PROJECT_DIR 預設是 $AN_BOX，可用 AN_DIR 換
+an_run() {
+    local payload="$1"; shift
+    printf '%s' "$payload" | env CLAUDE_PROJECT_DIR="${AN_DIR:-$AN_BOX}" "$@" bash "$HOOK_DIR/attention-notify.sh" 2>/dev/null
+}
+an_seq() { printf '%s' "$1" | jq -r '.terminalSequence // empty' 2>/dev/null; }
+an_notif() { printf '{"hook_event_name":"Notification","session_id":"s1","notification_type":"%s","message":"Claude needs your permission to use Bash"}' "$1"; }
+
+an_reset
+out=$(an_run "$(an_notif permission_prompt)"); rc=$?
+expect_eq "Notification permission_prompt：terminalSequence 是「需要你回應」、標題帶資料夾名" "$AN_NEED" "$(an_seq "$out")"
+expect_eq "Notification permission_prompt：stdout 只有一行、是 JSON 物件、exit 0" "1|true|0" \
+    "$(printf '%s' "$out" | grep -c '')|$(printf '%s' "$out" | jq -e 'type == "object"' 2>/dev/null)|$rc"
+expect_eq "Notification elicitation_dialog：同樣是「需要你回應」" "$AN_NEED" "$(an_seq "$(an_run "$(an_notif elicitation_dialog)")")"
+for an_t in idle_prompt auth_success elicitation_complete elicitation_response; do
+    out=$(an_run "$(an_notif "$an_t")"); rc=$?
+    expect_eq "Notification $an_t：不通知、exit 0" "|0" "$out|$rc"
+done
+out=$(an_run '{"hook_event_name":"Notification","session_id":"s1","message":"x"}'); rc=$?
+expect_eq "Notification 沒有 notification_type：不通知、exit 0" "|0" "$out|$rc"
+expect_empty "PreToolUse AskUserQuestion：不通知（不接這個事件，誤接也不發）" \
+    "$(an_run '{"hook_event_name":"PreToolUse","session_id":"s1","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Q"}]}}')"
+expect_eq "message 裡跳脫過的 \\\"notification_type\\\":\\\"idle_prompt\\\" 騙不了判斷" "$AN_NEED" \
+    "$(an_seq "$(an_run '{"hook_event_name":"Notification","session_id":"s1","message":"x \"notification_type\":\"idle_prompt\" y","notification_type":"permission_prompt"}')")"
+
+an_odd="$SANDBOX/an/"$'a;b"c\\d\e\n'
+mkdir -p "$an_odd"
+an_s=$(an_seq "$(AN_DIR="$an_odd" an_run "$(an_notif permission_prompt)")")
+expect_eq "資料夾名含 ; \" \\ ESC 換行：標題清成 Claude Code · abcd" $'\e]777;notify;Claude Code · abcd;需要你回應\a' "$an_s"
+an_mid=""; [ ${#an_s} -ge 2 ] && an_mid=${an_s:1:${#an_s}-2}
+an_semi=${an_s//[^;]/}
+expect_eq "清理後：開頭 ESC 與結尾 BEL 之外沒有控制字元、; 恰好 3 個" "no|3" \
+    "$(case "$an_mid" in *[[:cntrl:]]*) echo yes ;; *) echo no ;; esac)|${#an_semi}"
+expect_eq "資料夾名以數字開頭（2026app）：標題照寫" $'\e]777;notify;Claude Code · 2026app;需要你回應\a' \
+    "$(an_seq "$(AN_DIR="$SANDBOX/an/2026app" an_run "$(an_notif permission_prompt)")")"
+expect_eq "CLAUDE_PROJECT_DIR 是 Windows 寫法 C:\\work\\shop：標題取 shop" "$AN_NEED" \
+    "$(an_seq "$(AN_DIR='C:\work\shop' an_run "$(an_notif permission_prompt)")")"
+
+out=$(an_run "$(an_notif permission_prompt)" ATTENTION_NOTIFY=off); rc=$?
+expect_eq "ATTENTION_NOTIFY=off：不通知、exit 0" "|0" "$out|$rc"
+an_ref=$(an_run "$(an_notif permission_prompt)")
+out=$(env CLAUDE_PROJECT_DIR="$AN_BOX" PATH=/nonexistent /bin/bash "$HOOK_DIR/attention-notify.sh" 2>&1 <<< "$(an_notif permission_prompt)")
+expect_eq "PATH 裡什麼都沒有（沒有 jq、沒有外部指令）：輸出逐字相同、stderr 為空" "$an_ref" "$out"
+for an_in in '' 'this is {not json' '[1,2]'; do
+    out=$(an_run "$an_in"); rc=$?
+    expect_eq "輸入「${an_in:-（空）}」：不輸出、exit 0" "|0" "$out|$rc"
+done
+
+# --- 回合計時：UserPromptSubmit 寫計時檔、Stop 讀了算回合長度
+AN_DONE=$'\e]777;notify;Claude Code · shop;做完了\a'
+an_ups()  { printf '{"hook_event_name":"UserPromptSubmit","session_id":"%s","prompt":"hi"}' "$1"; }
+an_stop() { printf '{"hook_event_name":"Stop","session_id":"%s","stop_hook_active":false}' "$1"; }
+an_turn() { mkdir -p "$AN_TM"; printf '%s\n' "$(( $(date +%s) - $2 ))" > "$AN_TM/.attention-turn-$1"; }   # <sid> <幾秒前>
+an_has()  { [ -f "$AN_TM/.attention-turn-$1" ] && echo yes || echo no; }
+
+an_reset
+out=$(an_run "$(an_ups s1)")
+expect_empty "UserPromptSubmit：不輸出（stdout 會被當成 context 注入）" "$out"
+an_v=$(cat "$AN_TM/.attention-turn-s1" 2>/dev/null)
+expect_eq "UserPromptSubmit：計時檔是純數字、與現在相差 ≤ 2 秒" yes \
+    "$([[ $an_v =~ ^[0-9]+$ ]] && (( $(date +%s) - an_v <= 2 && an_v - $(date +%s) <= 2 )) && echo yes || echo no)"
+
+an_turn s1 45
+expect_eq "回合 45 秒 + Stop：通知「做完了」" "$AN_DONE" "$(an_seq "$(an_run "$(an_stop s1)")")"
+expect_eq "Stop 之後計時檔被刪掉" no "$(an_has s1)"
+an_turn s1 10
+out=$(an_run "$(an_stop s1)")
+expect_eq "回合 10 秒 + Stop：不通知、計時檔仍被刪掉" "|no" "$out|$(an_has s1)"
+an_turn s1 30
+expect_eq "回合恰好 30 秒（預設門檻含等於）：通知" "$AN_DONE" "$(an_seq "$(an_run "$(an_stop s1)")")"
+an_turn s1 0
+expect_eq "ATTENTION_NOTIFY_MIN_SEC=0、回合 0 秒：通知" "$AN_DONE" "$(an_seq "$(an_run "$(an_stop s1)" ATTENTION_NOTIFY_MIN_SEC=0)")"
+an_turn s1 45
+expect_eq "ATTENTION_NOTIFY_MIN_SEC=abc 退回 30：45 秒通知" "$AN_DONE" "$(an_seq "$(an_run "$(an_stop s1)" ATTENTION_NOTIFY_MIN_SEC=abc)")"
+an_turn s1 10
+expect_empty "ATTENTION_NOTIFY_MIN_SEC=abc 退回 30：10 秒不通知" "$(an_run "$(an_stop s1)" ATTENTION_NOTIFY_MIN_SEC=abc)"
+an_turn s1 45
+an_run "$(an_stop s1)" >/dev/null
+expect_empty "同一回合第二次 Stop：不再通知" "$(an_run "$(an_stop s1)")"
+out=$(an_run "$(an_stop s1)"); rc=$?
+expect_eq "沒有計時檔 + Stop：不通知、exit 0" "|0" "$out|$rc"
+mkdir -p "$AN_TM"; printf 'abc\n' > "$AN_TM/.attention-turn-s1"
+expect_empty "計時檔內容不是數字：不通知" "$(an_run "$(an_stop s1)")"
+an_turn s1 -100
+expect_empty "計時檔在未來（時間倒退）：不通知" "$(an_run "$(an_stop s1)")"
+an_turn s1 45; an_turn s2 5
+out=$(an_run "$(an_stop s2)")
+expect_eq "s1 回合 45 秒、s2 5 秒，對 s2 送 Stop：不通知、s1 的計時檔還在" "|yes" "$out|$(an_has s1)"
+
+an_reset
+an_run "$(an_ups '../../evil')" >/dev/null
+expect_eq "session_id 是 ../../evil：只寫 taskmaster-data/.attention-turn-evil、外面沒有多出檔案" "yes|" \
+    "$(an_has evil)|$(find "$SANDBOX/an" -type f ! -path "$AN_TM/*" 2>/dev/null)"
+an_reset
+an_run "$(an_ups '')" >/dev/null
+expect_eq "session_id 是空字串：計時檔用 nosid" yes "$(an_has nosid)"
+
+an_reset
+AN_WT="$AN_BOX/.claude/worktrees/wt-a"
+mkdir -p "$AN_BOX/.git" "$AN_WT/src"
+printf 'gitdir: %s/.git/worktrees/wt-a\n' "$AN_BOX" > "$AN_WT/.git"
+an_run "$(printf '{"hook_event_name":"UserPromptSubmit","session_id":"s1","cwd":"%s/src","prompt":"hi"}' "$AN_WT")" >/dev/null
+expect_eq "cwd 在 worktree 子目錄：計時檔寫在主 checkout、worktree 裡沒有" "yes|no" \
+    "$(an_has s1)|$([ -e "$AN_WT/.claude/taskmaster-data/.attention-turn-s1" ] && echo yes || echo no)"
+
+an_reset
+an_run "$(an_ups s1)" ATTENTION_NOTIFY=off >/dev/null
+expect_eq "ATTENTION_NOTIFY=off + UserPromptSubmit：不產生計時檔" no "$(an_has s1)"
+
+# --- settings.json 接線：async 時 Claude Code 不送 terminalSequence，所以 Notification／Stop 必須同步
+AN_SET="$HOOK_DIR/../settings.json"
+an_wire() { jq -c "[.hooks.$1[]?.hooks[] | select(.command | contains(\"attention-notify.sh\"))]" "$AN_SET"; }
+expect_eq "settings.json：Notification、Stop、UserPromptSubmit 各一條 attention-notify.sh" "1|1|1" \
+    "$(an_wire Notification | jq length)|$(an_wire Stop | jq length)|$(an_wire UserPromptSubmit | jq length)"
+expect_eq "settings.json：PreToolUse、SubagentStop、PostToolUse 沒有 attention-notify.sh" "0|0|0" \
+    "$(an_wire PreToolUse | jq length)|$(an_wire SubagentStop | jq length)|$(an_wire PostToolUse | jq length)"
+expect_eq "settings.json：Notification、Stop 的接線同步（沒有 async）且 timeout ≤ 5" "true|true" \
+    "$(an_wire Notification | jq 'all(has("async") | not) and all(.timeout != null and .timeout <= 5)')|$(an_wire Stop | jq 'all(has("async") | not) and all(.timeout != null and .timeout <= 5)')"
+expect_eq "settings.json：UserPromptSubmit 的接線 async: true（只寫計時檔）" true "$(an_wire UserPromptSubmit | jq 'all(.async == true)')"
+
+# =========================================================================
 section "全體 hooks — 語法與健壯性"
 # =========================================================================
 for h in "$HOOK_DIR"/*.sh; do

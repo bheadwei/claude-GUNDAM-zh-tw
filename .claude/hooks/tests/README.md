@@ -45,6 +45,7 @@ process spawn 是主要成本。**看起來像掛住其實只是慢**：用背�
 | 平行 agent 閘門 | 14 | 有 in-flight 就擋、deny-once、`isolation: worktree\|remote` 放行、in-flight 歸零後下一批重新受檢、舊格式紀錄（無 `agent_id`）忽略、兩個逃生門、**攔截訊息的推薦**（不乾淨／沒有帶 `files:` 的 plan → 序列化；乾淨 → worktree） |
 | **非同步派工的完成時機** | 13 | 走真的 `agent-monitor.sh`（不造假 JSONL）：`PreToolUse` 不記帳、派工返回只記 `agent_start`、**只有 `SubagentStop` 才沖銷 in-flight**、`agent_type` 空字串仍沖銷、沒見過的 `agent_id` 不轉負、同步完成的 agent 淨變化 0 |
 | **post-bash 失敗事件** | 21 | **`settings.json` 把 `post-bash.sh` 接在 `PostToolUse` 與 `PostToolUseFailure` 兩處**（真正的 bug 在接線）；payload 一律照官方 `PostToolUseFailure` 形狀（無 `tool_response`、頂層 `error`）：衝突的 merge／cherry-pick 記錄並導向 `conflict-resolver`、合併成功但後段指令失敗仍記錄、失敗的 grep／merge-base 不誤記、`--abort` 失敗不清單、用**真的衝突中 repo** 驗 `ls-files -u` 判定、失敗事件累加踩坑計數 |
+| **attention-notify 通知** | 41 | `terminalSequence` 逐字比對（標題帶資料夾名）、只有 `permission_prompt`／`elicitation_dialog` 通知、跳脫過的字串騙不了 bash 正則、標題清掉控制字元與 `;"\`、Windows 路徑取最後一段、`PATH` 清空時輸出逐字相同（零外部行程）、回合計時門檻含等於、計時檔讀完即刪、`session_id` 不能逃出 `taskmaster-data/`；**直接驗 `settings.json`：Notification／Stop 同步、UserPromptSubmit async、不接 PreToolUse** |
 | 全體 hooks | 12 | 語法可解析、空 payload 不爆炸 |
 
 > 上面兩區分工刻意不同：「平行 agent 閘門」測**閘門怎麼讀帳**，
