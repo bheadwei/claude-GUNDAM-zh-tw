@@ -68,7 +68,7 @@ toast（沿用原版設定，只是鍵名前綴由 `terminalNotification.` 改�
 | macOS | 有 | 沒有 |
 | Linux | 有 | 沒有 |
 
-macOS／Linux 沒做拉視窗：沒有同等的、不需要額外權限的做法可以依視窗標題找到並拉起視窗，也沒有機器可以實測。
+macOS／Linux 沒做拉視窗：macOS 沒有機器可以實測；Linux 的視窗管理器（尤其 Wayland）多半會擋程式搶焦點，行為無法保證。寫了卻驗不了的程式不放進來。
 
 Windows 拉視窗的流程：用 PowerShell 載入 user32，依視窗標題找發出通知的那個 VS Code 視窗並拉到最上層。對不到唯一視窗、或腳本出錯時，改用 `vscode://` deep link，這只在前景是別的 VS Code 視窗、或這個視窗自己被最小化時有效。
 
