@@ -1,11 +1,10 @@
 .git/
-.github/
 .vscode/
 .agents/
-AGENTS.md
 .gitignore
 node_modules/**
 src/**
+test/**
 out/**
 scripts/**
 tsconfig.json

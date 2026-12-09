@@ -1411,6 +1411,8 @@ else
 fi
 [ ! -e "$NEWPROJ/app/scripts/sync-ui-sources.sh" ] && ok "新專案沒有 scripts/sync-ui-sources.sh" \
     || ng "新專案沒有 scripts/sync-ui-sources.sh" "不存在" "存在"
+[ ! -e "$NEWPROJ/app/tools" ] && ok "新專案沒有 tools/（擴充套件不複製）" \
+    || ng "新專案沒有 tools/（擴充套件不複製）" "不存在" "存在"
 # 根目錄 scripts/ 整個不帶（專案有自己的 scripts/），但錨定要對：.claude/scripts/ 必須還在
 [ ! -e "$NEWPROJ/app/scripts/check-counts.sh" ] && ok "新專案沒有根目錄 scripts/check-counts.sh" \
     || ng "新專案沒有根目錄 scripts/check-counts.sh" "不存在" "存在"

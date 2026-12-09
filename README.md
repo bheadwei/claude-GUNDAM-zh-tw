@@ -22,7 +22,7 @@
 
 > `.claude/hooks/*.sh` 與 `statusline.sh` 皆為 bash 腳本。Windows 原生 PowerShell 無法執行，**必須裝 Git Bash**。
 
-> 想在 Claude 需要你（權限確認、問問題、長任務做完）時收到系統通知：見 `.claude/guides/WORKFLOW.md`「需要你時的通知」。
+> 想在 Claude 需要你（權限確認、問問題、長任務做完）時收到系統通知與把 VS Code 拉到最上層：見 `.claude/guides/WORKFLOW.md`「需要你時的通知」。
 
 ### 開新專案
 
@@ -35,7 +35,7 @@ powershell -ExecutionPolicy Bypass -File scripts\copy-template.ps1 D:\projects\m
 ```
 
 複製腳本會自動排除 `settings.local.json`、`taskmaster-data/`、`logs/`、`sessions/`、
-`context/`、`coordination/`、`workshop/`、根目錄 `scripts/`（模板自己的維護腳本）與本 repo 的
+`context/`、`coordination/`、`workshop/`、根目錄 `scripts/`（模板自己的維護腳本）、根目錄 `tools/`（VS Code 擴充套件，每台電腦裝一次）與本 repo 的
 `CLAUDE.md`——手動 `cp -r` 會把這些專案專屬資料一起帶走，造成新專案被舊資料污染。
 
 ```bash

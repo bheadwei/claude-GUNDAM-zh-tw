@@ -1,102 +1,105 @@
-> 改自 [tangentyh/vscode-terminal-osc-notifier-enhanced](https://github.com/tangentyh/vscode-terminal-osc-notifier-enhanced)（MIT，commit fadd632475c43fa65cd94357d8170a07426ebfd8，v0.1.6）。設定與指令命名空間已由 `terminalNotification.*` 改為 `claudeAttention.*`，舊設定不會自動帶過來。以下其餘內容為原版說明，待整理。
+# Claude Attention
 
-![Terminal Notification Enhanced banner](images/banner.png)
+Claude Code 需要你時（權限確認、問問題、做完了），發 Windows 通知，並可把發出通知的 VS Code 視窗拉到最上層。
 
-# Terminal Notification Enhanced
+改自 [tangentyh/vscode-terminal-osc-notifier-enhanced](https://github.com/tangentyh/vscode-terminal-osc-notifier-enhanced)（commit `fadd632475c43fa65cd94357d8170a07426ebfd8`，v0.1.6，MIT）。原作者 Pan Wenbo 的署名在 `LICENSE`。
 
-Turn terminal messages into native system notifications you can click to jump back to the right terminal.
+> **風險：你在打字時視窗突然跳上來，你按下的 `Enter` 可能直接核准權限確認畫面的預設選項。**
+> 不放心就把 `claudeAttention.raiseWindow.events` 拿掉 `permission`，或把 `claudeAttention.raiseWindow.enabled` 設成 `false`。
 
-- Stay in the editor and never miss long-running tasks. 🔔
-- Click once to focus the exact integrated terminal that sent the alert. 🖱️
-- Works the same with local and remote terminals over SSH. 🌐
+## 它做什麼
 
-> **This is a fork** of [Terminal Notification](https://github.com/wbopan/vscode-terminal-osc-notifier) by Pan Wenbo, with additional fixes and features — macOS notification fixes, reliable click-to-focus via a `vscode://` deep link, and new settings like sound and timeout. See the [changelog](https://github.com/tangentyh/vscode-terminal-osc-notifier-enhanced/blob/main/CHANGELOG.md) for everything that has changed since the fork.
+Claude Code 的 hook（`.claude/hooks/attention-notify.sh`）在需要你時送 OSC 777 到 terminal，標題 `Claude Code · <專案名>`，本文三句：
 
-![Screenshot of notification and highlighted terminal](images/screenshot.png)
+| 本文 | 分類 | 時機 |
+|---|---|---|
+| `需要你確認` | `permission` | 權限確認 |
+| `有問題要你回答` | `question` | AskUserQuestion 約 6 秒沒回答、MCP 要你輸入 |
+| `做完了` | `done` | 回合至少 30 秒才結束（hook 端門檻 `ATTENTION_NOTIFY_MIN_SEC`） |
 
-## What you get
+擴充套件解析這段 OSC，發 toast；在 Windows 上另外依視窗標題把發出通知的那個 VS Code 視窗拉到最上層。
 
-- Support for two common notification escape sequences: `OSC 9;<message>` and `OSC 777;notify;<title>;<message>`.
-- Native notifications on macOS, Windows, and Linux, with a VS Code fallback when the OS cannot send clicks back.
-- tmux passthrough handled automatically, so sequences forwarded by tmux still work.
+## 安裝
 
-> Tip: Many build tools, test runners, and cloud development tools can emit these sequences to announce status.
+1. 裝在**本機**（Windows 那端）的 VS Code。擴充套件是 `extensionKind: ["ui"]`，Remote-SSH 視窗也會跑在本機端。
+2. 用 Remote-SSH 時，在檔案總管對 VM 上的 `vscode-claude-attention-0.1.0.vsix` 按右鍵，選 `Install Extension VSIX`，會裝到「LOCAL - INSTALLED」，不需要先下載到 Windows。本機 VS Code 則用 `Extensions: Install from VSIX...`。
+3. **移除 `tangentyh.vscode-terminal-osc-notifier-enhanced`**，否則同一件事會跳兩則 toast。
+4. 設定放**本機 VS Code 的使用者設定**（不是 VM 的設定、不是專案 `.env`）。hook 端的開關（`ATTENTION_NOTIFY=off`、`ATTENTION_NOTIFY_MIN_SEC`）放跑 Claude Code 那台機器的 `~/.claude/settings.json` 的 `env`，見 `.claude/guides/WORKFLOW.md`「需要你時的通知」。
 
-## Quick start
+## 設定
 
-1. Install **Terminal Notification Enhanced** from the VS Code Marketplace or sideload the `.vsix`.
-2. Run a command that emits a supported sequence from your terminal.
-3. Click the notification to focus the emitting terminal tab in VS Code.
+拉視窗：
 
-### Examples you can try
+| 設定 | 預設 | 說明 |
+|---|---|---|
+| `claudeAttention.raiseWindow.enabled` | `true` | `false` 就不拉視窗，只發 toast |
+| `claudeAttention.raiseWindow.events` | `["permission","question","done"]` | 哪些事件要拉視窗 |
 
-```sh
-# Simple body-only notification (OSC 9)
-printf '\e]9;Build finished\e\\'        # ST terminator
-# or
-printf '\e]9;Build finished\a'          # BEL terminator
-
-# Title + body (OSC 777)
-printf '\e]777;notify;Nightly Tests;All suites passed\a'
-
-# Through tmux passthrough
-printf '\ePtmux;\e\e]777;notify;Deploy;Production complete\a\e\\'
+```json
+{
+  "claudeAttention.raiseWindow.enabled": true,
+  "claudeAttention.raiseWindow.events": ["question", "done"]
+}
 ```
 
-## What are “OSC sequences”?
+toast（沿用原版設定，只是鍵名前綴由 `terminalNotification.` 改成 `claudeAttention.`，預設值不變，舊設定不會自動帶過來）：
 
-OSC stands for Operating System Command. It is a family of escape sequences that terminals interpret as requests, such as setting a window title or asking for a desktop notification. This extension listens to the shell execution stream exposed by VS Code and turns the two sequences above into notifications.
+| 新鍵名 | 原版鍵名 | 預設 | 說明 |
+|---|---|---|---|
+| `claudeAttention.preferOsNotifications` | `terminalNotification.preferOsNotifications` | `true` | 用系統通知；`false` 只用 VS Code 內的通知 |
+| `claudeAttention.notifierPath` | `terminalNotification.notifierPath` | 空 | 只有 macOS：指定 terminal-notifier 2.x 的路徑，改了要重載視窗 |
+| `claudeAttention.showVsCodeNotification` | `terminalNotification.showVsCodeNotification` | `true` | 系統通知之外也跳 VS Code 內的通知 |
+| `claudeAttention.ignoreProgressOsc9_4` | `terminalNotification.ignoreProgressOsc9_4` | `true` | 忽略 `OSC 9;4`（進度回報） |
+| `claudeAttention.skipWhenActive` | `terminalNotification.skipWhenActive` | `false` | VS Code 有焦點且正是發出通知的那個 terminal 時不跳（建議開） |
+| `claudeAttention.sound` | `terminalNotification.sound` | `default` | 通知音；空字串或 `none` 表示無聲 |
+| `claudeAttention.soundOsx` / `soundWindows` | `terminalNotification.soundOsx` / `soundWindows` | 空 | 各平台覆寫 `sound` |
+| `claudeAttention.timeout` | `terminalNotification.timeout` | `0` | 系統通知幾秒後自動消失；`0` 不自動消失；Windows 不支援自訂 |
 
-## Remote and tmux
+指令：
 
-- Remote: Works with VS Code Remote over SSH because parsing happens on the client side in the editor.
-- tmux: The extension unwraps tmux passthrough so that sequences forwarded by tmux continue to be recognized.
+- `Claude Attention: Enable`／`Disable`：暫停或恢復解析 terminal 輸出。
+- `Claude Attention：3 秒後測試拉視窗`（`claudeAttention.testRaise`）：叫出指令選單執行後，切到別的視窗，3 秒後看這個 VS Code 視窗有沒有被拉上來。
 
-## Settings
+## 平台支援
 
-All settings live under **Terminal Notification Enhanced** (`terminalNotification.*`).
+| 平台 | toast | 拉視窗 |
+|---|---|---|
+| Windows | 有 | 有（只有這個平台實測過） |
+| macOS | 有 | 沒有 |
+| Linux | 有 | 沒有 |
 
-- `terminalNotification.preferOsNotifications` default true. Use native OS notifications. Disable to use VS Code toasts only.
-- `terminalNotification.notifierPath` default empty (macOS only). Absolute path to a `terminal-notifier` >= 2.x binary. An external binary is used **only** when this is set; otherwise the legacy copy bundled with node-notifier is used. Requires a window reload to take effect.
-- `terminalNotification.showVsCodeNotification` default true. Show a VS Code toast alongside OS notifications.
-- `terminalNotification.ignoreProgressOsc9_4` default true. Ignore `OSC 9;4` progress updates to reduce noise.
-- `terminalNotification.skipWhenActive` default false. Skip the notification when VS Code is focused and the emitting terminal is the currently active terminal. Useful for REPL-style tools (e.g. Claude Code) that emit OSC 9 on every response — no notification needed when you are already watching the terminal.
-- `terminalNotification.sound` default `default`. Play a sound with the OS notification. macOS: system sound names like `Glass`, `Ping`, `Hero`, `Submarine`, or `default` for the system default. Windows: `IM`, `Mail`, `Reminder`, `SMS`, etc. Linux: not supported. Set to empty (or `none`) for no sound.
-- `terminalNotification.soundOsx` / `terminalNotification.soundWindows` default empty. Platform-specific overrides for `terminalNotification.sound`, applied instead of the base value when set. Sound names differ per platform, so these let a Settings Sync'd configuration pick a valid sound on each OS. Accept the same values as the base setting plus `none` for no sound; leave empty to inherit the base setting. There is no `soundLinux` — Linux notifications cannot play sounds.
-- `terminalNotification.timeout` default `0`. Seconds an OS notification stays visible before it is auto-dismissed. `0` means no timeout: notifications remain until you click or dismiss them (where the platform supports it). On macOS with the bundled legacy notifier, clicks are only forwarded while the helper process is alive, so it always runs with a numeric timeout — your value when set, otherwise an internal 1-hour window; after that window the notification is removed and clicks fall back to the `vscode://` deep link. Windows does not support custom durations.
+macOS／Linux 沒做拉視窗：沒有同等的、不需要額外權限的做法可以依視窗標題找到並拉起視窗，也沒有機器可以實測。
 
-Commands:
+Windows 拉視窗的流程：用 PowerShell 載入 user32，依視窗標題找發出通知的那個 VS Code 視窗並拉到最上層。對不到唯一視窗、或腳本出錯時，改用 `vscode://` deep link，這只在前景是別的 VS Code 視窗、或這個視窗自己被最小化時有效。
 
-- **Notification: Enable** — resume parsing terminal output.
-- **Notification: Disable** — pause parsing without unloading the extension.
+## 疑難排解
 
-## Compatibility
+- **看 Output**：View → Output，右上選「Claude Attention」，拉視窗的過程與錯誤都記在這裡。
+- **Output 出現 `腳本錯誤`**：公司電腦的 AppLocker 或 PowerShell Constrained Language Mode 會擋 `Add-Type`。擴充套件會自動改用 deep link，但 deep link 只在前景是別的 VS Code 視窗、或自己被最小化時有效；前景是瀏覽器之類的其他程式時拉不上來，只剩 toast。
+- **視窗拉不上來**：先用 `claudeAttention.testRaise` 測，切到別的視窗等 3 秒。再看 Output。
+- **跳兩則 toast**：沒移除 `tangentyh.vscode-terminal-osc-notifier-enhanced`，或 Claude Code 內建通知也開著（見 WORKFLOW.md）。
 
-- VS Code 1.93 or newer.
-- Shell Integration must be enabled in your integrated terminal. This is the default for supported shells.
-
-### macOS
-
-macOS notifications are sent with [`terminal-notifier`](https://github.com/julienxx/terminal-notifier):
-
-1. **The legacy copy bundled with node-notifier** (default). It supports click-to-focus of the exact terminal tab, but it must never receive `-sender`; on recent macOS versions (13+) that combination hangs forever inside a permission request, which is why this extension no longer passes `-sender` on any backend. Clicks are only forwarded while the helper process is alive, so it always runs with a numeric timeout: your `terminalNotification.timeout` when set, otherwise an internal 1-hour window (default `0`). During that window clicks focus the terminal directly; the notification is removed when the window closes. Clicks after the window — or on notifications older than the most recent one — fall back to a persisted `vscode://` deep link. The link is resolved through `vscode.env.asExternalUri`, which stamps it with the sending window's ID, so VS Code delivers it to the originating window even when another VS Code window is frontmost; it requires the extension to be installed in that window.
-2. **A modern terminal-notifier >= 2.x**, used only if you point `terminalNotification.notifierPath` at one, e.g. Homebrew's `/usr/local/bin/terminal-notifier` or `/opt/homebrew/bin/terminal-notifier`. Clicking a banner activates VS Code and focuses the originating window and terminal tab through the same `vscode://` deep link as the bundled backend (2.x supports `-open` alongside `-activate`).
-
-For the most reliable experience on recent macOS versions: `brew install terminal-notifier`, then set `terminalNotification.notifierPath` to its path.
-
-### Notes and limitations
-
-- Some Linux environments cannot route notification click events back to the app. The extension opens a deep link to return focus to the right terminal as a fallback.
-- Icons shown in OS notifications follow the host platform’s rules.
-
-## Development
+## 測試
 
 ```sh
-npm install
-npm run watch   # or: npm run compile
-# press F5 in VS Code to launch an Extension Development Host
+npm test
 ```
 
-## License
+## 重建 vsix
 
-MIT © Pan Wenbo
+`.vsix` 是建置產物但進版控；**改了 `src/`、`media/` 或 `package.json` 就要重打包並一起 commit**，否則 repo 裡的 vsix 與原始碼不一致。
+
+```sh
+# Node 24（開發時用 v24.13.0）
+cd tools/vscode-claude-attention
+npm ci
+npm test
+npx --yes @vscode/vsce@4.1.1 package --allow-missing-repository -o vscode-claude-attention-0.1.0.vsix
+```
+
+改 `version` 時，輸出檔名跟著改，並刪掉舊的 `.vsix`，資料夾裡只留最新一版；`.claude/guides/WORKFLOW.md` 與本檔的安裝說明也寫了檔名，一併改。
+`vscode:prepublish` 會先 typecheck、build、複製 node-notifier 的 vendor 執行檔，所以 vsix 內含這些執行檔（Windows toast 用的 SnoreToast 等）。
+
+## 授權
+
+MIT。上游：<https://github.com/tangentyh/vscode-terminal-osc-notifier-enhanced>，commit `fadd632475c43fa65cd94357d8170a07426ebfd8`。原作者 Pan Wenbo 的版權宣告保留在 `LICENSE`。

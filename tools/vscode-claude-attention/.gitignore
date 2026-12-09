@@ -4,7 +4,6 @@ node_modules/
 # Build output
 out/
 dist/
-*.vsix
 
 # Logs and diagnostics
 logs/

@@ -125,6 +125,11 @@ $robocopyArgs += (Join-Path $sourcePath 'scripts')
 $robocopyArgs += '/XD'
 $robocopyArgs += (Join-Path $sourcePath 'pic')
 
+# 根目錄 tools\：VS Code 擴充套件（Claude Attention）每台電腦裝一次，不隨專案走。錨定根目錄，專案自己的 tools\ 不受影響。
+# copy-template.sh 的 EXCLUDES（"/tools/"）要一致
+$robocopyArgs += '/XD'
+$robocopyArgs += (Join-Path $sourcePath 'tools')
+
 # 模板自己的測試（hook 測試、skill 壓力測試題）：只服務模板開發，專案用不到。
 # 同樣用完整路徑錨定，'tests' 這個名字在專案其他位置也常見。
 # copy-template.sh 的 EXCLUDES、update-template.{sh,ps1} 要一致

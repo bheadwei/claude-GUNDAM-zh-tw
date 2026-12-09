@@ -94,6 +94,8 @@ EXCLUDES=(
     # 模板 repo 本機的截圖暫存（已 gitignore）；錨定根目錄，專案自己的 pic/ 不能被誤排。
     # copy-template.ps1 一樣用完整路徑 /XD
     "/pic/"
+    # VS Code 擴充套件（Claude Attention）每台電腦裝一次，不隨專案走；錨定根目錄，專案自己的 tools/ 不受影響
+    "/tools/"
     # Playwright MCP 沒給檔名時的截圖輸出目錄
     ".playwright-mcp/"
 

@@ -229,7 +229,7 @@ PreToolUse 閘門攔截（.current-task-mode 不存在）
 | Agent 完成 | `post-agent-report.sh` | 把 pending handoff 注入對話，提示接下一棒；**非同步啟動的 agent 記下報告期望，交由延後稽核** |
 | 寫檔後 | `post-write.sh` | 記錄 WBS 變更歷史；**文件影響偵測**（改到 API／schema／對外介面時記進 `.doc-impact` 並提醒一次）；寫 wbs／plan／架構文件或程式碼檔時在背景重產專案圖解（程式碼檔節流 30 秒） |
 | Context 將壓縮 | `pre-compact.sh` | 自動快照 |
-| 我在等你回應／長回合做完 | `attention-notify.sh` | 權限確認 →「需要你確認」；AskUserQuestion 約 6 秒沒回答、MCP 要輸入 →「有問題要你回答」；回合 ≥ 30 秒做完 →「做完了」。回 OSC 777 給 terminal，本機轉成系統通知，不搶焦點（設定見下方「需要你時的通知」） |
+| 我在等你回應／長回合做完 | `attention-notify.sh` | 權限確認 →「需要你確認」；AskUserQuestion 約 6 秒沒回答、MCP 要輸入 →「有問題要你回答」；回合 ≥ 30 秒做完 →「做完了」。回 OSC 777 給 terminal，本機的 Claude Attention 擴充套件轉成系統通知；要不要把視窗拉到最上層由擴充套件決定（設定見下方「需要你時的通知」） |
 
 ### 閘門的逃生門
 
@@ -371,17 +371,48 @@ worktree 裡連 plan 都沒有，agent 不知道要實作什麼。
 ### 需要你時的通知
 
 Claude 要你按權限確認、問你問題、或做完一輪長任務時，`attention-notify.sh` 回一段 OSC 777 給
-Claude Code，Claude Code 寫進自己的 terminal，再由 VS Code 擴充套件轉成系統通知。
-**不把視窗拉到最上層**，所以你在別的程式打字時按鍵不會誤打進確認畫面。
-這一節是設定步驟的唯一來源；hook 的行為細節見 `.claude/hooks/README.md`。
+Claude Code，Claude Code 寫進自己的 terminal，再由本 repo 的 VS Code 擴充套件 Claude Attention
+轉成系統通知，並可選擇把發出通知的 VS Code 視窗拉到最上層（只有 Windows）。
+這一節是設定步驟的唯一來源；hook 的行為細節見 `.claude/hooks/README.md`，擴充套件細節見
+`tools/vscode-claude-attention/README.md`。
+
+> **風險：你在打字時視窗突然跳上來，你按下的 `Enter` 可能直接核准權限確認畫面的預設選項。**
+> 不放心就把 `claudeAttention.raiseWindow.events` 拿掉 `permission`，或把 `claudeAttention.raiseWindow.enabled` 設成 `false`。
+
+三種通知的本文：
+
+| 本文 | 時機 |
+|---|---|
+| `需要你確認` | 權限確認 |
+| `有問題要你回答` | AskUserQuestion 約 6 秒沒回答、MCP 要你輸入 |
+| `做完了` | 回合至少 30 秒才結束（門檻見下方 `ATTENTION_NOTIFY_MIN_SEC`） |
 
 **需要**：Claude Code v2.1.141 以上（`terminalSequence` 從這版開始）。
 
-**1. 裝擴充套件**：VS Code 裝 `tangentyh.vscode-terminal-osc-notifier-enhanced`
-（Terminal Notification Enhanced）。用 Remote-SSH 連到 VM 時，裝在**本機**（Windows 那端）VS Code 就收得到
-（2026-12-08 實測）。建議開 `terminalNotification.skipWhenActive`：你正在看那個 terminal 時不跳。
+**1. 裝擴充套件**：裝本 repo 的 `tools/vscode-claude-attention/vscode-claude-attention-0.1.0.vsix`，
+裝在**本機**（Windows 那端）的 VS Code，Remote-SSH 視窗也一樣。做法（2026-12-09 實測）：
+在 Remote-SSH 視窗的檔案總管對 VM 上的 `.vsix` 按右鍵，選 `Install Extension VSIX`，就會裝到
+「LOCAL - INSTALLED」，不用先下載到 Windows。本機視窗則用擴充套件面板的 `Install from VSIX...`。
+**裝了要移除 `tangentyh.vscode-terminal-osc-notifier-enhanced`**，否則同一件事會跳兩則 toast。
 
-**2. 不用設定就生效**。要關掉或改門檻，放**使用者層 `~/.claude/settings.json` 的 `env`**：
+**2. 拉視窗設定**：放**本機 VS Code 的使用者設定**（Windows 那端，不是 VM 的設定、也不是專案 `.env`）：
+
+| 設定 | 預設 | 效果 |
+|---|---|---|
+| `claudeAttention.raiseWindow.enabled` | `true` | `false` 就不拉視窗，只發 toast |
+| `claudeAttention.raiseWindow.events` | `["permission","question","done"]` | 哪些事件要拉：`permission`＝需要你確認、`question`＝有問題要你回答、`done`＝做完了 |
+
+```json
+{
+  "claudeAttention.raiseWindow.enabled": true,
+  "claudeAttention.raiseWindow.events": ["question", "done"]
+}
+```
+
+toast 本身的設定（`claudeAttention.skipWhenActive`、`sound`、`timeout` 等）沿用原版，見擴充套件 README。
+建議開 `claudeAttention.skipWhenActive`：你正在看那個 terminal 時不跳。
+
+**3. hook 端不用設定就生效**。要關掉或改門檻，放**使用者層 `~/.claude/settings.json` 的 `env`**：
 
 ```json
 {
@@ -402,7 +433,7 @@ Claude Code，Claude Code 寫進自己的 terminal，再由 VS Code 擴充套件
 - **不是專案的 `.env` 檔**：hook 不讀 `.env`。Claude Code 只把 settings 的 `env` 傳進 hook
 - 放使用者層而不是專案 `.claude/settings.json`：通知是個人偏好，專案設定會進版控、影響全隊
 
-**3. 別跟內建通知同時開**：Claude Code 內建通知（`/config` 的 `preferredNotifChannel`）也開著的話，
+**4. 別跟內建通知同時開**：Claude Code 內建通知（`/config` 的 `preferredNotifChannel`）也開著的話，
 同一件事會收到兩則。擇一：關掉內建，或設 `ATTENTION_NOTIFY=off`。
 
 **不會通知的情況**：subagent 做完、Claude 閒置等輸入（`idle_prompt`，跟「做完了」是同一件事）、
