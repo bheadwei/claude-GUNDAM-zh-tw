@@ -1,0 +1,116 @@
+{
+    "name": "vscode-terminal-osc-notifier-enhanced",
+    "displayName": "Terminal Notification Enhanced",
+    "description": "Parse Ghostty-style OSC notifications (OSC 9 / OSC 777;notify;title;body) from integrated terminals and send OS/VS Code notifications. Click to focus the originating terminal tab.",
+    "icon": "images/icon.png",
+    "publisher": "tangentyh",
+    "version": "0.1.6",
+    "license": "MIT",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/tangentyh/vscode-terminal-osc-notifier-enhanced.git"
+    },
+    "engines": {
+        "vscode": "^1.93.0"
+    },
+    "categories": [
+        "Other"
+    ],
+    "main": "./dist/extension.js",
+    "extensionKind": [
+        "ui"
+    ],
+    "activationEvents": [
+        "onStartupFinished",
+        "onUri"
+    ],
+    "keywords": [
+        "terminal",
+        "notification",
+        "osc",
+        "osc9",
+        "osc777",
+        "tmux",
+        "ghostty"
+    ],
+    "contributes": {
+        "configuration": {
+            "title": "Terminal Notification Enhanced",
+            "properties": {
+                "terminalNotification.preferOsNotifications": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Send native OS notifications via node-notifier. If false, only VS Code notifications are shown."
+                },
+                "terminalNotification.notifierPath": {
+                    "type": "string",
+                    "default": "",
+                    "description": "macOS only: absolute path to a terminal-notifier >= 2.x binary (e.g. Homebrew's) to use instead of the legacy copy bundled with node-notifier. No external binary is used unless this setting is filled in. Requires a window reload to take effect."
+                },
+                "terminalNotification.showVsCodeNotification": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Also show a VS Code notification with a 'Focus Terminal' action."
+                },
+                "terminalNotification.ignoreProgressOsc9_4": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Ignore OSC 9;4 (progress reports) to avoid conflicts with Ghostty's behavior."
+                },
+                "terminalNotification.skipWhenActive": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Skip the notification when VS Code is focused and the emitting terminal is the currently active terminal. Useful for REPL-style tools (e.g. Claude Code) that emit OSC 9 on every response — you do not need a notification when you are already watching the terminal."
+                },
+                "terminalNotification.sound": {
+                    "type": "string",
+                    "default": "default",
+                    "description": "Sound to play with the OS notification. macOS: system sound names like 'Glass', 'Ping', 'Hero', 'Submarine', or 'default' for the system default. Windows: 'IM', 'Mail', 'Reminder', 'SMS', etc. Linux: not supported. Defaults to playing the system default sound. Leave empty (or set to 'none') for no sound. Platform overrides terminalNotification.soundOsx and terminalNotification.soundWindows take precedence when set."
+                },
+                "terminalNotification.soundOsx": {
+                    "type": "string",
+                    "default": "",
+                    "description": "macOS override for terminalNotification.sound, used instead of the base value when set. macOS system sound names like 'Glass', 'Ping', 'Hero', 'Submarine', 'default' for the system default, or 'none' for no sound. Leave empty to use the base setting."
+                },
+                "terminalNotification.soundWindows": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Windows override for terminalNotification.sound, used instead of the base value when set. Toast sound names like 'IM', 'Mail', 'Reminder', 'SMS', 'default' for the system default, or 'none' for no sound. Leave empty to use the base setting."
+                },
+                "terminalNotification.timeout": {
+                    "type": "number",
+                    "default": 0,
+                    "minimum": 0,
+                    "description": "Seconds an OS notification stays visible before it is auto-dismissed. 0 (default) means no timeout: notifications stay until the user clicks or dismisses them, where the platform supports it. On macOS with the bundled legacy notifier the helper always runs with a numeric timeout (this value when set, otherwise an internal 1-hour window) so clicks focus the terminal in-process; after that window it falls back to the vscode:// deep link. Windows does not support custom durations."
+                }
+            }
+        },
+        "commands": [
+            {
+                "command": "terminalNotification.enable",
+                "title": "Notification: Enable"
+            },
+            {
+                "command": "terminalNotification.disable",
+                "title": "Notification: Disable"
+            }
+        ]
+    },
+    "scripts": {
+        "vscode:prepublish": "npm run typecheck && npm run build",
+        "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node18 --external:vscode --sourcemap --outdir=dist && node scripts/copy-notifier-assets.js",
+        "package": "npx -p @vscode/vsce -y vsce package --no-dependencies",
+        "install:local": "npm run package && code --install-extension \"vscode-terminal-osc-notifier-enhanced-$npm_package_version.vsix\"",
+        "typecheck": "tsc --noEmit",
+        "watch": "node scripts/copy-notifier-assets.js && esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node18 --external:vscode --sourcemap --outdir=dist --watch"
+    },
+    "dependencies": {
+        "node-notifier": "^10.0.1"
+    },
+    "devDependencies": {
+        "@types/node": "^20.11.19",
+        "@types/vscode": "^1.93.0",
+        "esbuild": "^0.28.2",
+        "typescript": "^5.6.3"
+    }
+}
