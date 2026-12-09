@@ -117,6 +117,10 @@
             {
                 "command": "claudeAttention.disable",
                 "title": "Claude Attention: Disable"
+            },
+            {
+                "command": "claudeAttention.testRaise",
+                "title": "Claude Attention：3 秒後測試拉視窗"
             }
         ]
     },

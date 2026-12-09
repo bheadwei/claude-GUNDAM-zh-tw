@@ -73,6 +73,8 @@ export function registerFocusUriHandler(ctx: vscode.ExtensionContext): vscode.Di
             if (uri.path === '/focus') {
                 const tid = new URLSearchParams(uri.query).get('tid') || '';
                 focusTerminalById(tid);
+            } else if (uri.path === '/raise') {
+                console.info('[terminal-notification] raise deep link received');
             }
         }
     });

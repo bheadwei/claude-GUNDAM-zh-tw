@@ -6715,7 +6715,8 @@ AN_CLS="$HOOK_DIR/../../tools/vscode-claude-attention/src/classify.ts"
 an_body() { local s=$1; s=${s%$'\a'}; printf '%s' "${s##*;}"; }
 an_reset
 an_turn s1 45
-an_bodies=("$(an_body "$(an_seq "$(an_run "$(an_stop s1)")")")" \
+an_stop_seq="$(an_seq "$(an_run "$(an_stop s1)")")"
+an_bodies=("$(an_body "$an_stop_seq")" \
     "$(an_body "$(an_aged s1 6 p "$(an_notif permission_prompt)")")" \
     "$(an_body "$(an_aged s1 6 q "$(an_notif permission_prompt)")")")
 an_lbls=("Stop 長回合" "permission_prompt（無標記）" "permission_prompt（帶 q 標記）")
@@ -6727,6 +6728,19 @@ for an_i in 0 1 2; do
         ng "漂移：hook 的 ${an_lbls[$an_i]} 本文出現在 classify.ts" "classify.ts 內有引號包住的「$an_b」" "找不到"
     fi
 done
+
+# 標題同理：hook 輸出的標題以「Claude Code · 」開頭，classify.ts 要有引號包住的 Claude Code
+an_title() { local s=$1; s=${s%$'\a'}; s=${s%;*}; printf '%s' "${s##*;}"; }
+an_t="$(an_title "$an_stop_seq")"
+case "$an_t" in
+    "Claude Code · "*) ok "漂移：hook 的標題「$an_t」以「Claude Code · 」開頭" ;;
+    *) ng "漂移：hook 的標題以「Claude Code · 」開頭" "Claude Code · <專案名>" "$an_t" ;;
+esac
+if grep -qF "'Claude Code'" "$AN_CLS" 2>/dev/null || grep -qF '"Claude Code"' "$AN_CLS" 2>/dev/null; then
+    ok "漂移：classify.ts 有引號包住的 Claude Code"
+else
+    ng "漂移：classify.ts 有引號包住的 Claude Code" "找得到 'Claude Code'" "找不到"
+fi
 
 # =========================================================================
 section "全體 hooks — 語法與健壯性"
