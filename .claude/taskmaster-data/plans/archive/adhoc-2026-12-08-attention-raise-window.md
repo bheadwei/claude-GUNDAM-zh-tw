@@ -3,7 +3,8 @@ wbs_task: "none"
 slug: "attention-raise-window"
 created: "2026-12-08"
 updated: "2026-12-09"
-status: "🔄 進行中"
+status: "✅ 完成"
+archived: "2026-12-09"
 current_phase: 6
 mode: "standard"
 files:
@@ -117,7 +118,7 @@ flowchart LR
 - [x] **請使用者**對 A、B、C 三個方法各做三種情境（在 W1 執行指令後 5 秒內切換）：①切到記事本並持續打字 ②切到 W2 ③把 W1 最小化 — 驗證：**請使用者確認**每一格的結果是「W1 到最上層」「只閃工作列」「跳錯視窗（W2）」「沒反應」之一，九格結果寫成表格放進「發現與決策」
 - [x] **請使用者**從 W2 執行 `probe.raiseB`（或選定的方法），5 秒內切到 W1 — 驗證：**請使用者確認**跳上來的是 W2（每個視窗只拉自己）
 - [x] 依九格結果定案：**第一個三種情境全過的方法**，順序 A → C → B（A 不需要 PowerShell、C 不需要比對標題、B 最後）；都不過 → 回報 `BLOCKED`，附九格表與備案（例如只用 `FlashWindowEx` 閃工作列），由主模型問使用者 — 驗證：「發現與決策」有一筆「拉視窗方法定案」含理由與 PowerShell 耗時
-- [ ] （延到階段 5 收尾：`raise.ps1` 是階段 4 的參考實作）清理：`rm -rf .claude/logs/attention-raise-probe`；**請使用者**在 VS Code 解除安裝 probe — 驗證：`ls .claude/logs/attention-raise-probe` 不存在；使用者確認已移除
+- [x] （2026-12-09 已清：使用者已移除探針、主模型已刪資料夾；原本延到階段 5 收尾：`raise.ps1` 是階段 4 的參考實作）清理：`rm -rf .claude/logs/attention-raise-probe`；**請使用者**在 VS Code 解除安裝 probe — 驗證：`ls .claude/logs/attention-raise-probe` 不存在；使用者確認已移除
 - **預估**：2h（含等使用者操作）
 - **驗收**：
   - 從 W1 觸發、W2 在前景 → 使用者確認 W1 到最上層、W2 沒有被拉（選定的方法）
@@ -158,18 +159,18 @@ flowchart LR
 
 ### 階段 3: 擴充套件改名、通知分類與設定 ✅
 - **依賴**：階段 1, 2
-- [ ] 改身分，避免跟原版衝突：`package.json` 的 `name` → `vscode-claude-attention`、`publisher` → `claude-gundam`、`displayName` → `Claude Attention（Terminal Notification Enhanced 改版）`、`description` 寫明改自原版、`version` → `0.1.0`；`extensionKind` 確定為 `["ui"]`（F1）；`contributes.configuration` 的鍵從原版命名空間（F4，例如 `terminalNotification.*`）改成 `claudeAttention.*`、後綴與預設值不變；`contributes.commands` 的 id 同樣改 `claudeAttention.*`；程式裡讀設定、註冊指令的字串一併改；URI handler 的 authority 跟著新的 extension id 走 — 驗證：`(cd tools/vscode-claude-attention && npm test)`
-- [ ] `LICENSE` 原文不動（保留原作者著作權行，F6）；`README.md` 先寫一段「改自 tangentyh/vscode-terminal-osc-notifier-enhanced（MIT，commit <SHA>）」，其餘留給階段 5
-- [ ] 新增設定：
+- [x] 改身分，避免跟原版衝突：`package.json` 的 `name` → `vscode-claude-attention`、`publisher` → `claude-gundam`、`displayName` → `Claude Attention（Terminal Notification Enhanced 改版）`、`description` 寫明改自原版、`version` → `0.1.0`；`extensionKind` 確定為 `["ui"]`（F1）；`contributes.configuration` 的鍵從原版命名空間（F4，例如 `terminalNotification.*`）改成 `claudeAttention.*`、後綴與預設值不變；`contributes.commands` 的 id 同樣改 `claudeAttention.*`；程式裡讀設定、註冊指令的字串一併改；URI handler 的 authority 跟著新的 extension id 走 — 驗證：`(cd tools/vscode-claude-attention && npm test)`
+- [x] `LICENSE` 原文不動（保留原作者著作權行，F6）；`README.md` 先寫一段「改自 tangentyh/vscode-terminal-osc-notifier-enhanced（MIT，commit <SHA>）」，其餘留給階段 5
+- [x] 新增設定：
   - `claudeAttention.raiseWindow.enabled`：boolean，預設 `true`，說明寫明「打字中視窗跳上來，Enter 可能核准權限確認的預設選項」
   - `claudeAttention.raiseWindow.events`：array，`items.enum` = `["permission","question","done"]`（`enumDescriptions`：權限確認／問問題（AskUserQuestion、MCP 要你輸入）／做完了），`uniqueItems: true`，預設三個全選
-- [ ] 新增不 import `vscode` 的純邏輯模組 `src/classify.<ext>`（`<ext>` 跟原版語言，F5）：
+- [x] 新增不 import `vscode` 的純邏輯模組 `src/classify.<ext>`（`<ext>` 跟原版語言，F5）：
   - `classify({title, body})`：標題等於 `Claude Code` 或以 `Claude Code · ` 開頭，且本文**整串等於**三句之一才分類（`需要你確認`→`permission`、`有問題要你回答`→`question`、`做完了`→`done`），否則 `null`
   - `readRaiseConfig(raw)`：系統邊界的設定驗證；`enabled` 不是 boolean → `true`；`events` 不是陣列 → 三個全選；陣列裡不認得的值丟掉
   - `shouldRaise(category, config, {windowFocused})`：`category` 非 null、`enabled`、`events` 含它、而且視窗目前**沒有**焦點才回 `true`
-- [ ] 接進原版處理 OSC 777 的地方：toast 照原版行為（含 `skipWhenActive` 等設定）；`classify` ＋ `shouldRaise` 的結果先只寫進 Output 頻道「Claude Attention」（拉視窗在階段 4 接）
-- [ ] 單元測試放 `tools/vscode-claude-attention/test/`，用 Node 內建 test runner（`node --test`；原版若已有測試方式就沿用，F5），`package.json` 的 `scripts.test` 指向它
-- [ ] `run-tests.sh`：①attention-notify 節加「hook 與擴充套件的本文對得上」漂移測試 ②`_changed_rule` 在 `*.md|docs/*…` 那行**之後**加 `tools/vscode-claude-attention/*) echo "=attention-notify" ;;`（改擴充套件只跑 attention-notify 節，README 仍走 `*.md` 的 NONE）
+- [x] 接進原版處理 OSC 777 的地方：toast 照原版行為（含 `skipWhenActive` 等設定）；`classify` ＋ `shouldRaise` 的結果先只寫進 Output 頻道「Claude Attention」（拉視窗在階段 4 接）
+- [x] 單元測試放 `tools/vscode-claude-attention/test/`，用 Node 內建 test runner（`node --test`；原版若已有測試方式就沿用，F5），`package.json` 的 `scripts.test` 指向它
+- [x] `run-tests.sh`：①attention-notify 節加「hook 與擴充套件的本文對得上」漂移測試 ②`_changed_rule` 在 `*.md|docs/*…` 那行**之後**加 `tools/vscode-claude-attention/*) echo "=attention-notify" ;;`（改擴充套件只跑 attention-notify 節，README 仍走 `*.md` 的 NONE）
 - **預估**：2h
 - **驗收**：
   - `classify({title:"Claude Code · shop", body:"需要你確認"})` → `"permission"`；`"有問題要你回答"` → `"question"`；`"做完了"` → `"done"`
@@ -189,21 +190,21 @@ flowchart LR
 
 ### 階段 4: 拉視窗（Windows） ✅
 - **依賴**：階段 1, 3
-- [ ] **以下為 2026-12-09 依階段 1 定案 B 改寫的版本**（原本「C 為主、B 備援」與 deep link 參數的寫法作廢；理由見「發現與決策」2026-12-09）
-- [ ] `media/raise-window.ps1`（只用 ASCII；Windows PowerShell 5.1 讀無 BOM 檔用 ANSI）：
+- [x] **以下為 2026-12-09 依階段 1 定案 B 改寫的版本**（原本「C 為主、B 備援」與 deep link 參數的寫法作廢；理由見「發現與決策」2026-12-09）
+- [x] `media/raise-window.ps1`（只用 ASCII；Windows PowerShell 5.1 讀無 BOM 檔用 ANSI）：
   - 讀 `$env:CLAUDE_ATTN_HINTS`（以換行分隔的標題提示）、`$env:CLAUDE_ATTN_CODE_PID`（extension host 的 `process.ppid`，即 VS Code 主行程）
   - user32 P/Invoke（`Add-Type`）：`EnumWindows`、`IsWindowVisible`、`GetWindowText(Length)`、`GetWindowThreadProcessId`、`GetForegroundWindow`、`SetForegroundWindow`、`ShowWindow`、`IsIconic`、`keybd_event`
   - 找視窗：只看 pid 等於 `CLAUDE_ATTN_CODE_PID` 的可見、有標題的頂層視窗（**不呼叫 `Get-Process`**，階段 1 量到它吃約 2 秒）；標題用 ` - ` 切段，**某一段整段等於** hint 才算命中（大小寫敏感，不用 `-like`、不用 `Contains`）；hint 依序試，第一個剛好命中一個視窗的才用
   - 拉：`IsIconic` → `ShowWindow(h, 9)`；plain `SetForegroundWindow` → 等 150 ms → `GetForegroundWindow` 比對；不同才 Alt（`keybd_event(0x12,…)` 按下放開）再試一次
   - 最後印一行 JSON：`{"ok":bool,"method":"plain|alt|none","matches":N}`（`none`＝沒有剛好一個命中，`matches` 是最後一個 hint 的命中數）
-- [ ] `src/raise-windows.ts`（純邏輯，不 import `vscode`，依賴全部注入）：
+- [x] `src/raise-windows.ts`（純邏輯，不 import `vscode`，依賴全部注入）：
   - `windowTitleHints(workspaceName)` → `[name]`，若尾端有 ` [...]` 再加去掉它的資料夾名；空或 undefined → `[]`
   - `buildRaiseInvocation({scriptPath, hints, codePid, env})` → `{command:"powershell.exe", args:["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File", scriptPath], env:{...env, CLAUDE_ATTN_HINTS: hints.join("\n"), CLAUDE_ATTN_CODE_PID: String(codePid)}, windowsHide:true, timeout:10000}`；動態值只走環境變數
   - `parseRaiseResult(stdout)`：取最後一個非空行解析 JSON；失敗 → `{ok:false, method:"error"}`
   - `createRaiser({platform, execFile, openExternal, log, scriptPath, codePid, env})` 回傳 `raise(hints)`：非 `win32` → 不呼叫 `execFile`，第一次寫一行「此平台不支援拉視窗」（之後不再寫）；`win32` → `execFile` 跑上面的呼叫；錯誤（`ENOENT`、非 0、逾時）只寫 log、不丟例外；結果 `method:"none"`（對不到唯一視窗）→ 呼叫一次 `openExternal()`（extension 端傳入的 deep link，階段 1 的 A）並寫 log 原因；hints 是空陣列 → 直接走 `openExternal`
-- [ ] extension 接線（`src/extension.ts`）：`shouldRaise` 為 true 才呼叫 `raise(windowTitleHints(vscode.workspace.name))`，不 await、不擋 toast；`openExternal` 注入 `() => vscode.env.openExternal(await vscode.env.asExternalUri(<uriScheme>://<extension.id>/raise))`；URI handler 收到 `/raise` 只寫 log、不改焦點（`/focus` 照原版）；Output 那行要反映實際動作（被 `skipWhenActive` 略過的通知記成略過，不要記 `shouldRaise=true` 卻沒拉）
-- [ ] 新增指令 `claudeAttention.testRaise`（title「Claude Attention：3 秒後測試拉視窗」）：等 3 秒後走一次拉視窗（看 `enabled`、不看 `events`、不看焦點），給使用者驗收與排錯用
-- [ ] 階段 3 審查帶過來的兩項：①測試斷言 `src/**/*.ts` 不含 `terminalNotification` ②`run-tests.sh` 漂移測試加標題：hook 實際輸出的標題以 `Claude Code · ` 開頭，且 `classify.ts` 有引號包住的 `Claude Code`
+- [x] extension 接線（`src/extension.ts`）：`shouldRaise` 為 true 才呼叫 `raise(windowTitleHints(vscode.workspace.name))`，不 await、不擋 toast；`openExternal` 注入 `() => vscode.env.openExternal(await vscode.env.asExternalUri(<uriScheme>://<extension.id>/raise))`；URI handler 收到 `/raise` 只寫 log、不改焦點（`/focus` 照原版）；Output 那行要反映實際動作（被 `skipWhenActive` 略過的通知記成略過，不要記 `shouldRaise=true` 卻沒拉）
+- [x] 新增指令 `claudeAttention.testRaise`（title「Claude Attention：3 秒後測試拉視窗」）：等 3 秒後走一次拉視窗（看 `enabled`、不看 `events`、不看焦點），給使用者驗收與排錯用
+- [x] 階段 3 審查帶過來的兩項：①測試斷言 `src/**/*.ts` 不含 `terminalNotification` ②`run-tests.sh` 漂移測試加標題：hook 實際輸出的標題以 `Claude Code · ` 開頭，且 `classify.ts` 有引號包住的 `Claude Code`
 - **預估**：2h
 - **驗收**：
   - `buildRaiseInvocation({scriptPath:"C:\\x\\raise-window.ps1", hints:["x'; Remove-Item C:\\ -Recurse #"], codePid:123, env:{A:"1"}})` → `args` 深相等 `["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File","C:\\x\\raise-window.ps1"]`（所以不含 `Remove-Item`、`-Command`、`-EncodedCommand`）；`env.CLAUDE_ATTN_HINTS` 等於原字串；`env.CLAUDE_ATTN_CODE_PID === "123"`；`env.A === "1"`；`windowsHide` 是 `true`、`timeout` 是 `10000`
@@ -220,18 +221,18 @@ flowchart LR
 
 ### 階段 5: 打包、不複製到新專案、文件 ✅
 - **依賴**：階段 2, 4
-- [ ] `tools/vscode-claude-attention/.vscodeignore` 排除 `test/`、原始碼地圖、開發設定；工具資料夾自己的 `.gitignore` 排除建置中間檔（`node_modules/` 根目錄已涵蓋）；打包 `(cd tools/vscode-claude-attention && npm ci && npm test && npx --yes @vscode/vsce@4.1.1 package --allow-missing-repository -o vscode-claude-attention-0.1.0.vsix)`，**`.vsix` commit 進 repo**，資料夾裡只留最新一版 — 驗證：`unzip -l tools/vscode-claude-attention/vscode-claude-attention-0.1.0.vsix`
-- [ ] （2026-12-09 主模型補）原版附帶檔：刪 `.github/`（上游發佈流程，放在子目錄也不會執行）與 `AGENTS.md`（上游給 AI 的開發說明，命名空間與流程都已過時，留著會誤導）；`CHANGELOG.md` 改成只有本版 `0.1.0` 一筆（改自上游 v0.1.6、改了什麼），並寫一句「之前的歷史見上游 repo」；`images/` 只留 `package.json`／README 有引用的檔 — 驗證：`grep -rn terminalNotification tools/vscode-claude-attention --include='*.md' --include='*.json'` 只剩 README 的新舊鍵名對照表
-- [ ] （2026-12-09 主模型補）README「疑難排解」：公司電腦 AppLocker／Constrained Language Mode 擋 `Add-Type` 時 Output 頻道會出現 `腳本錯誤`，會自動改用 deep link（只在前景是別的 VS Code 視窗或自己被最小化時有效）；怎麼看 Output 頻道「Claude Attention」；`claudeAttention.testRaise` 的用法；拉視窗只在 Windows 實測過
-- [ ] `.gitattributes` 的「二進位檔不處理」區加 `*.vsix binary`
-- [ ] 不複製到新專案：`scripts/copy-template.sh` 的 `EXCLUDES` 在 `"/pic/"` 旁加 `"/tools/"`（錨定根目錄，註解一句：擴充套件每台電腦裝一次、專案自己的 `tools/` 不受影響；ps1 要一致）；`scripts/copy-template.ps1` 在 `pic` 那段旁加 `/XD (Join-Path $sourcePath 'tools')`；`update-template.{sh,ps1}` **不用改**（只同步 `SYNC_CLAUDE_DIRS` 與根目錄 `.gitattributes`，碰不到 `tools/`）——實作時 grep 兩支確認後在「發現與決策」記一筆
-- [ ] `run-tests.sh`：用 `copy-template.sh` 真的建新專案的那組（「新專案沒有 scripts/sync-ui-sources.sh」旁）加一條「新專案沒有 `tools/`」
-- [ ] `tools/vscode-claude-attention/README.md`：安裝（Install from VSIX、裝在哪一端照階段 1、**裝了要移除 `tangentyh.vscode-terminal-osc-notifier-enhanced`，否則 toast 重複**）、設定表（`claudeAttention.raiseWindow.enabled`、`claudeAttention.raiseWindow.events`、沿用原版的 toast 設定及新舊鍵名對照）、Enter 風險、平台支援（Windows 拉視窗；macOS／Linux 只有 toast，理由）、測試（`npm test`）、重建步驟（Node 版本、`npm ci`、`npm test`、`npx --yes @vscode/vsce@4.1.1 package …`、改 `version` 並刪舊 vsix）、授權來源（上游網址、commit SHA、MIT、原作者署名在 `LICENSE`）
-- [ ] `.claude/guides/WORKFLOW.md`「需要你時的通知」改寫：第 1 步改成「裝本 repo 的 `tools/vscode-claude-attention/vscode-claude-attention-0.1.0.vsix`」並寫移除舊套件；新增「拉視窗」設定表與 JSON 範例（VS Code 使用者設定，**本機**那端）；Enter 風險放醒目位置；三句本文對三種情況；「不把視窗拉到最上層」那句刪掉；Hooks 表 `attention-notify.sh` 那列改成三句本文與「拉視窗由擴充套件決定」；「不會通知的情況」保留
-- [ ] `.claude/hooks/README.md`：檔案樹那行與功能表那列改：事件加 `PermissionRequest`（`async: true`，只寫標記）、新對應表、`.attention-perm-<session_id>` 的位置與 60 秒時限、Notification 不刪標記的理由一句、指向擴充套件 README
-- [ ] `.claude/hooks/tests/README.md`：attention-notify 那列的說明補「PermissionRequest 標記、三句本文、本文漂移測試」，案例數寫本節實際數字（全套總數照舊留給 `/verify` 的 `check-counts.sh --tests N`）
-- [ ] `README.md`：第 25 行指標改成「系統通知與把 VS Code 拉到最上層」；第 37–39 行的排除清單加 `tools/`
-- [ ] `bash .claude/scripts/check-counts.sh` — 驗證：exit 0
+- [x] `tools/vscode-claude-attention/.vscodeignore` 排除 `test/`、原始碼地圖、開發設定；工具資料夾自己的 `.gitignore` 排除建置中間檔（`node_modules/` 根目錄已涵蓋）；打包 `(cd tools/vscode-claude-attention && npm ci && npm test && npx --yes @vscode/vsce@4.1.1 package --allow-missing-repository -o vscode-claude-attention-0.1.0.vsix)`，**`.vsix` commit 進 repo**，資料夾裡只留最新一版 — 驗證：`unzip -l tools/vscode-claude-attention/vscode-claude-attention-0.1.0.vsix`
+- [x] （2026-12-09 主模型補）原版附帶檔：刪 `.github/`（上游發佈流程，放在子目錄也不會執行）與 `AGENTS.md`（上游給 AI 的開發說明，命名空間與流程都已過時，留著會誤導）；`CHANGELOG.md` 改成只有本版 `0.1.0` 一筆（改自上游 v0.1.6、改了什麼），並寫一句「之前的歷史見上游 repo」；`images/` 只留 `package.json`／README 有引用的檔 — 驗證：`grep -rn terminalNotification tools/vscode-claude-attention --include='*.md' --include='*.json'` 只剩 README 的新舊鍵名對照表
+- [x] （2026-12-09 主模型補）README「疑難排解」：公司電腦 AppLocker／Constrained Language Mode 擋 `Add-Type` 時 Output 頻道會出現 `腳本錯誤`，會自動改用 deep link（只在前景是別的 VS Code 視窗或自己被最小化時有效）；怎麼看 Output 頻道「Claude Attention」；`claudeAttention.testRaise` 的用法；拉視窗只在 Windows 實測過
+- [x] `.gitattributes` 的「二進位檔不處理」區加 `*.vsix binary`
+- [x] 不複製到新專案：`scripts/copy-template.sh` 的 `EXCLUDES` 在 `"/pic/"` 旁加 `"/tools/"`（錨定根目錄，註解一句：擴充套件每台電腦裝一次、專案自己的 `tools/` 不受影響；ps1 要一致）；`scripts/copy-template.ps1` 在 `pic` 那段旁加 `/XD (Join-Path $sourcePath 'tools')`；`update-template.{sh,ps1}` **不用改**（只同步 `SYNC_CLAUDE_DIRS` 與根目錄 `.gitattributes`，碰不到 `tools/`）——實作時 grep 兩支確認後在「發現與決策」記一筆
+- [x] `run-tests.sh`：用 `copy-template.sh` 真的建新專案的那組（「新專案沒有 scripts/sync-ui-sources.sh」旁）加一條「新專案沒有 `tools/`」
+- [x] `tools/vscode-claude-attention/README.md`：安裝（Install from VSIX、裝在哪一端照階段 1、**裝了要移除 `tangentyh.vscode-terminal-osc-notifier-enhanced`，否則 toast 重複**）、設定表（`claudeAttention.raiseWindow.enabled`、`claudeAttention.raiseWindow.events`、沿用原版的 toast 設定及新舊鍵名對照）、Enter 風險、平台支援（Windows 拉視窗；macOS／Linux 只有 toast，理由）、測試（`npm test`）、重建步驟（Node 版本、`npm ci`、`npm test`、`npx --yes @vscode/vsce@4.1.1 package …`、改 `version` 並刪舊 vsix）、授權來源（上游網址、commit SHA、MIT、原作者署名在 `LICENSE`）
+- [x] `.claude/guides/WORKFLOW.md`「需要你時的通知」改寫：第 1 步改成「裝本 repo 的 `tools/vscode-claude-attention/vscode-claude-attention-0.1.0.vsix`」並寫移除舊套件；新增「拉視窗」設定表與 JSON 範例（VS Code 使用者設定，**本機**那端）；Enter 風險放醒目位置；三句本文對三種情況；「不把視窗拉到最上層」那句刪掉；Hooks 表 `attention-notify.sh` 那列改成三句本文與「拉視窗由擴充套件決定」；「不會通知的情況」保留
+- [x] `.claude/hooks/README.md`：檔案樹那行與功能表那列改：事件加 `PermissionRequest`（`async: true`，只寫標記）、新對應表、`.attention-perm-<session_id>` 的位置與 60 秒時限、Notification 不刪標記的理由一句、指向擴充套件 README
+- [x] `.claude/hooks/tests/README.md`：attention-notify 那列的說明補「PermissionRequest 標記、三句本文、本文漂移測試」，案例數寫本節實際數字（全套總數照舊留給 `/verify` 的 `check-counts.sh --tests N`）
+- [x] `README.md`：第 25 行指標改成「系統通知與把 VS Code 拉到最上層」；第 37–39 行的排除清單加 `tools/`
+- [x] `bash .claude/scripts/check-counts.sh` — 驗證：exit 0
 - **預估**：1.5h
 - **驗收**：
   - `unzip -l` vsix 的清單有 `extension/package.json` 與 `extension/LICENSE`（或 `LICENSE.txt`），沒有 `extension/test/`
@@ -245,18 +246,18 @@ flowchart LR
   - `bash .claude/scripts/check-counts.sh` → exit 0
 - **注意**：`.vsix` 是建置產物進版控——每次改擴充套件程式都要重打包並 commit，否則 repo 裡的 vsix 與原始碼不一致。README 的重建步驟要寫「改了 `src/` 就要重打包」
 
-### 階段 6: 實機驗收（使用者本人） 🔄
+### 階段 6: 實機驗收（使用者本人） ✅
 - **依賴**：階段 5
-- [ ] **請使用者**在 Windows VS Code 移除 `tangentyh.vscode-terminal-osc-notifier-enhanced`，照 WORKFLOW.md 裝 repo 裡的 vsix，在 VM 上重開 Claude Code session（載入新的 settings.json） — 驗證：**請使用者確認**擴充套件在「本機 - 已安裝」
-- [ ] 開兩個 VS Code 視窗（W1 跑 Claude Code、W2 別的資料夾），W2 或別的程式在前景；請 Claude 跑一個要權限確認的指令 — 驗證：**請使用者確認** toast「需要你確認」、W1 跳到最上層（不是 W2）
-- [ ] 請 Claude 用 AskUserQuestion 問一題、6 秒以上不回答，切到別處 — 驗證：**請使用者確認** toast「有問題要你回答」（只有一則）、W1 跳上來
-- [ ] 用 `claude --settings '{"env":{"ATTENTION_NOTIFY_MIN_SEC":"5"}}'` 開 session，請 Claude 做一件自然要超過 5 秒的事（例如讀三個檔再摘要；**不要用 sleep**，Claude Code 會擋），切到別處 — 驗證：**請使用者確認** toast「做完了」、W1 跳上來
-- [ ] 把 W1 最小化再觸發一次任一事件 — 驗證：**請使用者確認** W1 還原並到最上層
-- [ ] 本機使用者設定 `"claudeAttention.raiseWindow.events": ["question","done"]`，再觸發權限確認 — 驗證：**請使用者確認**只有 toast、視窗不動；問問題仍會跳
-- [ ] `"claudeAttention.raiseWindow.enabled": false`，三種各觸發一次 — 驗證：**請使用者確認**三種都只有 toast
-- [ ] W1 本來就在前景時觸發 — 驗證：**請使用者確認**沒有閃動或重複 toast（照 `skipWhenActive`）
-- [ ] 跑 `claudeAttention.testRaise` 後 3 秒內切走 — 驗證：**請使用者確認** W1 跳上來
-- [ ] 用 `claude --settings '{"env":{"ATTENTION_NOTIFY":"off"}}'` 開 session 觸發權限確認 — 驗證：**請使用者確認**沒有 toast、沒有跳視窗
+- [x] **請使用者**在 Windows VS Code 移除 `tangentyh.vscode-terminal-osc-notifier-enhanced`，照 WORKFLOW.md 裝 repo 裡的 vsix，在 VM 上重開 Claude Code session（載入新的 settings.json） — 驗證：**請使用者確認**擴充套件在「本機 - 已安裝」
+- [x] 開兩個 VS Code 視窗（W1 跑 Claude Code、W2 別的資料夾），W2 或別的程式在前景；請 Claude 跑一個要權限確認的指令 — 驗證：**請使用者確認** toast「需要你確認」、W1 跳到最上層（不是 W2）
+- [x] 請 Claude 用 AskUserQuestion 問一題、6 秒以上不回答，切到別處 — 驗證：**請使用者確認** toast「有問題要你回答」（只有一則）、W1 跳上來
+- [x] 用 `claude --settings '{"env":{"ATTENTION_NOTIFY_MIN_SEC":"5"}}'` 開 session，請 Claude 做一件自然要超過 5 秒的事（例如讀三個檔再摘要；**不要用 sleep**，Claude Code 會擋），切到別處 — 驗證：**請使用者確認** toast「做完了」、W1 跳上來
+- [x] 把 W1 最小化再觸發一次任一事件 — 驗證：**請使用者確認** W1 還原並到最上層
+- [x] 本機使用者設定 `"claudeAttention.raiseWindow.events": ["question","done"]`，再觸發權限確認 — 驗證：**請使用者確認**只有 toast、視窗不動；問問題仍會跳
+- [x] `"claudeAttention.raiseWindow.enabled": false`，三種各觸發一次 — 驗證：**請使用者確認**三種都只有 toast
+- [x] W1 本來就在前景時觸發 — 驗證：**請使用者確認**沒有閃動或重複 toast（照 `skipWhenActive`）
+- [x] 跑 `claudeAttention.testRaise` 後 3 秒內切走 — 驗證：**請使用者確認** W1 跳上來
+- [x] 用 `claude --settings '{"env":{"ATTENTION_NOTIFY":"off"}}'` 開 session 觸發權限確認 — 驗證：**請使用者確認**沒有 toast、沒有跳視窗
 - **預估**：45min
 - **驗收**：
   - 權限確認 → toast「需要你確認」＋ W1 到最上層；問問題 →「有問題要你回答」＋ W1；做完了（門檻 5 秒）→「做完了」＋ W1（使用者確認）
@@ -271,8 +272,8 @@ flowchart LR
 | 權限確認 | toast「需要你回應」，視窗不動 | toast「需要你確認」＋ VS Code 視窗跳到最上層（可關） |
 | 問問題（AskUserQuestion、MCP 要輸入） | 跟權限確認同一句「需要你回應」，分不出來 | toast「有問題要你回答」＋跳視窗，可以單獨開關 |
 | 長任務做完 | toast「做完了」 | toast ＋跳視窗（可單獨關） |
-| 同時開多個 VS Code 視窗 | — | 跳上來的是發出通知那個 terminal 所在的視窗 |
-| 安裝 | 去 marketplace 裝別人的套件 | 裝 repo 裡的 `.vsix`，同一個套件管 toast 與跳視窗；新專案不會帶到這個資料夾 |
+| 同時開多個 VS Code 視窗 | — | 跳上來的是發出通知的那個 VS Code 視窗（依視窗標題比對；對不到唯一視窗時改用 deep link）。只支援 Windows |
+| 安裝 | 去 marketplace 裝別人的套件 | 每台電腦裝一次模板 repo 的 `.vsix`，同一個套件管 toast 與跳視窗；新專案與 update-template 不帶這個檔 |
 | 設定 | 只有 hook 的 env | 本機 VS Code 設定：拉視窗總開關＋逐項選；hook 的 env 不變 |
 
 ## 發現與決策
@@ -323,3 +324,5 @@ flowchart LR
   - 延遲：從觸發到 VS Code 回報取得焦點，第一次 5.5 秒（`Add-Type` 2391 ms、PowerShell 總耗時 9421 ms），第二次 4.8 秒（`Add-Type` 428 ms、總耗時 5313 ms，腳本內 3006 ms）。主要成本是 PowerShell 啟動與逐視窗 `Get-Process`，階段 4 先砍後者
 - 2026-12-09 **階段 4 的改寫**（取代原本「C 為主、B 為備援」）：見階段 4 第一條。標題對不到唯一視窗時退回 A（openExternal deep link），因為 A 在三種情境裡有兩種有效，總比什麼都不做好；不退回 C（使用者實測 C 會跳出非預期的設定畫面）。探針清理延到階段 5，`raise.ps1` 留作階段 4 參考；使用者可以先在 VS Code 移除探針
 - 2026-12-09 **階段 5**：`update-template.{sh,ps1}` 不用改（實作者 grep 確認 `SYNC_CLAUDE_DIRS` 只含 `.claude` 內的目錄、`SYNC_ROOT_FILES` 只有 `.gitattributes`，碰不到 `tools/`）。vsix 2,139,111 bytes、23 檔，內含 node-notifier 的 `snoretoast-x64.exe`／`snoretoast-x86.exe`／`notifu.exe`／`notifu64.exe` 與 macOS `terminal-notifier`（使用者已同意 commit）。`tests/README.md` attention-notify 節案例數 70 是單跑該節時從節標題到結尾的勾數（靜態數 expect 呼叫會因迴圈與條件分支對不上）
+- 2026-12-09 **階段 6 第一輪（使用者實機）全部成功**：移除舊套件與探針、從 repo 的 vsix 安裝到 LOCAL；`testRaise`、權限確認、AskUserQuestion、做完了（門檻 5 秒）、W1 最小化後觸發，W1 都跳上來（使用者回報「都有成功」，未逐項回報延遲秒數）
+- 2026-12-09 **階段 6 第二輪（使用者實機）全部通過**：`raiseWindow.events: ["question","done"]` → 權限確認只有通知、不跳，拿掉後會跳；`raiseWindow.enabled: false` → 權限確認與問問題都只有通知；W1 在前景時觸發不閃動；`ATTENTION_NOTIFY=off` → 沒通知也不跳。注意：①第一輪的「權限確認」用 `curl` 測，但 `curl` 在 `.claude/settings.json` 的允許清單裡、不會跳權限確認，視窗是被「做完了」拉上來的；第二輪改用 `touch /tmp/…` 重測才真的測到權限確認 ②使用者的 Claude Code 開著 auto mode 時指令自動核准、不會有權限確認，測權限確認要先 `Shift+Tab` 切掉 ③使用者沒有回報延遲秒數、也沒有反映太慢，不做常駐 PowerShell
