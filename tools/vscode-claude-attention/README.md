@@ -87,7 +87,7 @@ npm test
 
 ## 重建 vsix
 
-`.vsix` 是建置產物但進版控；**改了 `src/`、`media/` 或 `package.json` 就要重打包並一起 commit**，否則 repo 裡的 vsix 與原始碼不一致。
+`.vsix` 是建置產物但進版控；**改了 `src/`、`media/`、`package.json`、`README.md` 或 `CHANGELOG.md` 就要重打包並一起 commit**（README 與 CHANGELOG 也會打進 vsix，當成擴充套件詳情頁），否則 repo 裡的 vsix 與原始碼不一致。
 
 ```sh
 # Node 24（開發時用 v24.13.0）
