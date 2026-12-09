@@ -7,7 +7,7 @@ bash .claude/hooks/tests/run-tests.sh overview post-write   # 只跑標題含關
 bash .claude/hooks/tests/run-tests.sh --list             # 列出所有節；任何形式加 --dry-run 只印會跑哪些節
 ```
 
-1715 個案例，全數通過才算綠燈（失敗時 exit 1，可直接掛 CI）。只跑部分節時結尾寫
+1718 個案例，全數通過才算綠燈（失敗時 exit 1，可直接掛 CI）。只跑部分節時結尾寫
 「部分執行（N 節／共 M 節，不是整套）… 通過數 X」——刻意不用「通過 X」，CI 與 `check-counts.sh --tests`
 的 regex 抓不到。改動檔對應到哪些節的規則只寫在 `run-tests.sh` 的 `_changed_rule`（唯一來源）；
 什麼時候跑整套見 `commands/verify.md` 步驟 4。在 worktree 裡不帶參數跑整套會被 `full-suite-gate` 擋一次。
@@ -45,6 +45,7 @@ process spawn 是主要成本。**看起來像掛住其實只是慢**：用背�
 | 平行 agent 閘門 | 14 | 有 in-flight 就擋、deny-once、`isolation: worktree\|remote` 放行、in-flight 歸零後下一批重新受檢、舊格式紀錄（無 `agent_id`）忽略、兩個逃生門、**攔截訊息的推薦**（不乾淨／沒有帶 `files:` 的 plan → 序列化；乾淨 → worktree） |
 | **非同步派工的完成時機** | 13 | 走真的 `agent-monitor.sh`（不造假 JSONL）：`PreToolUse` 不記帳、派工返回只記 `agent_start`、**只有 `SubagentStop` 才沖銷 in-flight**、`agent_type` 空字串仍沖銷、沒見過的 `agent_id` 不轉負、同步完成的 agent 淨變化 0 |
 | **post-bash 失敗事件** | 21 | **`settings.json` 把 `post-bash.sh` 接在 `PostToolUse` 與 `PostToolUseFailure` 兩處**（真正的 bug 在接線）；payload 一律照官方 `PostToolUseFailure` 形狀（無 `tool_response`、頂層 `error`）：衝突的 merge／cherry-pick 記錄並導向 `conflict-resolver`、合併成功但後段指令失敗仍記錄、失敗的 grep／merge-base 不誤記、`--abort` 失敗不清單、用**真的衝突中 repo** 驗 `ls-files -u` 判定、失敗事件累加踩坑計數 |
+| **attention-notify 通知** | 70 | `terminalSequence` 逐字比對（標題帶資料夾名）、`PermissionRequest` 標記（權限確認與 AskUserQuestion 分流、60 秒時限）、三句本文（`需要你確認`／`有問題要你回答`／`做完了`）、本文漂移測試（hook 的本文與擴充套件 `classify.ts` 對得上）、只有 `permission_prompt`／`elicitation_dialog` 通知、跳脫過的字串騙不了 bash 正則、標題清掉控制字元與 `;"\`、Windows 路徑取最後一段、`PATH` 清空時輸出逐字相同（零外部行程）、回合計時門檻含等於、計時檔讀完即刪、`session_id` 不能逃出 `taskmaster-data/`；**直接驗 `settings.json`：Notification／Stop 同步、UserPromptSubmit async、不接 PreToolUse** |
 | 全體 hooks | 12 | 語法可解析、空 payload 不爆炸 |
 
 > 上面兩區分工刻意不同：「平行 agent 閘門」測**閘門怎麼讀帳**，

@@ -1,0 +1,145 @@
+{
+    "name": "vscode-claude-attention",
+    "displayName": "Claude Attention（Terminal Notification Enhanced 改版）",
+    "description": "Claude Code 需要你時（權限確認、問問題、做完了）發 Windows 通知，並可把 VS Code 視窗拉到最上層。改自 tangentyh/vscode-terminal-osc-notifier-enhanced（MIT）。",
+    "icon": "images/icon.png",
+    "publisher": "claude-gundam",
+    "version": "0.1.0",
+    "license": "MIT",
+    "engines": {
+        "vscode": "^1.93.0"
+    },
+    "categories": [
+        "Other"
+    ],
+    "main": "./dist/extension.js",
+    "extensionKind": [
+        "ui"
+    ],
+    "activationEvents": [
+        "onStartupFinished",
+        "onUri"
+    ],
+    "keywords": [
+        "terminal",
+        "notification",
+        "osc",
+        "osc9",
+        "osc777",
+        "tmux",
+        "ghostty"
+    ],
+    "contributes": {
+        "configuration": {
+            "title": "Claude Attention",
+            "properties": {
+                "claudeAttention.preferOsNotifications": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Send native OS notifications via node-notifier. If false, only VS Code notifications are shown."
+                },
+                "claudeAttention.notifierPath": {
+                    "type": "string",
+                    "default": "",
+                    "description": "macOS only: absolute path to a terminal-notifier >= 2.x binary (e.g. Homebrew's) to use instead of the legacy copy bundled with node-notifier. No external binary is used unless this setting is filled in. Requires a window reload to take effect."
+                },
+                "claudeAttention.showVsCodeNotification": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Also show a VS Code notification with a 'Focus Terminal' action."
+                },
+                "claudeAttention.ignoreProgressOsc9_4": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Ignore OSC 9;4 (progress reports) to avoid conflicts with Ghostty's behavior."
+                },
+                "claudeAttention.skipWhenActive": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Skip the notification when VS Code is focused and the emitting terminal is the currently active terminal. Useful for REPL-style tools (e.g. Claude Code) that emit OSC 9 on every response — you do not need a notification when you are already watching the terminal."
+                },
+                "claudeAttention.sound": {
+                    "type": "string",
+                    "default": "default",
+                    "description": "Sound to play with the OS notification. macOS: system sound names like 'Glass', 'Ping', 'Hero', 'Submarine', or 'default' for the system default. Windows: 'IM', 'Mail', 'Reminder', 'SMS', etc. Linux: not supported. Defaults to playing the system default sound. Leave empty (or set to 'none') for no sound. Platform overrides claudeAttention.soundOsx and claudeAttention.soundWindows take precedence when set."
+                },
+                "claudeAttention.soundOsx": {
+                    "type": "string",
+                    "default": "",
+                    "description": "macOS override for claudeAttention.sound, used instead of the base value when set. macOS system sound names like 'Glass', 'Ping', 'Hero', 'Submarine', 'default' for the system default, or 'none' for no sound. Leave empty to use the base setting."
+                },
+                "claudeAttention.soundWindows": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Windows override for claudeAttention.sound, used instead of the base value when set. Toast sound names like 'IM', 'Mail', 'Reminder', 'SMS', 'default' for the system default, or 'none' for no sound. Leave empty to use the base setting."
+                },
+                "claudeAttention.timeout": {
+                    "type": "number",
+                    "default": 0,
+                    "minimum": 0,
+                    "description": "Seconds an OS notification stays visible before it is auto-dismissed. 0 (default) means no timeout: notifications stay until the user clicks or dismisses them, where the platform supports it. On macOS with the bundled legacy notifier the helper always runs with a numeric timeout (this value when set, otherwise an internal 1-hour window) so clicks focus the terminal in-process; after that window it falls back to the vscode:// deep link. Windows does not support custom durations."
+                },
+                "claudeAttention.raiseWindow.enabled": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Claude 需要你時把 VS Code 視窗拉到最上層。注意：打字中視窗跳上來，按 Enter 可能核准權限確認的預設選項。"
+                },
+                "claudeAttention.raiseWindow.events": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "permission",
+                            "question",
+                            "done"
+                        ],
+                        "enumDescriptions": [
+                            "權限確認",
+                            "問問題（AskUserQuestion、MCP 要你輸入）",
+                            "做完了"
+                        ]
+                    },
+                    "uniqueItems": true,
+                    "default": [
+                        "permission",
+                        "question",
+                        "done"
+                    ],
+                    "description": "哪些事件要拉視窗。"
+                }
+            }
+        },
+        "commands": [
+            {
+                "command": "claudeAttention.enable",
+                "title": "Claude Attention: Enable"
+            },
+            {
+                "command": "claudeAttention.disable",
+                "title": "Claude Attention: Disable"
+            },
+            {
+                "command": "claudeAttention.testRaise",
+                "title": "Claude Attention：3 秒後測試拉視窗"
+            }
+        ]
+    },
+    "scripts": {
+        "vscode:prepublish": "npm run typecheck && npm run build",
+        "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node18 --external:vscode --sourcemap --outdir=dist && node scripts/copy-notifier-assets.js",
+        "package": "npx -p @vscode/vsce -y vsce package --no-dependencies",
+        "install:local": "npm run package && code --install-extension \"vscode-claude-attention-$npm_package_version.vsix\"",
+        "typecheck": "tsc --noEmit",
+        "watch": "node scripts/copy-notifier-assets.js && esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node18 --external:vscode --sourcemap --outdir=dist --watch",
+        "test": "node --experimental-transform-types --test test/*.test.mjs"
+    },
+    "dependencies": {
+        "node-notifier": "^10.0.1"
+    },
+    "devDependencies": {
+        "@types/node": "^20.11.19",
+        "@types/vscode": "^1.93.0",
+        "esbuild": "^0.28.2",
+        "typescript": "^5.6.3"
+    }
+}

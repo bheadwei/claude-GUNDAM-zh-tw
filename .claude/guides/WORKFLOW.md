@@ -4,7 +4,7 @@
 
 | 層 | 數量 | 何時生效 | 可否略過 |
 |---|---|---|---|
-| **Hooks** | 10 | 事件觸發，機器執行 | 只有明確逃生門 |
+| **Hooks** | 11 | 事件觸發，機器執行 | 只有明確逃生門 |
 | **Rules** | 6 | 每個 session 全量載入 | 否（但靠模型遵守） |
 | **Skills** | 30 | 情境觸發，按需載入 | 是（需被想起來） |
 | **Commands** | 29 | 使用者主動叫 | — |
@@ -229,6 +229,7 @@ PreToolUse 閘門攔截（.current-task-mode 不存在）
 | Agent 完成 | `post-agent-report.sh` | 把 pending handoff 注入對話，提示接下一棒；**非同步啟動的 agent 記下報告期望，交由延後稽核** |
 | 寫檔後 | `post-write.sh` | 記錄 WBS 變更歷史；**文件影響偵測**（改到 API／schema／對外介面時記進 `.doc-impact` 並提醒一次）；寫 wbs／plan／架構文件或程式碼檔時在背景重產專案圖解（程式碼檔節流 30 秒） |
 | Context 將壓縮 | `pre-compact.sh` | 自動快照 |
+| 我在等你回應／長回合做完 | `attention-notify.sh` | 權限確認 →「需要你確認」；AskUserQuestion 約 6 秒沒回答、MCP 要輸入 →「有問題要你回答」；回合 ≥ 30 秒做完 →「做完了」。回 OSC 777 給 terminal，本機的 Claude Attention 擴充套件轉成系統通知；要不要把視窗拉到最上層由擴充套件決定（設定見下方「需要你時的通知」） |
 
 ### 閘門的逃生門
 
@@ -240,6 +241,7 @@ PreToolUse 閘門攔截（.current-task-mode 不存在）
 | `PITFALL_GATE=off` | 只關坑閘門，保留任務模式閘門 |
 | `DOC_SYNC_GATE=off` | 只關文件影響偵測與 `/verify` 的文件關卡 |
 | `REPORT_AUDIT=off` | 只關 agent 報告稽核 |
+| `ATTENTION_NOTIFY=off` | 關掉「需要你時的通知」（放使用者層 `~/.claude/settings.json` 的 `env`，見下方小節） |
 
 ### 坑閘門：同一個坑不踩第二次
 
@@ -366,6 +368,81 @@ worktree 裡連 plan 都沒有，agent 不知道要實作什麼。
 完整程序（建立、派工、合併順序、清理判準）見 `worktree-orchestration` skill。
 入口有兩個：`/task-next` 的平行選項（WBS 驅動）與 `/worktree`（臨時隔離）。
 
+### 需要你時的通知
+
+Claude 要你按權限確認、問你問題、或做完一輪長任務時，`attention-notify.sh` 回一段 OSC 777 給
+Claude Code，Claude Code 寫進自己的 terminal，再由你本機 VS Code 裡的 Claude Attention 擴充套件
+轉成系統通知，並可選擇把發出通知的 VS Code 視窗拉到最上層（只有 Windows）。
+這一節是設定步驟的唯一來源；hook 的行為細節見 `.claude/hooks/README.md`，擴充套件細節見
+模板 repo 的 `tools/vscode-claude-attention/README.md`。
+
+> **風險：你在打字時視窗突然跳上來，你按下的 `Enter` 可能直接核准權限確認畫面的預設選項。**
+> 不放心就把 `claudeAttention.raiseWindow.events` 拿掉 `permission`，或把 `claudeAttention.raiseWindow.enabled` 設成 `false`。
+
+三種通知的本文：
+
+| 本文 | 時機 |
+|---|---|
+| `需要你確認` | 權限確認 |
+| `有問題要你回答` | AskUserQuestion 約 6 秒沒回答、MCP 要你輸入 |
+| `做完了` | 回合至少 30 秒才結束（門檻見下方 `ATTENTION_NOTIFY_MIN_SEC`） |
+
+如果 Claude Code 開著 auto mode（畫面下方 `auto mode on`），指令會自動核准、不會出現權限確認，自然不會有「需要你確認」通知；另外兩種照常。
+
+**需要**：Claude Code v2.1.141 以上（`terminalSequence` 從這版開始）。
+
+**1. 裝擴充套件**：vsix 在**模板 repo** 的 `tools/vscode-claude-attention/vscode-claude-attention-0.1.0.vsix`；
+用模板建的新專案與 `update-template` 都**不會**帶這個檔，要從模板 repo（clone 或取得那個檔）拿。
+擴充套件**每台電腦裝一次**、所有專案共用；通知要送出的 hook 端隨模板／`update-template` 已經在專案裡，不用另外裝。
+裝在**本機**（Windows 那端）的 VS Code，Remote-SSH 視窗也一樣。做法（2026-12-09 實測）：
+在 Remote-SSH 視窗的檔案總管對 VM 上的 `.vsix` 按右鍵，選 `Install Extension VSIX`，就會裝到
+「LOCAL - INSTALLED」，不用先下載到 Windows。本機視窗則用擴充套件面板的 `Install from VSIX...`。
+**裝了要移除 `tangentyh.vscode-terminal-osc-notifier-enhanced`**，否則同一件事會跳兩則 toast。
+
+**2. 拉視窗設定**：放**本機 VS Code 的使用者設定**（Windows 那端，不是 VM 的設定、也不是專案 `.env`）：
+
+| 設定 | 預設 | 效果 |
+|---|---|---|
+| `claudeAttention.raiseWindow.enabled` | `true` | `false` 就不拉視窗，只發 toast |
+| `claudeAttention.raiseWindow.events` | `["permission","question","done"]` | 哪些事件要拉：`permission`＝需要你確認、`question`＝有問題要你回答、`done`＝做完了 |
+
+```json
+{
+  "claudeAttention.raiseWindow.enabled": true,
+  "claudeAttention.raiseWindow.events": ["question", "done"]
+}
+```
+
+toast 本身的設定（`claudeAttention.skipWhenActive`、`sound`、`timeout` 等）沿用原版，見擴充套件 README。
+建議開 `claudeAttention.skipWhenActive`：你正在看那個 terminal 時不跳。
+
+**3. hook 端不用設定就生效**。要關掉或改門檻，放**使用者層 `~/.claude/settings.json` 的 `env`**：
+
+```json
+{
+  "env": {
+    "ATTENTION_NOTIFY": "off",
+    "ATTENTION_NOTIFY_MIN_SEC": "60"
+  }
+}
+```
+
+| 變數 | 預設 | 效果 |
+|---|---|---|
+| `ATTENTION_NOTIFY` | （開） | `off` 關掉全部通知 |
+| `ATTENTION_NOTIFY_MIN_SEC` | `30` | 回合至少幾秒才發「做完了」；`0` 表示每輪都發；不是純數字就用 30 |
+
+- 「使用者層」指**跑 Claude Code 的那台機器**：Remote-SSH 時是 VM 上的 `~/.claude/settings.json`；
+  在 Windows 本機跑時是 `%USERPROFILE%\.claude\settings.json`
+- **不是專案的 `.env` 檔**：hook 不讀 `.env`。Claude Code 只把 settings 的 `env` 傳進 hook
+- 放使用者層而不是專案 `.claude/settings.json`：通知是個人偏好，專案設定會進版控、影響全隊
+
+**4. 別跟內建通知同時開**：Claude Code 內建通知（`/config` 的 `preferredNotifChannel`）也開著的話，
+同一件事會收到兩則。擇一：關掉內建，或設 `ATTENTION_NOTIFY=off`。
+
+**不會通知的情況**：subagent 做完、Claude 閒置等輸入（`idle_prompt`，跟「做完了」是同一件事）、
+短於門檻的回合、6 秒內就回答的 AskUserQuestion。
+
 ### Skills（按需載入）
 
 | 情境 | Skill |
@@ -480,5 +557,5 @@ bash .claude/scripts/check-counts.sh --tests 1041         # 文件計數一致�
 CI（`.github/workflows/template-ci.yml`）會在 push 與 PR 時自動跑整套與計數檢查，
 加上 Windows/Git Bash 的回歸測試、shell 與 PowerShell 語法、copy/update-template 沙箱實跑。
 
-整套 1715 個案例，全綠才算沒破壞閘門；什麼時候跑整套、什麼時候依改動挑，唯一來源是
+整套 1718 個案例，全綠才算沒破壞閘門；什麼時候跑整套、什麼時候依改動挑，唯一來源是
 `commands/verify.md` 步驟 4。詳見 `.claude/hooks/tests/README.md`。

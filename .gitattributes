@@ -41,3 +41,4 @@
 *.gif binary
 *.ico binary
 *.exe binary
+*.vsix binary
