@@ -2,9 +2,9 @@
 wbs_task: "none"
 slug: "attention-raise-window"
 created: "2026-12-08"
-updated: "2026-12-08"
+updated: "2026-12-09"
 status: "🔄 進行中"
-current_phase: 1
+current_phase: 6
 mode: "standard"
 files:
   - ".claude/logs/attention-raise-probe/**"
@@ -156,7 +156,7 @@ flowchart LR
   - `settings.json`：`PermissionRequest` 裡 `attention-notify.sh` 恰好 1 條且 `async == true`；`PreToolUse`、`SubagentStop`、`PostToolUse` 仍是 0 條；既有的 Notification／Stop 同步、UserPromptSubmit async 斷言照綠
 - **注意**：`settings.json` 在 `_changed_rule` 是 ALL，本階段用關鍵字模式 `run-tests.sh attention-notify`，不要用 `--changed`，整套留給 `/verify`。不要用 `${x,,}`（「全體 hooks」節會擋）
 
-### 階段 3: 擴充套件改名、通知分類與設定 ⏳
+### 階段 3: 擴充套件改名、通知分類與設定 ✅
 - **依賴**：階段 1, 2
 - [ ] 改身分，避免跟原版衝突：`package.json` 的 `name` → `vscode-claude-attention`、`publisher` → `claude-gundam`、`displayName` → `Claude Attention（Terminal Notification Enhanced 改版）`、`description` 寫明改自原版、`version` → `0.1.0`；`extensionKind` 確定為 `["ui"]`（F1）；`contributes.configuration` 的鍵從原版命名空間（F4，例如 `terminalNotification.*`）改成 `claudeAttention.*`、後綴與預設值不變；`contributes.commands` 的 id 同樣改 `claudeAttention.*`；程式裡讀設定、註冊指令的字串一併改；URI handler 的 authority 跟著新的 extension id 走 — 驗證：`(cd tools/vscode-claude-attention && npm test)`
 - [ ] `LICENSE` 原文不動（保留原作者著作權行，F6）；`README.md` 先寫一段「改自 tangentyh/vscode-terminal-osc-notifier-enhanced（MIT，commit <SHA>）」，其餘留給階段 5
@@ -187,36 +187,42 @@ flowchart LR
   - `printf 'tools/vscode-claude-attention/src/classify.js\n' | bash .claude/hooks/tests/run-tests.sh --changed - --dry-run` 列出 attention-notify 節、不是整套
 - **注意**：原版若有既有測試，改名後要照綠。設定命名空間一改，使用者原本在 `terminalNotification.*` 的設定不會自動帶過來——階段 5 文件寫對照，不寫遷移程式
 
-### 階段 4: 拉視窗（Windows） ⏳
+### 階段 4: 拉視窗（Windows） ✅
 - **依賴**：階段 1, 3
-- [ ] **階段 1 定案 B（標題比對＋user32）**，下面原本「C 為主」的寫法作廢，以這條為準（細節見「發現與決策」2026-12-09 兩筆）：
-  - 流程：找目標視窗 → `IsIconic` 就 `ShowWindow(h, 9)` → plain `SetForegroundWindow` → `GetForegroundWindow` 比對 → 不同才補 Alt 再試一次；deep link 與 `CLAUDE_ATTN_URI` 不用，`buildRaiseInvocation` 拿掉 `uri`
-  - 找視窗：只列 `GetWindowThreadProcessId` 等於 extension host `process.ppid` 的可見頂層視窗（不呼叫 `Get-Process`）；標題用 ` - ` 切段，**某一段整段等於** hint 才算命中（不用 `Contains`：hint `test` 會誤中 `test-utils.ts - other - Visual Studio Code`）；hint 依序試 `workspace.name`、去掉尾端 `[...]` 的資料夾名，第一個剛好命中一個的才用
-  - 零個或多個命中（同名資料夾開兩個視窗、使用者改了 `window.title`）→ 不動 user32，改走 `vscode.env.openExternal(asExternalUri(<scheme>://<extId>/raise))`（階段 1 的 A：前景是別的 VS Code 視窗或自己被最小化時有效），Output 記一行原因
-  - 延遲：階段 1 量到從觸發到視窗上來 5–9.5 秒（PowerShell 啟動約 2.3 秒、`Add-Type` 冷 2.4／熱 0.4 秒、逐視窗 `Get-Process` 約 2 秒）。先做單次執行＋上面的 pid 過濾，實測後在「發現與決策」記延遲；仍超過 3 秒再評估常駐 PowerShell（每個 VS Code 視窗一個行程，代價要先問使用者）
-- [ ] `src/raise-windows.<ext>`（純邏輯，不 import `vscode`）：
-  - `buildRaiseInvocation({scriptPath, uri, hint, env})` → `{command:"powershell.exe", args:["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File", scriptPath], env:{...env, CLAUDE_ATTN_URI:uri, CLAUDE_ATTN_HINT:hint}, windowsHide:true, timeout:10000}`；動態值只走環境變數
-  - `parseRaiseResult(stdout)`：PowerShell 印一行 JSON `{"ok":bool,"method":"plain|alt|deeplink|none","matches":N}`；解析失敗 → `{ok:false, method:"error"}`
-  - （B 備援）`windowTitleHint({workspaceName})` 與 `pickWindow(windows, hint)`：剛好一個標題含 hint 才回它的 hwnd，零個或多個回 `null`（寧可不拉也不拉錯）
-- [ ] `media/raise-window.ps1`：讀 `$env:CLAUDE_ATTN_URI`／`$env:CLAUDE_ATTN_HINT`；user32 P/Invoke（`SetForegroundWindow`、`GetForegroundWindow`、`ShowWindow`、`IsIconic`、`keybd_event`、`EnumWindows`、`GetWindowThreadProcessId`）；流程照定案（C：先不按 Alt 用 deep link → 等 VS Code 聚焦 → `GetForegroundWindow` 是 Code 且標題含 hint 才算成功 → 不成功補 Alt 再來一次 → 仍不成功走 B）；最小化用 `ShowWindow(h, 9)` 還原；比對標題用 `.Contains()`／`IndexOf(…, Ordinal)`，不用 `-like`
-- [ ] extension 接線：`registerUriHandler` 收到 `/raise` 只記 log、不改視窗內焦點；收到分類結果 → `shouldRaise` 為 true 且 `process.platform === "win32"` → `execFile` 跑上面的呼叫，不等它、不擋 toast；失敗（找不到 powershell、非 0、逾時、解析失敗）只寫 Output 頻道，不跳錯誤視窗
-- [ ] 非 Windows：toast 照原版；拉視窗**不做**，第一次遇到時在 Output 寫一行「此平台不支援拉視窗」（若定案是 A，改成同一條 `openExternal` 路徑 best-effort，文件標「未驗證」）
-- [ ] 新增指令 `claudeAttention.testRaise`（「Claude Attention：3 秒後測試拉視窗」）：等 3 秒後照 `permission` 類別走一次拉視窗（不看 `events`，看 `enabled`），給使用者驗收與排錯用
+- [ ] **以下為 2026-12-09 依階段 1 定案 B 改寫的版本**（原本「C 為主、B 備援」與 deep link 參數的寫法作廢；理由見「發現與決策」2026-12-09）
+- [ ] `media/raise-window.ps1`（只用 ASCII；Windows PowerShell 5.1 讀無 BOM 檔用 ANSI）：
+  - 讀 `$env:CLAUDE_ATTN_HINTS`（以換行分隔的標題提示）、`$env:CLAUDE_ATTN_CODE_PID`（extension host 的 `process.ppid`，即 VS Code 主行程）
+  - user32 P/Invoke（`Add-Type`）：`EnumWindows`、`IsWindowVisible`、`GetWindowText(Length)`、`GetWindowThreadProcessId`、`GetForegroundWindow`、`SetForegroundWindow`、`ShowWindow`、`IsIconic`、`keybd_event`
+  - 找視窗：只看 pid 等於 `CLAUDE_ATTN_CODE_PID` 的可見、有標題的頂層視窗（**不呼叫 `Get-Process`**，階段 1 量到它吃約 2 秒）；標題用 ` - ` 切段，**某一段整段等於** hint 才算命中（大小寫敏感，不用 `-like`、不用 `Contains`）；hint 依序試，第一個剛好命中一個視窗的才用
+  - 拉：`IsIconic` → `ShowWindow(h, 9)`；plain `SetForegroundWindow` → 等 150 ms → `GetForegroundWindow` 比對；不同才 Alt（`keybd_event(0x12,…)` 按下放開）再試一次
+  - 最後印一行 JSON：`{"ok":bool,"method":"plain|alt|none","matches":N}`（`none`＝沒有剛好一個命中，`matches` 是最後一個 hint 的命中數）
+- [ ] `src/raise-windows.ts`（純邏輯，不 import `vscode`，依賴全部注入）：
+  - `windowTitleHints(workspaceName)` → `[name]`，若尾端有 ` [...]` 再加去掉它的資料夾名；空或 undefined → `[]`
+  - `buildRaiseInvocation({scriptPath, hints, codePid, env})` → `{command:"powershell.exe", args:["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File", scriptPath], env:{...env, CLAUDE_ATTN_HINTS: hints.join("\n"), CLAUDE_ATTN_CODE_PID: String(codePid)}, windowsHide:true, timeout:10000}`；動態值只走環境變數
+  - `parseRaiseResult(stdout)`：取最後一個非空行解析 JSON；失敗 → `{ok:false, method:"error"}`
+  - `createRaiser({platform, execFile, openExternal, log, scriptPath, codePid, env})` 回傳 `raise(hints)`：非 `win32` → 不呼叫 `execFile`，第一次寫一行「此平台不支援拉視窗」（之後不再寫）；`win32` → `execFile` 跑上面的呼叫；錯誤（`ENOENT`、非 0、逾時）只寫 log、不丟例外；結果 `method:"none"`（對不到唯一視窗）→ 呼叫一次 `openExternal()`（extension 端傳入的 deep link，階段 1 的 A）並寫 log 原因；hints 是空陣列 → 直接走 `openExternal`
+- [ ] extension 接線（`src/extension.ts`）：`shouldRaise` 為 true 才呼叫 `raise(windowTitleHints(vscode.workspace.name))`，不 await、不擋 toast；`openExternal` 注入 `() => vscode.env.openExternal(await vscode.env.asExternalUri(<uriScheme>://<extension.id>/raise))`；URI handler 收到 `/raise` 只寫 log、不改焦點（`/focus` 照原版）；Output 那行要反映實際動作（被 `skipWhenActive` 略過的通知記成略過，不要記 `shouldRaise=true` 卻沒拉）
+- [ ] 新增指令 `claudeAttention.testRaise`（title「Claude Attention：3 秒後測試拉視窗」）：等 3 秒後走一次拉視窗（看 `enabled`、不看 `events`、不看焦點），給使用者驗收與排錯用
+- [ ] 階段 3 審查帶過來的兩項：①測試斷言 `src/**/*.ts` 不含 `terminalNotification` ②`run-tests.sh` 漂移測試加標題：hook 實際輸出的標題以 `Claude Code · ` 開頭，且 `classify.ts` 有引號包住的 `Claude Code`
 - **預估**：2h
 - **驗收**：
-  - `buildRaiseInvocation({hint:"x'; Remove-Item C:\\ -Recurse #", uri:"vscode://claude-gundam.vscode-claude-attention/raise?windowId=2", ...})` → `args` 的每一個元素都不含 `Remove-Item` 與 `windowId`；`env.CLAUDE_ATTN_HINT` 等於原字串、`env.CLAUDE_ATTN_URI` 等於原 URI；`windowsHide` 是 `true`、`timeout` 是 `10000`
-  - `args` 含 `-NoProfile`、`-NonInteractive`、`-File`，不含 `-EncodedCommand`、`-Command`
-  - 讀 `media/raise-window.ps1`：含 `SetForegroundWindow`、`GetForegroundWindow`、`ShowWindow`、`IsIconic`、`keybd_event`，不含 `-like`
-  - `parseRaiseResult('{"ok":true,"method":"plain","matches":1}')` → `{ok:true, method:"plain", matches:1}`；`parseRaiseResult("garbage")` → `{ok:false, method:"error"}`
-  - （B）`pickWindow([{hwnd:1,title:"a.md - claude-GUNDAM-zh-tw [SSH: vm] - Visual Studio Code"},{hwnd:2,title:"b - other - Visual Studio Code"}], "claude-GUNDAM-zh-tw [SSH: vm]")` → `1`；兩個都含 hint → `null`；都不含 → `null`
-  - 注入假的 `execFile`：`platform: "linux"` → 沒有被呼叫，Output 只寫一次「此平台不支援拉視窗」（呼叫兩次仍只一行）
-  - 假的 `execFile` 回錯誤（`ENOENT`）→ 不丟例外、toast 照樣被呼叫一次、Output 有一行含 `ENOENT`
-  - `raiseWindow.enabled:false` → toast 被呼叫、`execFile` 沒被呼叫
-- **注意**：PowerShell 每次 `Add-Type` 要編譯 C#，可能吃掉 0.5–1.5 秒（階段 1 量到的耗時為準）；公司電腦的 AppLocker／Constrained Language Mode 會擋 `Add-Type` → 只會拉不起來、toast 照常，文件寫進「疑難排解」。補 Alt 會把一次 Alt 按下放開送給當下的前景程式（例如記事本會跳到選單列），所以照需求「先不按 Alt、失敗才補」
+  - `buildRaiseInvocation({scriptPath:"C:\\x\\raise-window.ps1", hints:["x'; Remove-Item C:\\ -Recurse #"], codePid:123, env:{A:"1"}})` → `args` 深相等 `["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File","C:\\x\\raise-window.ps1"]`（所以不含 `Remove-Item`、`-Command`、`-EncodedCommand`）；`env.CLAUDE_ATTN_HINTS` 等於原字串；`env.CLAUDE_ATTN_CODE_PID === "123"`；`env.A === "1"`；`windowsHide` 是 `true`、`timeout` 是 `10000`
+  - `windowTitleHints("claude-GUNDAM-zh-tw [SSH: remote-KM]")` → `["claude-GUNDAM-zh-tw [SSH: remote-KM]","claude-GUNDAM-zh-tw"]`；`"test"` → `["test"]`；`""`、`undefined` → `[]`
+  - `parseRaiseResult('Add-Type...\n{"ok":true,"method":"plain","matches":1}\n')` → `{ok:true, method:"plain", matches:1}`；`"garbage"` → `{ok:false, method:"error"}`
+  - 讀 `media/raise-window.ps1`：含 `SetForegroundWindow`、`GetForegroundWindow`、`ShowWindow`、`IsIconic`、`keybd_event`、`EnumWindows`、`GetWindowThreadProcessId`、`CLAUDE_ATTN_HINTS`、`CLAUDE_ATTN_CODE_PID`；不含 `-like`、`Get-Process`、`Invoke-Expression`；全檔 ASCII
+  - `createRaiser({platform:"linux", ...})` 呼叫兩次 → `execFile` 0 次、log 恰好一行含「此平台不支援拉視窗」
+  - `win32`、假 `execFile` 回 `ENOENT` 錯誤 → 不丟例外、log 有一行含 `ENOENT`、`openExternal` 0 次
+  - `win32`、假 `execFile` 回 `{"ok":false,"method":"none","matches":2}` → `openExternal` 1 次、log 有一行寫明對不到唯一視窗
+  - `win32`、假 `execFile` 回 `{"ok":true,"method":"alt","matches":1}` → `openExternal` 0 次；`execFile` 收到的 `env.CLAUDE_ATTN_HINTS` 是傳入的 hints 以換行相接
+  - `src/**/*.ts` 不含 `terminalNotification`
+  - `run-tests.sh attention-notify`：標題漂移斷言綠；把 `classify.ts` 的 `'Claude Code'` 改字後變紅（實作者手動驗一次，不留在 repo）
+- **注意**：`extension.ts` 的接線（`getSetting` → `shouldRaise` → `raise`）需要 `vscode` 模組，不寫單元測試，由階段 6 實機驗收涵蓋；`enabled:false` 不拉視窗由階段 3 的 `shouldRaise` 測試與階段 6 涵蓋。公司電腦的 AppLocker／Constrained Language Mode 會擋 `Add-Type` → 拉不起來、toast 照常，階段 5 文件寫進「疑難排解」。補 Alt 會把一次 Alt 按下放開送給當下的前景程式，所以「先 plain、失敗才補」。VM 沒有 PowerShell，`.ps1` 只能靠靜態斷言＋階段 6 實機；延遲在階段 6 量，超過 3 秒再評估常駐 PowerShell 或快取編譯好的 DLL（要先問使用者）
 
-### 階段 5: 打包、不複製到新專案、文件 ⏳
+### 階段 5: 打包、不複製到新專案、文件 ✅
 - **依賴**：階段 2, 4
 - [ ] `tools/vscode-claude-attention/.vscodeignore` 排除 `test/`、原始碼地圖、開發設定；工具資料夾自己的 `.gitignore` 排除建置中間檔（`node_modules/` 根目錄已涵蓋）；打包 `(cd tools/vscode-claude-attention && npm ci && npm test && npx --yes @vscode/vsce@4.1.1 package --allow-missing-repository -o vscode-claude-attention-0.1.0.vsix)`，**`.vsix` commit 進 repo**，資料夾裡只留最新一版 — 驗證：`unzip -l tools/vscode-claude-attention/vscode-claude-attention-0.1.0.vsix`
+- [ ] （2026-12-09 主模型補）原版附帶檔：刪 `.github/`（上游發佈流程，放在子目錄也不會執行）與 `AGENTS.md`（上游給 AI 的開發說明，命名空間與流程都已過時，留著會誤導）；`CHANGELOG.md` 改成只有本版 `0.1.0` 一筆（改自上游 v0.1.6、改了什麼），並寫一句「之前的歷史見上游 repo」；`images/` 只留 `package.json`／README 有引用的檔 — 驗證：`grep -rn terminalNotification tools/vscode-claude-attention --include='*.md' --include='*.json'` 只剩 README 的新舊鍵名對照表
+- [ ] （2026-12-09 主模型補）README「疑難排解」：公司電腦 AppLocker／Constrained Language Mode 擋 `Add-Type` 時 Output 頻道會出現 `腳本錯誤`，會自動改用 deep link（只在前景是別的 VS Code 視窗或自己被最小化時有效）；怎麼看 Output 頻道「Claude Attention」；`claudeAttention.testRaise` 的用法；拉視窗只在 Windows 實測過
 - [ ] `.gitattributes` 的「二進位檔不處理」區加 `*.vsix binary`
 - [ ] 不複製到新專案：`scripts/copy-template.sh` 的 `EXCLUDES` 在 `"/pic/"` 旁加 `"/tools/"`（錨定根目錄，註解一句：擴充套件每台電腦裝一次、專案自己的 `tools/` 不受影響；ps1 要一致）；`scripts/copy-template.ps1` 在 `pic` 那段旁加 `/XD (Join-Path $sourcePath 'tools')`；`update-template.{sh,ps1}` **不用改**（只同步 `SYNC_CLAUDE_DIRS` 與根目錄 `.gitattributes`，碰不到 `tools/`）——實作時 grep 兩支確認後在「發現與決策」記一筆
 - [ ] `run-tests.sh`：用 `copy-template.sh` 真的建新專案的那組（「新專案沒有 scripts/sync-ui-sources.sh」旁）加一條「新專案沒有 `tools/`」
@@ -239,7 +245,7 @@ flowchart LR
   - `bash .claude/scripts/check-counts.sh` → exit 0
 - **注意**：`.vsix` 是建置產物進版控——每次改擴充套件程式都要重打包並 commit，否則 repo 裡的 vsix 與原始碼不一致。README 的重建步驟要寫「改了 `src/` 就要重打包」
 
-### 階段 6: 實機驗收（使用者本人） ⏳
+### 階段 6: 實機驗收（使用者本人） 🔄
 - **依賴**：階段 5
 - [ ] **請使用者**在 Windows VS Code 移除 `tangentyh.vscode-terminal-osc-notifier-enhanced`，照 WORKFLOW.md 裝 repo 裡的 vsix，在 VM 上重開 Claude Code session（載入新的 settings.json） — 驗證：**請使用者確認**擴充套件在「本機 - 已安裝」
 - [ ] 開兩個 VS Code 視窗（W1 跑 Claude Code、W2 別的資料夾），W2 或別的程式在前景；請 Claude 跑一個要權限確認的指令 — 驗證：**請使用者確認** toast「需要你確認」、W1 跳到最上層（不是 W2）
@@ -316,3 +322,4 @@ flowchart LR
   - 標題格式是 `<目前分頁> - <workspace.name> - Visual Studio Code`，`workspace.name` 在遠端視窗含 ` [SSH: host]`；另有一個標題只有 `Visual Studio Code` 的視窗（沒開資料夾）。目前的 `Contains` 比對會讓 hint `test` 誤中別的視窗的分頁名，階段 4 改成整段相等
   - 延遲：從觸發到 VS Code 回報取得焦點，第一次 5.5 秒（`Add-Type` 2391 ms、PowerShell 總耗時 9421 ms），第二次 4.8 秒（`Add-Type` 428 ms、總耗時 5313 ms，腳本內 3006 ms）。主要成本是 PowerShell 啟動與逐視窗 `Get-Process`，階段 4 先砍後者
 - 2026-12-09 **階段 4 的改寫**（取代原本「C 為主、B 為備援」）：見階段 4 第一條。標題對不到唯一視窗時退回 A（openExternal deep link），因為 A 在三種情境裡有兩種有效，總比什麼都不做好；不退回 C（使用者實測 C 會跳出非預期的設定畫面）。探針清理延到階段 5，`raise.ps1` 留作階段 4 參考；使用者可以先在 VS Code 移除探針
+- 2026-12-09 **階段 5**：`update-template.{sh,ps1}` 不用改（實作者 grep 確認 `SYNC_CLAUDE_DIRS` 只含 `.claude` 內的目錄、`SYNC_ROOT_FILES` 只有 `.gitattributes`，碰不到 `tools/`）。vsix 2,139,111 bytes、23 檔，內含 node-notifier 的 `snoretoast-x64.exe`／`snoretoast-x86.exe`／`notifu.exe`／`notifu64.exe` 與 macOS `terminal-notifier`（使用者已同意 commit）。`tests/README.md` attention-notify 節案例數 70 是單跑該節時從節標題到結尾的勾數（靜態數 expect 呼叫會因迴圈與條件分支對不上）
