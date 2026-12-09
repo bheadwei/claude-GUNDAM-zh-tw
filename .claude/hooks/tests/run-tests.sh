@@ -72,6 +72,7 @@ _changed_rule() {
         .claude/scripts/check-counts.sh)                     echo "=專案圖解常數對範本" ;;
         # 不被 hook 測試執行的東西
         *.md|docs/*|workshop/*|.claude/templates/*|.claude/ui/*|.claude/skills/*|.claude/output-styles/*) echo NONE ;;
+        tools/vscode-claude-attention/*)                     echo "=attention-notify" ;;
         .claude/context/*|.claude/coordination/*|.claude/qa-history/*|.claude/taskmaster-data/*|.claude/logs/*) echo NONE ;;
         .claude/scripts/*|scripts/*|.claude/tests/skill-compliance/*|.github/*|.claude/statusline*.sh) echo NONE ;;
         .gitignore|.worktreeinclude|.mcp.json.*|LICENSE)     echo NONE ;;
@@ -6708,6 +6709,24 @@ expect_eq "settings.json：Notification、Stop 的接線同步（沒有 async）
 expect_eq "settings.json：UserPromptSubmit 的接線 async: true（只寫計時檔）" true "$(an_wire UserPromptSubmit | jq 'all(.async == true)')"
 expect_eq "settings.json：PermissionRequest 恰好一條 attention-notify.sh 且 async: true（只寫標記、不輸出）" "1|true" \
     "$(an_wire PermissionRequest | jq length)|$(an_wire PermissionRequest | jq 'all(.async == true)')"
+
+# --- 擴充套件的 classify 要認得 hook 實際輸出的三句本文（hook 改字、擴充套件沒跟上時這裡會紅）
+AN_CLS="$HOOK_DIR/../../tools/vscode-claude-attention/src/classify.ts"
+an_body() { local s=$1; s=${s%$'\a'}; printf '%s' "${s##*;}"; }
+an_reset
+an_turn s1 45
+an_bodies=("$(an_body "$(an_seq "$(an_run "$(an_stop s1)")")")" \
+    "$(an_body "$(an_aged s1 6 p "$(an_notif permission_prompt)")")" \
+    "$(an_body "$(an_aged s1 6 q "$(an_notif permission_prompt)")")")
+an_lbls=("Stop 長回合" "permission_prompt（無標記）" "permission_prompt（帶 q 標記）")
+for an_i in 0 1 2; do
+    an_b="${an_bodies[$an_i]}"
+    if [ -n "$an_b" ] && { grep -qF "'$an_b'" "$AN_CLS" 2>/dev/null || grep -qF "\"$an_b\"" "$AN_CLS" 2>/dev/null; }; then
+        ok "漂移：hook 的 ${an_lbls[$an_i]} 本文「$an_b」出現在 classify.ts"
+    else
+        ng "漂移：hook 的 ${an_lbls[$an_i]} 本文出現在 classify.ts" "classify.ts 內有引號包住的「$an_b」" "找不到"
+    fi
+done
 
 # =========================================================================
 section "全體 hooks — 語法與健壯性"

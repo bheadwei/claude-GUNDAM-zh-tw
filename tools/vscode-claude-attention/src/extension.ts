@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { getSetting } from './settings';
+import { classify, readRaiseConfig, shouldRaise } from './classify';
 import { OscParser } from './osc-parser';
 import { getOrAssignTerminalId, initTerminalFocus, registerFocusUriHandler } from './terminal-focus';
 import { initNotifications, sendOsNotification, sendVsCodeNotification } from './notifier';
@@ -10,11 +11,13 @@ let enabled = true;
 export function activate(ctx: vscode.ExtensionContext) {
     initTerminalFocus(ctx);
     initNotifications();
+    const output = vscode.window.createOutputChannel('Claude Attention');
+    ctx.subscriptions.push(output);
 
     // Commands: enable/disable parsing
     ctx.subscriptions.push(
-        vscode.commands.registerCommand('terminalNotification.enable', () => { enabled = true; vscode.window.showInformationMessage('Terminal notifications enabled'); }),
-        vscode.commands.registerCommand('terminalNotification.disable', () => { enabled = false; vscode.window.showInformationMessage('Terminal notifications disabled'); }),
+        vscode.commands.registerCommand('claudeAttention.enable', () => { enabled = true; vscode.window.showInformationMessage('Terminal notifications enabled'); }),
+        vscode.commands.registerCommand('claudeAttention.disable', () => { enabled = false; vscode.window.showInformationMessage('Terminal notifications disabled'); }),
     );
 
     ctx.subscriptions.push(registerFocusUriHandler(ctx));
@@ -32,6 +35,13 @@ export function activate(ctx: vscode.ExtensionContext) {
                 (n) => {
                     const title = n.kind === 'osc777' ? (n.title || 'Terminal') : 'Terminal';
                     const body = n.body;
+                    const category = classify({ title, body });
+                    const raiseCfg = readRaiseConfig({
+                        enabled: getSetting<unknown>('raiseWindow.enabled', undefined),
+                        events: getSetting<unknown>('raiseWindow.events', undefined),
+                    });
+                    const raise = shouldRaise(category, raiseCfg, { windowFocused: vscode.window.state.focused });
+                    output.appendLine(`[${new Date().toISOString()}] category=${category ?? 'none'} shouldRaise=${raise} title=${JSON.stringify(title)}`);
                     // Skip when the emitting terminal is already the focused one
                     // (user is clearly watching it — no need to interrupt).
                     if (getSetting('skipWhenActive', false)) {

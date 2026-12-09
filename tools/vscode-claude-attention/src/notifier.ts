@@ -28,7 +28,7 @@ let iconPathForOS: string | undefined; // VS Code icon path (absolute)
 
 // macOS capability flags, resolved by createPlatformNotifier():
 //   usingModernTerminalNotifier: a UN-framework based terminal-notifier >= 2.x
-//     (only when explicitly configured via terminalNotification.notifierPath)
+//     (only when explicitly configured via claudeAttention.notifierPath)
 //     will be used instead of node-notifier's vendored legacy copy.
 //   notifierBinaryPath: absolute path of the terminal-notifier binary we spawn
 //     on macOS, used by the hang watchdog to identify stuck child processes.
@@ -74,7 +74,7 @@ function resolveVSCodeIconPath(): string | undefined {
 // A modern UN-framework based terminal-notifier >= 2.x (e.g. Homebrew's,
 // which ignores `-sender` and performs native click-to-activation via
 // `-activate`) is used ONLY when the user opts in via
-// `terminalNotification.notifierPath` — no automatic probing of well-known
+// `claudeAttention.notifierPath` — no automatic probing of well-known
 // install locations.
 
 // Vendored legacy binary, as resolved by the esbuild bundle:
@@ -100,7 +100,7 @@ function probeTerminalNotifierMajorVersion(binPath: string): number | undefined 
 }
 
 // Use an external terminal-notifier only if the user explicitly configured one
-// via terminalNotification.notifierPath, AND it actually exists and reports
+// via claudeAttention.notifierPath, AND it actually exists and reports
 // version >= 2.x (capability detection, not blind trust). Otherwise fall back
 // to node-notifier's vendored legacy copy.
 function resolveModernTerminalNotifier(): string | undefined {
@@ -110,7 +110,7 @@ function resolveModernTerminalNotifier(): string | undefined {
     try {
         if (!fs.existsSync(configured)) {
             console.warn(
-                `[terminal-notification] terminalNotification.notifierPath points to a missing file: ${configured}. ` +
+                `[terminal-notification] claudeAttention.notifierPath points to a missing file: ${configured}. ` +
                 'Falling back to the vendored notifier.'
             );
             return undefined;
@@ -122,7 +122,7 @@ function resolveModernTerminalNotifier(): string | undefined {
     const major = probeTerminalNotifierMajorVersion(configured);
     if (major === undefined || major < 2) {
         console.warn(
-            `[terminal-notification] terminalNotification.notifierPath does not look like a terminal-notifier >= 2.x binary: ${configured}. ` +
+            `[terminal-notification] claudeAttention.notifierPath does not look like a terminal-notifier >= 2.x binary: ${configured}. ` +
             'Falling back to the vendored notifier.'
         );
         return undefined;
@@ -168,8 +168,8 @@ function installGlobalNotifierClickHandler() {
     if (!notifier?.on) return;
     // Avoid duplicate registration
     const anyNotifier = notifier as any;
-    if (anyNotifier.__terminalNotificationClickHooked) return;
-    anyNotifier.__terminalNotificationClickHooked = true;
+    if (anyNotifier.__claudeAttentionClickHooked) return;
+    anyNotifier.__claudeAttentionClickHooked = true;
 
     notifier.on!('click', (_obj: any, options: any) => {
         const tid = options?.tid as string | undefined;
@@ -187,7 +187,7 @@ export function initNotifications() {
 }
 
 // macOS legacy vendored notifier: click-forwarding window (seconds) used
-// when terminalNotification.timeout is 0. The helper must stay alive to
+// when claudeAttention.timeout is 0. The helper must stay alive to
 // forward clicks to node-notifier's `click` event; 1h keeps notifications
 // effectively persistent while bounding how long idle helpers linger.
 const LEGACY_CLICK_WINDOW_FALLBACK_SEC = 3600;

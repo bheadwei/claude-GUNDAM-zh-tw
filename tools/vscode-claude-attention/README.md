@@ -1,3 +1,5 @@
+> 改自 [tangentyh/vscode-terminal-osc-notifier-enhanced](https://github.com/tangentyh/vscode-terminal-osc-notifier-enhanced)（MIT，commit fadd632475c43fa65cd94357d8170a07426ebfd8，v0.1.6）。設定與指令命名空間已由 `terminalNotification.*` 改為 `claudeAttention.*`，舊設定不會自動帶過來。以下其餘內容為原版說明，待整理。
+
 ![Terminal Notification Enhanced banner](images/banner.png)
 
 # Terminal Notification Enhanced
