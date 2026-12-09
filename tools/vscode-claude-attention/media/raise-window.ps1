@@ -8,8 +8,10 @@ $ErrorActionPreference = 'Stop'
 
 function Say([string]$text) { [Console]::Out.WriteLine($text) }
 
-function Emit([bool]$ok, [string]$method, [int]$n) {
-    Say ((@{ ok = $ok; method = $method; matches = $n } | ConvertTo-Json -Compress))
+function Emit([bool]$ok, [string]$method, [int]$n, [string]$err = '') {
+    $o = @{ ok = $ok; method = $method; matches = $n }
+    if ($err -ne '') { $o.error = $err }
+    Say ($o | ConvertTo-Json -Compress)
 }
 
 try {
@@ -96,6 +98,9 @@ public static class AttnU32 {
     Emit ([AttnU32]::GetForegroundWindow() -eq $h) 'alt' 1
     exit 0
 } catch {
-    Emit $false 'error' 0
+    $msg = $_.Exception.GetType().Name + ': ' + $_.Exception.Message
+    $msg = [regex]::Replace($msg, '[^\x20-\x7E]', '?')
+    if ($msg.Length -gt 200) { $msg = $msg.Substring(0, 200) }
+    Emit $false 'error' 0 $msg
     exit 0
 }
