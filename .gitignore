@@ -18,6 +18,7 @@
 # 判準：這些是「單一 session／單一 worktree 私有」的旗標與紀錄，
 # 換個 session 就該重來、換個 worktree 就該獨立。進版控只會製造衝突。
 # ============================================================================
+.claude/taskmaster-data/.attention-perm-*
 .claude/taskmaster-data/.attention-turn-*
 .claude/taskmaster-data/.current-task
 .claude/taskmaster-data/.current-task-mode

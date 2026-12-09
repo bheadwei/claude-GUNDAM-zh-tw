@@ -14,7 +14,8 @@
 | adhoc-2026-11-09 | 專案圖解看得懂：完成的 plan 不算改動、改動只歸本次、計畫外收成一行、任務圖目錄、地圖可選計畫 | - | ✅ 完成（已歸檔）→ `archive/adhoc-2026-11-09-overview-readability.md` | 2026-11-10 |
 | adhoc-2026-11-12 | 專案圖解改版：不閃爍、本機網址、目前任務標籤、現況分頁、agent 即時動態、大包 plan 聚焦 | - | ✅ 完成（已歸檔）→ `archive/adhoc-2026-11-12-overview-live.md` | 2026-11-13 |
 | adhoc-2026-11-16 | 專案地圖：網址固定、斷線自動接回、中斷的 agent 不再卡住、動態可刪、Live Server 不閃；/tdd 階段完成時重算平行 | - | ✅ 完成（已歸檔）→ `archive/adhoc-2026-11-16-overview-stable-url.md` | 2026-11-16 |
-| adhoc-2026-12-08 | 需要你時發通知、不把視窗拉到最上層（hook 回 OSC 777 → VS Code 擴充套件 → Windows 通知） | - | ✅ 完成（5/5 階段） | 2026-12-08 |
+| adhoc-2026-12-08-a | 需要你時發通知、不把視窗拉到最上層（hook 回 OSC 777 → VS Code 擴充套件 → Windows 通知） | - | ✅ 完成（5/5 階段） | 2026-12-08 |
+| adhoc-2026-12-08-b | 需要你時把 VS Code 視窗拉到最上層：自己的擴充套件 `tools/vscode-claude-attention/`、hook 分辨權限確認與問問題 → `adhoc-2026-12-08-attention-raise-window.md` | - | ⏳ 未開始（0/6 階段） | 2026-12-08 |
 
 > 11-05 的 a、b 兩份交錯執行，順序表在兩份 plan 的「平行開發」／「兩份計畫的順序」小節。
 

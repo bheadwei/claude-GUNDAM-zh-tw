@@ -6491,7 +6491,8 @@ section "attention-notify.sh — 需要你時發通知（terminalSequence）"
 # Claude 等人時回一行 {"terminalSequence":"ESC]777;notify;<標題>;<本文>BEL"}；不呼叫 jq。
 AN_BOX="$SANDBOX/an/shop"
 AN_TM="$AN_BOX/.claude/taskmaster-data"
-AN_NEED=$'\e]777;notify;Claude Code · shop;需要你回應\a'
+AN_NEED=$'\e]777;notify;Claude Code · shop;需要你確認\a'
+AN_ASK=$'\e]777;notify;Claude Code · shop;有問題要你回答\a'
 
 an_reset() { rm -rf "$SANDBOX/an"; mkdir -p "$AN_BOX"; }
 # an_run <payload> [ENV=VAL ...]：CLAUDE_PROJECT_DIR 預設是 $AN_BOX，可用 AN_DIR 換
@@ -6504,10 +6505,10 @@ an_notif() { printf '{"hook_event_name":"Notification","session_id":"s1","notifi
 
 an_reset
 out=$(an_run "$(an_notif permission_prompt)"); rc=$?
-expect_eq "Notification permission_prompt：terminalSequence 是「需要你回應」、標題帶資料夾名" "$AN_NEED" "$(an_seq "$out")"
+expect_eq "Notification permission_prompt（沒有標記）：terminalSequence 是「需要你確認」、標題帶資料夾名" "$AN_NEED" "$(an_seq "$out")"
 expect_eq "Notification permission_prompt：stdout 只有一行、是 JSON 物件、exit 0" "1|true|0" \
     "$(printf '%s' "$out" | grep -c '')|$(printf '%s' "$out" | jq -e 'type == "object"' 2>/dev/null)|$rc"
-expect_eq "Notification elicitation_dialog：同樣是「需要你回應」" "$AN_NEED" "$(an_seq "$(an_run "$(an_notif elicitation_dialog)")")"
+expect_eq "Notification elicitation_dialog（沒有標記）：「有問題要你回答」" "$AN_ASK" "$(an_seq "$(an_run "$(an_notif elicitation_dialog)")")"
 for an_t in idle_prompt auth_success elicitation_complete elicitation_response; do
     out=$(an_run "$(an_notif "$an_t")"); rc=$?
     expect_eq "Notification $an_t：不通知、exit 0" "|0" "$out|$rc"
@@ -6522,12 +6523,12 @@ expect_eq "message 裡跳脫過的 \\\"notification_type\\\":\\\"idle_prompt\\\"
 an_odd="$SANDBOX/an/"$'a;b"c\\d\e\n'
 mkdir -p "$an_odd"
 an_s=$(an_seq "$(AN_DIR="$an_odd" an_run "$(an_notif permission_prompt)")")
-expect_eq "資料夾名含 ; \" \\ ESC 換行：標題清成 Claude Code · abcd" $'\e]777;notify;Claude Code · abcd;需要你回應\a' "$an_s"
+expect_eq "資料夾名含 ; \" \\ ESC 換行：標題清成 Claude Code · abcd" $'\e]777;notify;Claude Code · abcd;需要你確認\a' "$an_s"
 an_mid=""; [ ${#an_s} -ge 2 ] && an_mid=${an_s:1:${#an_s}-2}
 an_semi=${an_s//[^;]/}
 expect_eq "清理後：開頭 ESC 與結尾 BEL 之外沒有控制字元、; 恰好 3 個" "no|3" \
     "$(case "$an_mid" in *[[:cntrl:]]*) echo yes ;; *) echo no ;; esac)|${#an_semi}"
-expect_eq "資料夾名以數字開頭（2026app）：標題照寫" $'\e]777;notify;Claude Code · 2026app;需要你回應\a' \
+expect_eq "資料夾名以數字開頭（2026app）：標題照寫" $'\e]777;notify;Claude Code · 2026app;需要你確認\a' \
     "$(an_seq "$(AN_DIR="$SANDBOX/an/2026app" an_run "$(an_notif permission_prompt)")")"
 expect_eq "CLAUDE_PROJECT_DIR 是 Windows 寫法 C:\\work\\shop：標題取 shop" "$AN_NEED" \
     "$(an_seq "$(AN_DIR='C:\work\shop' an_run "$(an_notif permission_prompt)")")"
@@ -6603,6 +6604,98 @@ an_reset
 an_run "$(an_ups s1)" ATTENTION_NOTIFY=off >/dev/null
 expect_eq "ATTENTION_NOTIFY=off + UserPromptSubmit：不產生計時檔" no "$(an_has s1)"
 
+# --- PermissionRequest 標記：權限確認與 AskUserQuestion 都先有 PermissionRequest、約 6 秒後才有
+#     Notification permission_prompt，所以標記記「最近一次等待是哪一種」
+an_pr()   { printf '{"hook_event_name":"PermissionRequest","session_id":"%s","tool_name":"%s","tool_input":{}}' "$1" "$2"; }
+an_pget() { cat "$AN_TM/.attention-perm-$1" 2>/dev/null; }
+an_phas() { [ -f "$AN_TM/.attention-perm-$1" ] && echo yes || echo no; }
+an_praw() { mkdir -p "$AN_TM"; printf '%s\n' "$2" > "$AN_TM/.attention-perm-$1"; }   # <sid> <原樣內容>
+# an_aged <sid> <幾秒前> <q|p> <payload>：寫標記後立刻跑 hook 取本文；前後跨秒就重來，「恰好 60 秒」才不會偶發失敗
+an_aged() {
+    local t0 t1 out i
+    for i in 1 2 3 4 5; do
+        printf -v t0 '%(%s)T' -1
+        an_praw "$1" "$(( t0 - $2 )) $3"
+        out=$(an_run "$4")
+        printf -v t1 '%(%s)T' -1
+        [ "$t0" = "$t1" ] && break
+    done
+    an_seq "$out"
+}
+an_kind() { [[ $(an_pget "$1") =~ ^[0-9]+\ ([qp])$ ]] && echo "${BASH_REMATCH[1]}" || echo "?"; }
+
+an_reset
+out=$(an_run "$(an_pr s1 AskUserQuestion)"); rc=$?
+expect_eq "PermissionRequest AskUserQuestion：不輸出、exit 0（輸出會被當成允許／拒絕決策）" "|0" "$out|$rc"
+an_v=$(an_pget s1); an_ts=${an_v%% *}
+expect_eq "PermissionRequest AskUserQuestion：標記是「<epoch> q」、與現在相差 ≤ 2 秒" yes \
+    "$([[ $an_v =~ ^[0-9]+\ q$ ]] && (( $(date +%s) - an_ts <= 2 && an_ts - $(date +%s) <= 2 )) && echo yes || echo no)"
+out=$(an_run "$(an_pr s1 Bash)")
+expect_eq "PermissionRequest Bash：標記是 p、不輸出" "p|" "$(an_kind s1)|$out"
+an_reset
+an_run '{"hook_event_name":"PermissionRequest","session_id":"s1","tool_input":{}}' >/dev/null
+expect_eq "PermissionRequest 沒有 tool_name：標記是 p" p "$(an_kind s1)"
+an_reset
+an_run '{"hook_event_name":"PermissionRequest","session_id":"s1","tool_name":"Bash","tool_input":{"x":{"tool_name":"AskUserQuestion"}}}' >/dev/null
+expect_eq "頂層 tool_name 是 Bash、tool_input 裡巢狀 AskUserQuestion：取最左邊，標記是 p" p "$(an_kind s1)"
+
+an_reset
+expect_eq "標記 6 秒前的 q + permission_prompt：「有問題要你回答」" "$AN_ASK" "$(an_aged s1 6 q "$(an_notif permission_prompt)")"
+expect_eq "標記 6 秒前的 p + permission_prompt：「需要你確認」" "$AN_NEED" "$(an_aged s1 6 p "$(an_notif permission_prompt)")"
+expect_eq "標記恰好 60 秒前的 q：「有問題要你回答」（時限含等於）" "$AN_ASK" "$(an_aged s1 60 q "$(an_notif permission_prompt)")"
+expect_eq "標記 61 秒前的 q：「需要你確認」" "$AN_NEED" "$(an_aged s1 61 q "$(an_notif permission_prompt)")"
+expect_eq "標記時間在未來 100 秒（時間倒退）：「需要你確認」" "$AN_NEED" "$(an_aged s1 -100 q "$(an_notif permission_prompt)")"
+an_praw s1 abc
+expect_eq "標記內容是 abc：「需要你確認」" "$AN_NEED" "$(an_seq "$(an_run "$(an_notif permission_prompt)")")"
+an_reset
+expect_eq "s2 的標記 6 秒前 q、對 s1 送 permission_prompt：「需要你確認」" "$AN_NEED" "$(an_aged s2 6 q "$(an_notif permission_prompt)")"
+
+an_reset
+an_run "$(an_pr s1 AskUserQuestion)" >/dev/null
+expect_eq "PermissionRequest AskUserQuestion 之後的 permission_prompt（端到端）：「有問題要你回答」" "$AN_ASK" \
+    "$(an_seq "$(an_run "$(an_notif permission_prompt)")")"
+an_run "$(an_pr s1 Bash)" >/dev/null
+expect_eq "先 AskUserQuestion 再 Bash 的 PermissionRequest，然後 permission_prompt：「需要你確認」（最後一筆為準）" "$AN_NEED" \
+    "$(an_seq "$(an_run "$(an_notif permission_prompt)")")"
+
+an_reset
+an_s1=$(an_aged s1 6 q "$(an_notif permission_prompt)")
+an_s2=$(an_seq "$(an_run "$(an_notif permission_prompt)")")
+expect_eq "標記 6 秒前 q，連送兩次 permission_prompt：兩次都是「有問題要你回答」、標記檔還在" "$AN_ASK|$AN_ASK|yes" "$an_s1|$an_s2|$(an_phas s1)"
+expect_eq "elicitation_dialog + 標記 6 秒前 p：仍是「有問題要你回答」（不看標記）" "$AN_ASK" "$(an_aged s1 6 p "$(an_notif elicitation_dialog)")"
+
+an_reset
+an_praw s1 "1 q"; an_turn s1 45; an_run "$(an_stop s1)" >/dev/null; an_a=$(an_phas s1)
+an_praw s1 "1 q"; an_turn s1 10; an_run "$(an_stop s1)" >/dev/null; an_b=$(an_phas s1)
+an_praw s1 "1 q"; an_run "$(an_stop s1)" >/dev/null; an_c=$(an_phas s1)
+expect_eq "標記存在 + Stop（回合 45 秒／10 秒／沒有計時檔）：標記都被刪" "no|no|no" "$an_a|$an_b|$an_c"
+an_praw s1 "1 q"; an_run "$(an_stop s2)" >/dev/null
+expect_eq "對 s2 送 Stop：s1 的標記還在" yes "$(an_phas s1)"
+an_run "$(an_ups s1)" >/dev/null
+expect_eq "標記存在 + UserPromptSubmit：標記被刪、計時檔照寫" "no|yes" "$(an_phas s1)|$(an_has s1)"
+
+an_reset
+an_run "$(an_pr '../../evil' AskUserQuestion)" >/dev/null
+expect_eq "PermissionRequest 的 session_id 是 ../../evil：只寫 taskmaster-data/.attention-perm-evil、外面沒有多出檔案" "yes|" \
+    "$(an_phas evil)|$(find "$SANDBOX/an" -type f ! -path "$AN_TM/*" 2>/dev/null)"
+
+an_reset
+mkdir -p "$AN_BOX/.git" "$AN_WT/src"
+printf 'gitdir: %s/.git/worktrees/wt-a\n' "$AN_BOX" > "$AN_WT/.git"
+an_run "$(printf '{"hook_event_name":"PermissionRequest","session_id":"s1","cwd":"%s/src","tool_name":"AskUserQuestion","tool_input":{}}' "$AN_WT")" >/dev/null
+expect_eq "PermissionRequest 的 cwd 在 worktree 子目錄：標記寫在主 checkout、worktree 裡沒有" "yes|no" \
+    "$(an_phas s1)|$([ -e "$AN_WT/.claude/taskmaster-data/.attention-perm-s1" ] && echo yes || echo no)"
+
+an_reset
+an_run "$(an_pr s1 AskUserQuestion)" ATTENTION_NOTIFY=off >/dev/null
+expect_eq "ATTENTION_NOTIFY=off + PermissionRequest：不產生標記" no "$(an_phas s1)"
+
+an_reset
+an_praw s1 "$(( $(date +%s) - 6 )) q"
+an_ref=$(an_run "$(an_notif permission_prompt)")
+out=$(env CLAUDE_PROJECT_DIR="$AN_BOX" PATH=/nonexistent /bin/bash "$HOOK_DIR/attention-notify.sh" 2>&1 <<< "$(an_notif permission_prompt)")
+expect_eq "標記 6 秒前 q、PATH 裡什麼都沒有：輸出逐字相同（有問題要你回答）、stderr 為空" "$an_ref|$AN_ASK" "$out|$(an_seq "$out")"
+
 # --- settings.json 接線：async 時 Claude Code 不送 terminalSequence，所以 Notification／Stop 必須同步
 AN_SET="$HOOK_DIR/../settings.json"
 an_wire() { jq -c "[.hooks.$1[]?.hooks[] | select(.command | contains(\"attention-notify.sh\"))]" "$AN_SET"; }
@@ -6613,6 +6706,8 @@ expect_eq "settings.json：PreToolUse、SubagentStop、PostToolUse 沒有 attent
 expect_eq "settings.json：Notification、Stop 的接線同步（沒有 async）且 timeout ≤ 5" "true|true" \
     "$(an_wire Notification | jq 'all(has("async") | not) and all(.timeout != null and .timeout <= 5)')|$(an_wire Stop | jq 'all(has("async") | not) and all(.timeout != null and .timeout <= 5)')"
 expect_eq "settings.json：UserPromptSubmit 的接線 async: true（只寫計時檔）" true "$(an_wire UserPromptSubmit | jq 'all(.async == true)')"
+expect_eq "settings.json：PermissionRequest 恰好一條 attention-notify.sh 且 async: true（只寫標記、不輸出）" "1|true" \
+    "$(an_wire PermissionRequest | jq length)|$(an_wire PermissionRequest | jq 'all(.async == true)')"
 
 # =========================================================================
 section "全體 hooks — 語法與健壯性"

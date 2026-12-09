@@ -229,7 +229,7 @@ PreToolUse 閘門攔截（.current-task-mode 不存在）
 | Agent 完成 | `post-agent-report.sh` | 把 pending handoff 注入對話，提示接下一棒；**非同步啟動的 agent 記下報告期望，交由延後稽核** |
 | 寫檔後 | `post-write.sh` | 記錄 WBS 變更歷史；**文件影響偵測**（改到 API／schema／對外介面時記進 `.doc-impact` 並提醒一次）；寫 wbs／plan／架構文件或程式碼檔時在背景重產專案圖解（程式碼檔節流 30 秒） |
 | Context 將壓縮 | `pre-compact.sh` | 自動快照 |
-| 我在等你回應／長回合做完 | `attention-notify.sh` | 權限確認、AskUserQuestion 約 6 秒沒回答、MCP 要輸入 →「需要你回應」；回合 ≥ 30 秒做完 →「做完了」。回 OSC 777 給 terminal，本機轉成系統通知，不搶焦點（設定見下方「需要你時的通知」） |
+| 我在等你回應／長回合做完 | `attention-notify.sh` | 權限確認 →「需要你確認」；AskUserQuestion 約 6 秒沒回答、MCP 要輸入 →「有問題要你回答」；回合 ≥ 30 秒做完 →「做完了」。回 OSC 777 給 terminal，本機轉成系統通知，不搶焦點（設定見下方「需要你時的通知」） |
 
 ### 閘門的逃生門
 
