@@ -22,7 +22,7 @@
 
 > `.claude/hooks/*.sh` 與 `statusline.sh` 皆為 bash 腳本。Windows 原生 PowerShell 無法執行，**必須裝 Git Bash**。
 
-> 想在 Claude 需要你（權限確認、問問題、長任務做完）時收到系統通知與把 VS Code 拉到最上層：見 `.claude/guides/WORKFLOW.md`「需要你時的通知」。
+> 想在 Claude 需要你（權限確認、問問題、長任務做完）時收到系統通知與把 VS Code 拉到最上層：見 `.claude/guides/WORKFLOW.md`「需要你時的通知」。擴充套件每台電腦裝一次，vsix 在本 repo 的 `tools/vscode-claude-attention/`。
 
 ### 開新專案
 
@@ -99,7 +99,7 @@ claude_v2026/
     ├── agents/       (14 個)         # 專業 Agent 定義
     ├── commands/     (29 個)         # Slash Commands
     ├── skills/       (30 個)         # 按需載入（不佔常駐 context）
-    ├── hooks/                        # Hook 腳本 + lib/ + 1715 案例回歸測試
+    ├── hooks/                        # Hook 腳本 + lib/ + 1718 案例回歸測試
     ├── scripts/                      # context-gc.sh（報告輪替）、check-counts.sh（文件計數一致性）、overview.sh（專案圖解）
     ├── ui/           (104 種風格)     # 設計系統 DESIGN.md（/ui-style 選用）
     │

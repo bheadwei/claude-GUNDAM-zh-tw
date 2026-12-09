@@ -21,6 +21,8 @@ Claude Code 的 hook（`.claude/hooks/attention-notify.sh`）在需要你時送 
 
 ## 安裝
 
+每台電腦裝一次、所有專案共用；用模板建的新專案與 `update-template` 都不會帶這個 vsix，要從模板 repo 取得。
+
 1. 裝在**本機**（Windows 那端）的 VS Code。擴充套件是 `extensionKind: ["ui"]`，Remote-SSH 視窗也會跑在本機端。
 2. 用 Remote-SSH 時，在檔案總管對 VM 上的 `vscode-claude-attention-0.1.0.vsix` 按右鍵，選 `Install Extension VSIX`，會裝到「LOCAL - INSTALLED」，不需要先下載到 Windows。本機 VS Code 則用 `Extensions: Install from VSIX...`。
 3. **移除 `tangentyh.vscode-terminal-osc-notifier-enhanced`**，否則同一件事會跳兩則 toast。

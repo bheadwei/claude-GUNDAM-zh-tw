@@ -371,10 +371,10 @@ worktree 裡連 plan 都沒有，agent 不知道要實作什麼。
 ### 需要你時的通知
 
 Claude 要你按權限確認、問你問題、或做完一輪長任務時，`attention-notify.sh` 回一段 OSC 777 給
-Claude Code，Claude Code 寫進自己的 terminal，再由本 repo 的 VS Code 擴充套件 Claude Attention
+Claude Code，Claude Code 寫進自己的 terminal，再由你本機 VS Code 裡的 Claude Attention 擴充套件
 轉成系統通知，並可選擇把發出通知的 VS Code 視窗拉到最上層（只有 Windows）。
 這一節是設定步驟的唯一來源；hook 的行為細節見 `.claude/hooks/README.md`，擴充套件細節見
-`tools/vscode-claude-attention/README.md`。
+模板 repo 的 `tools/vscode-claude-attention/README.md`。
 
 > **風險：你在打字時視窗突然跳上來，你按下的 `Enter` 可能直接核准權限確認畫面的預設選項。**
 > 不放心就把 `claudeAttention.raiseWindow.events` 拿掉 `permission`，或把 `claudeAttention.raiseWindow.enabled` 設成 `false`。
@@ -387,9 +387,13 @@ Claude Code，Claude Code 寫進自己的 terminal，再由本 repo 的 VS Code 
 | `有問題要你回答` | AskUserQuestion 約 6 秒沒回答、MCP 要你輸入 |
 | `做完了` | 回合至少 30 秒才結束（門檻見下方 `ATTENTION_NOTIFY_MIN_SEC`） |
 
+如果 Claude Code 開著 auto mode（畫面下方 `auto mode on`），指令會自動核准、不會出現權限確認，自然不會有「需要你確認」通知；另外兩種照常。
+
 **需要**：Claude Code v2.1.141 以上（`terminalSequence` 從這版開始）。
 
-**1. 裝擴充套件**：裝本 repo 的 `tools/vscode-claude-attention/vscode-claude-attention-0.1.0.vsix`，
+**1. 裝擴充套件**：vsix 在**模板 repo** 的 `tools/vscode-claude-attention/vscode-claude-attention-0.1.0.vsix`；
+用模板建的新專案與 `update-template` 都**不會**帶這個檔，要從模板 repo（clone 或取得那個檔）拿。
+擴充套件**每台電腦裝一次**、所有專案共用；通知要送出的 hook 端隨模板／`update-template` 已經在專案裡，不用另外裝。
 裝在**本機**（Windows 那端）的 VS Code，Remote-SSH 視窗也一樣。做法（2026-12-09 實測）：
 在 Remote-SSH 視窗的檔案總管對 VM 上的 `.vsix` 按右鍵，選 `Install Extension VSIX`，就會裝到
 「LOCAL - INSTALLED」，不用先下載到 Windows。本機視窗則用擴充套件面板的 `Install from VSIX...`。
@@ -553,5 +557,5 @@ bash .claude/scripts/check-counts.sh --tests 1041         # 文件計數一致�
 CI（`.github/workflows/template-ci.yml`）會在 push 與 PR 時自動跑整套與計數檢查，
 加上 Windows/Git Bash 的回歸測試、shell 與 PowerShell 語法、copy/update-template 沙箱實跑。
 
-整套 1715 個案例，全綠才算沒破壞閘門；什麼時候跑整套、什麼時候依改動挑，唯一來源是
+整套 1718 個案例，全綠才算沒破壞閘門；什麼時候跑整套、什麼時候依改動挑，唯一來源是
 `commands/verify.md` 步驟 4。詳見 `.claude/hooks/tests/README.md`。
