@@ -52,6 +52,10 @@
 # 判讀後的結論要留就寫進 context/learned/ 或 session 紀錄，別把原始輸出進版控
 .claude/tests/skill-compliance/results/
 
+# pre-compact.sh 自動產生的快照：只有當下的 git 狀態與 agent 活動片段，很快過期
+# /save-session 手動存的檔照常進版控
+.claude/sessions/auto-precompact-*.md
+
 # ============================================================================
 # 以下刻意「進版控」—— 不要加進本檔
 #
@@ -62,7 +66,7 @@
 #   taskmaster-data/ui-style.json              UI 風格選擇
 #   context/                                   agent 報告、ADR、踩過的坑
 #   coordination/                              agent 交接紀錄
-#   sessions/                                  開發歷程（理由見 /save-session）
+#   sessions/                                  開發歷程（理由見 /save-session；auto-precompact-* 除外）
 #   qa-history/                                需求問答軌跡（見 rules/interactive-qa.md）
 #
 # 理由：規格、計畫、決策紀錄本身就是專案的一部分，要能被 review、被 diff、
