@@ -147,6 +147,15 @@ PRD 寫好之後只由 `/verify` 依 plan 的「PRD 情境變更」套回，不�
 
 寫好後把 architect 撰寫的各節重點回述給使用者，用 `AskUserQuestion` 確認：對（Recommended）／要改（直接輸入要改的地方）。
 
+確認之後，**架構文件至少有一個 `graph`／`flowchart` 的 mermaid 區塊時**再問一題（只有 `sequenceDiagram` 或沒有圖就不問）：
+
+**題目：** 架構圖要不要另外產一張給人看的 SVG 版？
+
+| 選項 | 說明 |
+|------|------|
+| **產 SVG 版 (Recommended)** | 照 `.claude/skills/doc-diagrams/SKILL.md` 手寫 SVG，放 `docs/diagrams/`。mermaid 照留（專案地圖讀它），GitHub、簡報、PDF 看的是 SVG |
+| **先不要** | 不產任何 SVG。之後說「把架構圖畫清楚」隨時能補 |
+
 ### 步驟 6：條件式文件（full）
 
 - **威脅模型**：brief 或 PRD 碰到認證、金流、個資 → **必產** `docs/threat-model.md`（`threat-model.md`），不另外問
