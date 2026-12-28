@@ -1,6 +1,6 @@
 # Skills 索引
 
-30 個 skill，**按需載入**（不佔常駐 context）。分兩類：從 rules 移出的專案約定、以及原有的領域知識包。
+31 個 skill，**按需載入**（不佔常駐 context）。分兩類：從 rules 移出的專案約定、以及原有的領域知識包。
 
 ## 常駐注入（唯一的例外）
 
@@ -45,6 +45,7 @@
 | Skill | 用途 | 啟動時機 |
 | :--- | :--- | :--- |
 | **project-docs** | 6 份專案文件的分工、各份不寫什麼與範本（5 種範本自帶於 skill 的 `templates/`）；demo/mvp/full 只決定先產哪幾份 | `/docs-init`、`/task-init` 2.7b，或要寫 PRD／架構文件／ADR／威脅模型／runbook、要在 `docs/` 新增檔案時 |
+| **doc-diagrams** | mermaid 關係圖當正本、另附一張手寫 SVG 給人看：雙軌寫法、畫法規則與範例圖 | 圖重疊／線擠成一團、圖要放簡報或 PDF、改了有 SVG 版的關係圖 |
 | **deep-research** | 多源深度研究（MCP 串接） | 複雜問題調查 |
 | **e2e-testing** | Playwright E2E 測試模式 | 測試關鍵使用者流程 |
 | **cost-aware-llm-pipeline** | LLM API 成本優化（模型路由 + 預算追蹤） | 開發 AI 應用 |
@@ -103,11 +104,12 @@ UI 與 Node 兩類另有 `user-prompt-submit.sh` 的關鍵字提示當第二層�
 
 ### 做 Skill（有具體到值得記下來的操作模式）
 
-留著的十七個領域包不是「主題重要」，是它們各自帶了**模型不會憑空產出的具體東西**：
+留著的十八個領域包不是「主題重要」，是它們各自帶了**模型不會憑空產出的具體東西**：
 
 | Skill | 帶的是什麼具體東西 |
 |---|---|
 | `project-docs` | 6 份文件各回答什麼、各份不寫什麼，以及 PRD 情境、架構文件自動段與資料流的實際骨架 |
+| `doc-diagrams` | SVG 的欄列排法、中文字寬估算、可檢查的結構約定與一張完整範例 |
 | `database-migrations` | zero-downtime DDL 的實際步驟順序（先加欄位再回填再切換） |
 | `postgres-patterns` | RLS 政策與索引選擇的實際語法，不是「該加索引」這種通則 |
 | `sql-patterns` | 同一件事在三個引擎的實際差別（加欄位在 PG 可能瞬間完成、SQLite 要重建整表） |

@@ -104,7 +104,7 @@ claude_v2026/
     ├── rules/        ( 6 個)         # 自動載入規則（每次對話注入）
     ├── agents/       (14 個)         # 專業 Agent 定義
     ├── commands/     (29 個)         # Slash Commands
-    ├── skills/       (30 個)         # 按需載入（不佔常駐 context）
+    ├── skills/       (31 個)         # 按需載入（不佔常駐 context）
     ├── hooks/                        # Hook 腳本 + lib/ + 1718 案例回歸測試
     ├── scripts/                      # context-gc.sh（報告輪替）、check-counts.sh（文件計數一致性）、overview.sh（專案圖解）
     ├── ui/           (104 種風格)     # 設計系統 DESIGN.md（/ui-style 選用）
@@ -271,7 +271,7 @@ hook 在背景更新，畫面每 3 秒自己重讀（現況分頁的即時資料
 
 ---
 
-## Skills（30 個，按需載入）
+## Skills（31 個，按需載入）
 
 不佔常駐 context，由 `description` 的觸發條件決定何時載入。**唯一例外是第一個**。
 下面只列常用的幾個，完整清單見 `.claude/skills/INDEX.md`（唯一來源）。
@@ -301,6 +301,7 @@ hook 在背景更新，畫面每 3 秒自己重讀（現況分頁的即時資料
 | Skill | 用途 |
 | :--- | :--- |
 | **project-docs** | 6 份專案文件（brief、PRD、架構文件、WBS、plan、ADR）的分工、各份不寫什麼與範本（**5 份範本自帶於 skill 內**）；demo/mvp/full 只決定先產哪幾份 |
+| **doc-diagrams** | 架構文件的關係圖另附一張手寫 SVG，mermaid 照留當正本 |
 | **deep-research** | 多源深度研究（MCP 串接） |
 | **e2e-testing** | Playwright E2E 測試模式 |
 | **cost-aware-llm-pipeline** | LLM API 成本優化（模型路由 + 預算追蹤） |

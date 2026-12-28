@@ -6,7 +6,7 @@
 |---|---|---|---|
 | **Hooks** | 11 | 事件觸發，機器執行 | 只有明確逃生門 |
 | **Rules** | 6 | 每個 session 全量載入 | 否（但靠模型遵守） |
-| **Skills** | 30 | 情境觸發，按需載入 | 是（需被想起來） |
+| **Skills** | 31 | 情境觸發，按需載入 | 是（需被想起來） |
 | **Commands** | 29 | 使用者主動叫 | — |
 | **Agents** | 14 | 委派時啟動 | — |
 
@@ -457,6 +457,7 @@ toast 本身的設定（`claudeAttention.skipWhenActive`、`sound`、`timeout` �
 | worktree 平行開發、狀態隔離邊界 | `worktree-orchestration` |
 | 里程碑收尾、開 PR 前、問「還符合需求嗎」 | `spec-convergence` |
 | 產專案文件 | `project-docs` |
+| 關係圖重疊、要放簡報或 PDF | `doc-diagrams` |
 | E2E 測試 | `e2e-testing` |
 | DB schema 變更 | `database-migrations` / `postgres-patterns` |
 | 開發 AI 應用 | `cost-aware-llm-pipeline` |
