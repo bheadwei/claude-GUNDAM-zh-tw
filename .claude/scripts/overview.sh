@@ -500,6 +500,7 @@ live_once() {
         --argjson now "$now" --argjson cutsec "$cutsec" --argjson day0 $((now - 10#$hh * 3600 - 10#$mi * 60 - 10#$ss)) \
         --argjson md "[$((10#$mm)),$((10#$dd))]" -f live.jq "${evs[@]}" > out.json 2> err ) || return 1
     IFS= read -r body < "$d/out.json"
+    body=${body%$'\r'}  # Windows 的 jq 輸出 CRLF
     [[ $body == '{'*'}' ]] || { echo "live.jq 沒有輸出物件" >> "$d/err"; return 1; }
     # 單一一句賦值，理由同 data.js（畫面把半份檔當作沒讀到）。at 放最後，比對時切掉
     new="window.OVERVIEW_LIVE = ${body%\}},\"at\":\"$(date '+%Y-%m-%dT%H:%M:%S.%3N%:z')\"};"

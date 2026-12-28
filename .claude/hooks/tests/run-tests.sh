@@ -5152,6 +5152,62 @@ else
 fi
 
 # =========================================================================
+section "copy-template.sh — 沒有 rsync 時不刪目標原有的檔"
+# =========================================================================
+# 備援方案曾經先 cp 進目標、再對目標依排除清單刪除，目標自己的 .env、.git/、CLAUDE.md 會一起不見。
+# 有裝 rsync 的機器改用只放 wrapper 的 PATH（不含 rsync），一樣走到備援方案。
+CF_SRC="$HOOK_DIR/../../scripts/copy-template.sh"
+CF_LIB="$HOOK_DIR/../../scripts/lib/vscode-live-server.sh"
+if [ -f "$CF_SRC" ] && [ -f "$CF_LIB" ]; then
+    CF="$SANDBOX/複製 備援"; rm -rf "$CF"; mkdir -p "$CF/bin" "$CF/tmp [1]" "$CF/tpl/scripts/lib"
+    CF_PATH="$PATH"
+    if command -v rsync >/dev/null 2>&1; then
+        for t in cat find cp rm mkdir mktemp dirname ls sed tr head mv awk jq; do
+            command -v "$t" >/dev/null 2>&1 || continue
+            printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v "$t")" > "$CF/bin/$t"
+        done
+        chmod +x "$CF/bin"/*
+        CF_PATH="$CF/bin"
+    fi
+    # 排除清單的每一種寫法都有代表：任意層級的目錄與檔名、萬用字元、含路徑、錨定根目錄
+    CF_KEEP=(.env .env.local .mcp.json CLAUDE.md .git/config .vscode/launch.json .idea/a.xml node_modules/a.js src/node_modules/b.js
+        .venv/x __pycache__/x.pyc src/old.bak src/tmp/a.txt workshop/a.txt .github/workflows/ci.yml scripts/mine.sh pic/a.png tools/t.sh
+        .claude/taskmaster-data/wbs.md .claude/sessions/s.md .claude/qa-history/q.md .claude/logs/l.log
+        .claude/context/quality/mine.md .claude/coordination/handoffs/h.md .claude/hooks/tests/mine.sh .claude/tests/mine.sh)
+    cf_seed() {  # $1=根目錄 $2=內容；每個檔的內容都是「<內容> <路徑>」
+        local f dirs=("$1")
+        for f in "${CF_KEEP[@]}"; do [[ $f == */* ]] && dirs+=("$1/${f%/*}"); done
+        mkdir -p "${dirs[@]}"
+        for f in "${CF_KEEP[@]}"; do printf '%s %s\n' "$2" "$f" > "$1/$f"; done
+    }
+    cf_run() { echo y | PATH="$CF_PATH" TMPDIR="$CF/tmp [1]" "$BASH" "$CF/tpl/scripts/copy-template.sh" "$1" 2>&1; }
+    cf_seed "$CF/tpl" 模板的
+    cp "$CF_SRC" "$CF/tpl/scripts/"; cp "$CF_LIB" "$CF/tpl/scripts/lib/"
+    mkdir -p "$CF/tpl/.claude/agents" "$CF/tpl/.claude/scripts" "$CF/tpl/docs/pic"
+    echo new > "$CF/tpl/.claude/agents/a.md"; echo s > "$CF/tpl/.claude/scripts/s.sh"; echo p > "$CF/tpl/docs/pic/p.txt"
+
+    cf_seed "$CF/old" 目標的; mkdir -p "$CF/old/.claude/agents"; echo old > "$CF/old/.claude/agents/a.md"; echo keep > "$CF/old/README.md"
+    cf_run "$CF/fresh" >/dev/null & cf_pid=$!  # 兩次複製互不相干，同時跑
+    out=$(cf_run "$CF/old"); rc=$?
+    wait "$cf_pid"
+    expect_eq "目標已有內容 → exit 0" 0 "$rc"
+    expect_contains "…走的是備援方案（測試前提）" "使用 cp 備援方案" "$out"
+    lost=""
+    for f in "${CF_KEEP[@]}"; do l=""; [ -f "$CF/old/$f" ] && IFS= read -r l < "$CF/old/$f"; [ "$l" = "目標的 $f" ] || lost="$lost $f"; done
+    expect_eq "目標原有、名字在排除清單裡的檔全部還在，內容不變" "" "$lost"
+    expect_eq "…模板沒有的檔不動、模板有的照樣更新" "keep new" "$(cat "$CF/old/README.md" "$CF/old/.claude/agents/a.md" | paste -sd' ' -)"
+
+    leak=""
+    for f in "${CF_KEEP[@]}"; do [ ! -e "$CF/fresh/$f" ] || leak="$leak $f"; done
+    expect_eq "新資料夾 → 排除清單裡的檔一個都不帶過去" "" "$leak"
+    expect_eq "…錨定根目錄的 /scripts/、/pic/ 不影響其他層的同名目錄" "s p" "$(cat "$CF/fresh/.claude/scripts/s.sh" "$CF/fresh/docs/pic/p.txt" 2>/dev/null | paste -sd' ' -)"
+    expect_eq "跑完不留暫存（裡面可能有模板的 .env）" "" "$(ls -A "$CF/tmp [1]")"
+    rm -rf "$CF"
+else
+    ok "（不是模板 repo，沒有 scripts/copy-template.sh，略過）"
+fi
+
+# =========================================================================
 section "vscode-live-server — Live Server 忽略專案地圖資料夾"
 # =========================================================================
 # 地圖資料每幾秒更新，Live Server 會整頁重載。helper 在 scripts/lib/，copy／update 兩支 sh 共用。
@@ -5230,17 +5286,19 @@ if [ -f "$VL_LIB" ] && command -v jq >/dev/null 2>&1; then
 
     # ps1：本機沒有 pwsh 就略過，不計入通過
     if command -v pwsh >/dev/null 2>&1; then
-        PL="$HOOK_DIR/../../scripts/lib/vscode-live-server.ps1"
+        PL="$HOOK_DIR/../../scripts/lib/vscode-live-server.ps1"; VP="$VL"
+        # MSYS 只轉換獨立的路徑參數，寫在 -Command 字串裡的 /d/…、/tmp/… 要自己轉
+        command -v cygpath >/dev/null 2>&1 && { PL=$(cygpath -m "$PL"); VP=$(cygpath -m "$VP"); }
         mkdir -p "$VL/p1" "$VL/p2/.vscode" "$VL/p3/.vscode"
         printf '{"editor.tabSize": 4, "liveServer.settings.ignoreFiles": ["**/*.ts"]}\n' > "$VL/p2/.vscode/settings.json"
         printf '{\n // c\n "a": 1\n}\n' > "$VL/p3/.vscode/settings.json"; cp "$VL/p3/.vscode/settings.json" "$VL/p3-before"
-        pwsh -NoProfile -Command ". '$PL'; Ensure-LiveServerIgnore -Root '$VL/p1'; Ensure-LiveServerIgnore -Root '$VL/p2'; Ensure-LiveServerIgnore -Root '$VL/p3'; Ensure-LiveServerIgnore -Root '$VL/p2'" >/dev/null 2>&1
+        pwsh -NoProfile -Command ". '$PL'; Ensure-LiveServerIgnore -Root '$VP/p1'; Ensure-LiveServerIgnore -Root '$VP/p2'; Ensure-LiveServerIgnore -Root '$VP/p3'; Ensure-LiveServerIgnore -Root '$VP/p2'" >/dev/null 2>&1
         expect_eq "ps1：沒有 .vscode/ → 建出，最後一項是地圖 glob" "$VL_GLOB" "$(jq -r '."liveServer.settings.ignoreFiles"[-1]' "$VL/p1/.vscode/settings.json")"
         mkdir -p "$VL/p4/.vscode"; printf '{"liveServer.settings.ignoreFiles": ["**/*.ts"]}\n' > "$VL/p4/.vscode/settings.json"
-        pwsh -NoProfile -Command ". '$PL'; Ensure-LiveServerIgnore -Root '$VL/p4'" >/dev/null 2>&1
+        pwsh -NoProfile -Command ". '$PL'; Ensure-LiveServerIgnore -Root '$VP/p4'" >/dev/null 2>&1
         expect_eq "ps1：含 \"**/*.ts\" 的檔第一次跑會附加（glob 的 /* 不算註解）" '["**/*.ts",".claude/taskmaster-data/overview/**"]' "$(jq -c '."liveServer.settings.ignoreFiles"' "$VL/p4/.vscode/settings.json")"
         cp "$VL/p4/.vscode/settings.json" "$VL/p4-before"
-        pwsh -NoProfile -Command ". '$PL'; Ensure-LiveServerIgnore -Root '$VL/p4'" >/dev/null 2>&1
+        pwsh -NoProfile -Command ". '$PL'; Ensure-LiveServerIgnore -Root '$VP/p4'" >/dev/null 2>&1
         cmp -s "$VL/p4-before" "$VL/p4/.vscode/settings.json" && ok "ps1：第二次跑檔案 cmp 不變" || ng "ps1：第二次跑不變" "cmp 相同" "被改了"
         expect_eq "ps1：既有陣列 → 附加，連跑兩次只有一個" '["**/*.ts",".claude/taskmaster-data/overview/**"] 4' "$(jq -r '"\(."liveServer.settings.ignoreFiles" | tojson) \(."editor.tabSize")"' "$VL/p2/.vscode/settings.json")"
         cmp -s "$VL/p3-before" "$VL/p3/.vscode/settings.json" && ok "ps1：含註解 → 不動" || ng "ps1：含註解 → 不動" "cmp 相同" "被改了"
@@ -5338,6 +5396,8 @@ section "agent-events.sh — 即時事件記錄（live-events.jsonl）"
 # =========================================================================
 # ADR-2026-11-12-002。這支 hook 只寫不讀、永遠無輸出；測試驗的是寫出去的那一行。
 AE_BOX="$SANDBOX/ae"
+# Claude Code 給的路徑是 C:/…；用 /tmp/… 的話 MSYS 只轉 --arg 那一份、不轉 stdin 裡的，前綴會對不上
+command -v cygpath >/dev/null 2>&1 && AE_BOX=$(cygpath -m "$AE_BOX")
 AE_LOG="$AE_BOX/.claude/logs/live-events.jsonl"
 AE_CALLS="$AE_BOX/.overview-calls"
 AE_PAYLOAD_SID="ae-sid-1"
@@ -5977,6 +6037,10 @@ SV_BIN="$SANDBOX/sv-bin"
 SV_FP="$SANDBOX/sv-fp"
 SV_CALLS="$SANDBOX/sv-calls"
 SV_PIDS=""
+# -l：Windows 的暫存目錄常是短檔名（RUNNER~1），腳本的路徑來自 git，印的是長檔名。短轉長要路徑存在，所以只轉 $SANDBOX
+SV_FILE="$SANDBOX"
+command -v cygpath >/dev/null 2>&1 && SV_FILE=$(cygpath -ml "$SANDBOX")
+SV_FILE="file:///${SV_FILE#/}${SV_OV#"$SANDBOX"}/index.html"
 SV_X=()
 
 sv_pick_py() {
@@ -6012,7 +6076,11 @@ sv_reset() {
         printf '#!/bin/sh\necho "%s $*" >> "%s"\nexit ${FAKE_OPEN_RC:-0}\n' "$t" "$SV_CALLS" > "$SV_BIN/$t"
     done
     chmod +x "$SV_BIN"/*
-    for t in git sed uname mkdir rm rmdir sleep; do ln -sf "$(command -v $t)" "$SV_FP/$t"; done
+    # 用 wrapper 不用 ln -s：Git Bash 的 ln -s 是複製 exe，離開原目錄找不到 DLL
+    for t in git sed uname mkdir rm rmdir sleep cygpath; do
+        command -v "$t" >/dev/null 2>&1 || continue
+        printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v "$t")" > "$SV_FP/$t"; chmod +x "$SV_FP/$t"
+    done
     printf '#!/bin/sh\necho False\n' > "$SV_FP/python3"; chmod +x "$SV_FP/python3"
     ( cd "$SV" && git -c init.defaultBranch=main init -q . ) >/dev/null 2>&1
     echo '{"name":"t"}' > "$SV/.claude/taskmaster-data/project.json"
@@ -6140,7 +6208,7 @@ sv_stop
 sv_reset; sv_occupy "$SV_BASE" 20
 out=$(sv_run); rc=$?
 expect_eq "20 個 port 都被佔 → exit 0" 0 "$rc"
-expect_eq "20 個 port 都被佔 → 最後一行是 file:// 網址" "file://$SV_OV/index.html" "$(sv_last "$out")"
+expect_eq "20 個 port 都被佔 → 最後一行是 file:// 網址" "$SV_FILE" "$(sv_last "$out")"
 expect_eq "20 個 port 都被佔 → 印兩行（原因＋網址）" 2 "$(printf '%s\n' "$out" | wc -l | tr -d ' ')"
 expect_eq "…沒有留下 .serve" no "$([ -f "$SV_OV/.serve" ] && echo yes || echo no)"
 sv_stop; sv_unoccupy
@@ -6149,7 +6217,7 @@ sv_stop; sv_unoccupy
 sv_reset
 out=$(env -u BROWSER -u DISPLAY -u WAYLAND_DISPLAY -u SSH_CONNECTION PATH="$SV_FP" OVERVIEW_SERVE_PORT_BASE="$SV_BASE" "$BASH" "$SVS" "$SV" 2>/dev/null); rc=$?
 expect_eq "只有印不出 True 的假 python3 → exit 0" 0 "$rc"
-expect_eq "…最後一行是 file:// 網址" "file://$SV_OV/index.html" "$(sv_last "$out")"
+expect_eq "…最後一行是 file:// 網址" "$SV_FILE" "$(sv_last "$out")"
 expect_contains "…印出原因" "找不到 Python 3.7 以上，改用檔案開啟；SSH 遠端請改用 Live Preview" "$out"
 
 # --- Python 搜尋順序：python3 太舊時改用帶版號的；OVERVIEW_SERVE_PYTHON 指定時只試它
@@ -6168,7 +6236,7 @@ sv_stop
 sv_reset; SV_X=(OVERVIEW_SERVE_PYTHON="$SV_FP/python3")
 out=$(sv_run); rc=$?
 expect_eq "OVERVIEW_SERVE_PYTHON 指向不合格的 → exit 0" 0 "$rc"
-expect_eq "…退回 file://（即使 PATH 上有合格的 python3）" "file://$SV_OV/index.html" "$(sv_last "$out")"
+expect_eq "…退回 file://（即使 PATH 上有合格的 python3）" "$SV_FILE" "$(sv_last "$out")"
 expect_contains "…印出原因" "找不到 Python 3.7 以上" "$out"
 
 # --- 開瀏覽器的平台分支（假腳本記參數）

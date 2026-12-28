@@ -61,8 +61,10 @@ running() {
 url() { printf 'http://127.0.0.1:%s/%s/index.html' "$PORT" "$TOKEN"; }
 
 fallback() {
+    local p="$OV/index.html"
+    command -v cygpath >/dev/null 2>&1 && p=$(cygpath -m "$p")
     echo "$1"
-    echo "file://$OV/index.html"
+    echo "file:///${p#/}"
     exit 0
 }
 
