@@ -41,7 +41,16 @@ graph TD
 1. **讀 mermaid**，列出群組、節點、邊。節點名看不懂或邊沒有標籤時，從同一份文件的表格與內文找；找不到就問使用者，不要編
 2. **先排欄列格子，再算座標**：哪些排同一列、哪些要上下對齊、每條線走哪條空白。排法見 `rules.md`「版面」
 3. **照 `rules.md` 手寫 SVG**，從 `example.svg` 的寫法改。節點多時可以在 scratchpad 寫一次性腳本算座標，腳本不進 repo，正本是 SVG 檔
-4. **自查**：逐項過 `rules.md` 的「人工檢查清單」；有轉 PNG 的工具（`rsvg-convert`、headless Chromium）就轉一張用 Read 看
+4. **自查**，有問題就修 SVG 再跑，直到印出 `OK 0 個問題`：
+
+   ```bash
+   bash .claude/skills/doc-diagrams/scripts/svg-diagram.sh lint docs/diagrams/<檔名>.svg
+   ```
+
+   - 每行是 `<代碼> <元素 id> <說明>`。`E-TEXT-OVERFLOW` 的字寬是保守估算，寧可加寬框也不要忽略
+   - exit 3（找不到 Python）→ 改用 `rules.md` 的「人工檢查清單」逐項過
+   - 腳本不比對 mermaid：節點與邊有沒有漏畫，還是要對著 mermaid 數一遍
+   - 有轉 PNG 的工具（`rsvg-convert`、headless Chromium）就再轉一張用 Read 看
 5. **改 md** 成雙軌寫法，請使用者看圖
 
 ## 維護
@@ -65,4 +74,5 @@ graph TD
 
 - `rules.md` — 版面、SVG 技術、結構約定、人工檢查清單
 - `example.svg` — 合格的完整範例
+- `scripts/svg-diagram.sh` — 幾何檢查（只用 Python 標準庫）
 - `.claude/skills/project-docs/SKILL.md` — 這份內容該寫進哪份文件

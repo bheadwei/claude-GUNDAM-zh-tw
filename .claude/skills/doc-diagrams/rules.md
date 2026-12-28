@@ -45,10 +45,12 @@
 | 線的標籤 | `<g class="label" id="l-<起點>-<終點>">`，一個底色 `<rect>`＋一個 `<text>`；底色跟所在背景相同 |
 | 圖例 | `<g class="legend">`，裡面不用上面四種 class |
 
-`node`、`group`、`edge`、`label` 都不用 `transform`，座標直接寫絕對值。
+`node`、`group`、`edge`、`label` 都不用 `transform`（外層與內層的元素也不用），座標直接寫絕對值。
 畫的順序：背景 → 群組 → 線 → 節點 → 標籤 → 圖例，後畫的蓋在上面。
 
 ## 人工檢查清單
+
+沒有 Python、跑不了 `scripts/svg-diagram.sh lint` 時用。第一項腳本查不到，每次都要看。
 
 - [ ] 每個 mermaid 節點都有一個同 id 的 `node`，每條邊都有一條 `edge`，沒有多、沒有少
 - [ ] 節點框兩兩不重疊，也沒有一半在群組內、一半在外
