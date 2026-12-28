@@ -12,6 +12,9 @@ mermaid 自動排版在節點一多時，線會擠成一束、穿過框。解法
 
 適用 `graph`／`flowchart`。`sequenceDiagram` 是固定欄位排版，照舊只用 mermaid。
 
+架構文件裡 `<!-- overview:generated:start -->`／`<!-- overview:generated:end -->` 之間的圖**不套雙軌寫法**：
+那段由專案地圖重產，寫進去的圖片會被蓋掉。要給人看的是使用者自己寫的那張關係圖；沒有的話先問使用者要不要在標記外另開一節。
+
 ## 雙軌寫法（唯一來源）
 
 SVG 放在 md 旁邊的 `diagrams/`，檔名 `<文件檔名>-<英文短名>.svg`
@@ -33,7 +36,8 @@ graph TD
 ````
 
 - `<summary>` 後與 `</details>` 前的空行不能省，省了 GitHub 不會渲染裡面的 mermaid
-- mermaid 第一行必須是 `graph` 或 `flowchart`，不要用 `---` 設定開頭（專案地圖會讀不到這張圖）；要指定排版用 `%%{init: …}%%`
+- mermaid 不要用 `---` 設定開頭（專案地圖會讀不到這張圖）；扣掉 `%%` 開頭的行，第一行必須是 `graph` 或 `flowchart`。要指定排版用 `%%{init: …}%%`
+- 一份 mermaid 拆成兩張 SVG 時，兩張圖片連續放在同一個 `<details>` 上方
 - 不要把圖片與 mermaid 分到兩個標題底下，也不要在中間插別的 mermaid
 
 ## 流程
@@ -55,7 +59,7 @@ graph TD
 
 ## 維護
 
-- 改名字：只改 SVG 裡那一處文字（連同 `id`），再檢查寬度放不放得下
+- 改顯示名稱：只改 SVG 裡那一處文字，再檢查寬度放不放得下。mermaid 的節點 id 也改了，就連同 `node`、`edge`、`label` 的 id 一起改
 - 加節點：格子有空位就放進去；沒有空位時約要重畫三分之一，**整張重排，不硬塞**
 - 改了 mermaid 就要處理 SVG：同一次改完，或明講「SVG 已過期」並問使用者要不要重畫
 

@@ -82,5 +82,21 @@ lint_is bad-group-straddle "E-GROUP-STRADDLE a g-1" 3
 lint_is bad-two-rects "E-STRUCTURE a"
 lint_is bad-no-structure "E-STRUCTURE" 1
 lint_is bad-xml "E-XML" 1
+lint_is ok-text-lines "OK 0"
+lint_is bad-edge-through-target "E-EDGE-CROSS e-a-b b" 3
+lint_is bad-edge-through-source "E-EDGE-CROSS e-a-b a" 3
+lint_is bad-edge-dangling "E-EDGE-END e-a-b"
+lint_is bad-edge-no-moveto "E-PATH-SYNTAX e-a-b"
+lint_is bad-edge-outside "E-OUTSIDE e-a-b"
+lint_is bad-group-outside "E-OUTSIDE g-1"
+lint_is bad-group-grid "E-GRID g-1"
+lint_is bad-label-text-overflow "E-TEXT-OVERFLOW l-a-b"
+lint_is bad-text-percent "E-STRUCTURE a"
+lint_is bad-font-too-small "E-FONT-SIZE 第6行"
+lint_is bad-font-style-attr "E-FONT-SIZE 第6行"
+lint_is bad-transform-label "E-TRANSFORM l-a-b"
+lint_is bad-transform-outer "E-TRANSFORM e-a-b"
+lint_is bad-no-xmlns "E-XML" 1
+lint_is bad-encoding "E-XML" 1
 
 report

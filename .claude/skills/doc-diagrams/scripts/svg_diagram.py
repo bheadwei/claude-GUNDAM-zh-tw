@@ -9,7 +9,9 @@ import unicodedata
 from itertools import combinations
 from xml.parsers import expat
 
-TEXT_PADDING = 8
+SVG_ROOT = "http://www.w3.org/2000/svg|svg"
+NODE_TEXT_PADDING = 8
+LABEL_TEXT_PADDING = 4
 FONT_MIN, FONT_MAX = 11, 13
 SVG_DEFAULT_FONT_SIZE = 16
 GRID = 4
@@ -19,8 +21,9 @@ PATH_TOKEN = re.compile(r"[MLHV]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 
 
 class Element:
-    def __init__(self, tag, attrs, line, parent):
-        self.tag = tag
+    def __init__(self, qualified_tag, attrs, line, parent):
+        self.qualified_tag = qualified_tag
+        self.tag = qualified_tag.rpartition("|")[2]
         self.attrs = attrs
         self.line = line
         self.parent = parent
@@ -77,13 +80,16 @@ class Box:
                 and self.top < other.bottom and other.top < self.bottom)
 
     def contains(self, other):
-        return (self.left <= other.left and other.right <= self.right
-                and self.top <= other.top and other.bottom <= self.bottom)
+        return (self.has_point((other.left, other.top))
+                and self.has_point((other.right, other.bottom)))
+
+    def has_point(self, point):
+        x, y = point
+        return self.left <= x <= self.right and self.top <= y <= self.bottom
 
     def has_on_frame(self, point):
         x, y = point
-        inside = self.left <= x <= self.right and self.top <= y <= self.bottom
-        return inside and (x in (self.left, self.right) or y in (self.top, self.bottom))
+        return self.has_point(point) and (x in (self.left, self.right) or y in (self.top, self.bottom))
 
     def crossed_by(self, start, end):
         """水平或垂直線段有沒有經過框的內部；貼著框線不算。"""
@@ -99,7 +105,7 @@ def parse(data):
 
     def start(tag, attrs):
         nonlocal root, current
-        element = Element(tag.rpartition("|")[2], attrs, parser.CurrentLineNumber, current)
+        element = Element(tag, attrs, parser.CurrentLineNumber, current)
         if current is None:
             root = element
         else:
@@ -151,12 +157,14 @@ def path_points(d):
     def flush():
         if command is None:
             return not numbers
+        if command != "M" and not points:
+            return False
         if command in "ML":
             if not numbers or len(numbers) % 2 or (command == "M" and points):
                 return False
             points.extend(zip(numbers[::2], numbers[1::2]))
             return True
-        if not numbers or not points:
+        if not numbers:
             return False
         for value in numbers:
             x, y = points[-1]
@@ -178,39 +186,44 @@ def char_em(char):
 
 
 def text_lines(text):
-    """把 <text> 拆成 (x, text-anchor, 估算寬度)；帶 x 的 <tspan> 另起一行。"""
+    """把 <text> 拆成 (x, text-anchor, 估算寬度)；帶 x 的 <tspan> 另起一行。
+
+    連續空白算一個、行首行尾的不算，跟瀏覽器的預設一致。
+    """
     lines = []
 
     def visit(element):
         if element is text or element.own("x") is not None:
             x = number((element.own("x") or "0").replace(",", " ").split()[0])
-            lines.append([x, element.inherited("text-anchor") or "start", "", 0.0])
+            lines.append((x, element.inherited("text-anchor") or "start", []))
         size = number(element.inherited("font-size")) or SVG_DEFAULT_FONT_SIZE
         for child in element.children:
             if isinstance(child, Element):
                 visit(child)
                 continue
-            line = lines[-1]
-            content = re.sub(r"\s+", " ", child)
-            if not line[2] or line[2].endswith(" "):
-                content = content.lstrip()
-            line[2] += content
-            line[3] += size * sum(map(char_em, content))
+            chars = lines[-1][2]
+            for char in re.sub(r"\s+", " ", child):
+                if char != " " or (chars and chars[-1][0] != " "):
+                    chars.append((char, size * char_em(char)))
 
     visit(text)
-    return [(x, anchor, width) for x, anchor, content, width in lines if content.strip()]
+    for x, anchor, chars in lines:
+        if chars and chars[-1][0] == " ":
+            chars.pop()
+        if chars:
+            yield x, anchor, sum(width for _, width in chars)
 
 
-def text_overflow(box, group):
-    """回傳第一段放不進框的文字寬度，都放得下 → None。"""
-    for text in group.find("text"):
+def lint_text(element, box, padding):
+    for text in element.find("text"):
         for x, anchor, width in text_lines(text):
             if x is None:
+                yield "E-STRUCTURE", element.name, "文字的 x 要是數字，不能用百分比或其他單位"
                 continue
             left = x - {"middle": width / 2, "end": width}.get(anchor, 0)
-            if left < box.left + TEXT_PADDING or left + width > box.right - TEXT_PADDING:
-                return width
-    return None
+            if left < box.left + padding or left + width > box.right - padding:
+                yield ("E-TEXT-OVERFLOW", element.name,
+                       f"文字估算寬 {width:g}，左右各留 {padding} 放不進寬 {box.values[2]:g} 的框")
 
 
 def lint_fonts(root):
@@ -243,25 +256,31 @@ def framed(elements):
     return boxes, problems
 
 
-def lint_edge(edge, nodes):
+def lint_edge(edge, nodes, canvas, check_ends):
     if edge.inherited("marker-end") in (None, "none"):
         yield "E-NO-MARKER", edge.name, "線沒有 marker-end 箭頭"
     points = path_points(edge.attrs.get("d", ""))
     if points is None:
         yield "E-PATH-SYNTAX", edge.name, "d 只能用一筆 M 加絕對指令 L／H／V"
         return
+    if canvas is not None and not all(map(canvas.has_point, points)):
+        yield "E-OUTSIDE", edge.name, "線超出 viewBox"
     segments = list(zip(points, points[1:]))
     if any(a[0] != b[0] and a[1] != b[1] for a, b in segments):
         yield "E-DIAGONAL", edge.name, "有斜線段，改成水平與垂直"
         return
     for node, box in nodes:
-        if box.has_on_frame(points[0]) or box.has_on_frame(points[-1]):
-            continue
         if any(box.crossed_by(a, b) for a, b in segments):
-            yield "E-EDGE-CROSS", edge.name, f"{node.name} 線穿過這個節點內部（自己的端點要落在框線上）"
+            yield "E-EDGE-CROSS", edge.name, f"{node.name} 線穿過這個節點內部"
+    if check_ends:
+        for point in (points[0], points[-1]):
+            if not any(box.has_on_frame(point) for _, box in nodes):
+                yield "E-EDGE-END", edge.name, f"端點 {point[0]:g},{point[1]:g} 沒有落在任何節點的框線上"
 
 
 def lint(root):
+    if root.qualified_tag != SVG_ROOT:
+        yield "E-XML", root.name, "根元素要是 <svg xmlns=\"http://www.w3.org/2000/svg\">，否則 <img> 顯示不出來"
     for element in root.walk():
         if element.tag in FORBIDDEN:
             yield "E-FORBIDDEN", element.name, f"不能用 <{element.tag}>"
@@ -288,22 +307,24 @@ def lint(root):
         if any(value % GRID for value in box.values):
             yield "E-GRID", element.name, "x、y、寬、高要是 4 的倍數：" + "、".join(f"{v:g}" for v in box.values)
 
-    for node, box in nodes:
+    for element, box in nodes + groups + labels:
         if canvas is not None and not canvas.contains(box):
-            yield "E-OUTSIDE", node.name, "節點框超出 viewBox"
-        width = text_overflow(box, node)
-        if width is not None:
-            yield "E-TEXT-OVERFLOW", node.name, f"文字估算寬 {width:g}，左右各留 {TEXT_PADDING} 放不進寬 {box.values[2]:g} 的框"
+            yield "E-OUTSIDE", element.name, "框超出 viewBox"
+
+    for node, box in nodes:
+        yield from lint_text(node, box, NODE_TEXT_PADDING)
         for group, frame in groups:
             if frame.overlaps(box) and not frame.contains(box):
                 yield "E-GROUP-STRADDLE", node.name, f"{group.name} 節點一半在群組內、一半在外"
+    for label, box in labels:
+        yield from lint_text(label, box, LABEL_TEXT_PADDING)
 
     for (a, box_a), (b, box_b) in combinations(nodes, 2):
         if box_a.overlaps(box_b):
             yield "E-NODE-OVERLAP", a.name, f"{b.name} 兩個節點框重疊"
 
     for edge in by_class["edge"]:
-        yield from lint_edge(edge, nodes)
+        yield from lint_edge(edge, nodes, canvas, check_ends=not node_problems)
 
     for index, (label, box) in enumerate(labels):
         for other, frame in labels[index + 1:] + nodes:
@@ -324,6 +345,8 @@ def command_lint(paths):
             found = list(lint(parse(data)))
         except expat.ExpatError as error:
             found = [("E-XML", f"第{error.lineno}行", f"不是合法的 XML：{error}")]
+        except (ValueError, LookupError) as error:
+            found = [("E-XML", "第1行", f"讀不懂宣告的編碼，改存 UTF-8：{error}")]
         suffix = f"（{path}）" if len(paths) > 1 else ""
         for code, name, message in found:
             print(f"{code} {name} {message}{suffix}")
