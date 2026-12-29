@@ -742,6 +742,11 @@ faked "$P" 0
 check "還沒輪到的檔被存檔 → 不覆寫、不刪，並列出" '[ "$RC" -eq 0 ] && is "$P/.claude/skills/a/SKILL.md" "a v1
 late" && is "$P/.claude/rules/old.md" "old v1
 late" && in_sec "⚠️  預覽之後" .claude/skills/a/SKILL.md && in_sec "⚠️  預覽之後" .claude/rules/old.md && is "$P/.claude/agents/both.md" "both v5"'
+P="$T/late-old"; build "$P"
+printf 'mine\n' >"$T/舊時間"; touch -t 200001010000 "$T/舊時間"
+fake mv "$NTH"'; [ "$n" -ne 1 ] || { cp -p "'"$T"'/舊時間" "'"$P"'/.claude/skills/a/SKILL.md"; cp -p "'"$T"'/舊時間" "'"$P"'/.claude/rules/old.md"; }; exec "$REAL" "$@"'
+faked "$P" 0
+check "寫入期間換成修改時間較舊的檔（cp -p）→ 保留並列出" '[ "$RC" -eq 0 ] && is "$P/.claude/skills/a/SKILL.md" mine && is "$P/.claude/rules/old.md" mine && in_sec "⚠️  預覽之後" .claude/skills/a/SKILL.md && in_sec "⚠️  預覽之後" .claude/rules/old.md'
 P="$T/late-fail"; build "$P"; late_mv 3
 faked "$P" 0
 eval "$(restore_commands)"
@@ -774,7 +779,7 @@ P="$T/lock-only"; install "$V1" "$P"; lock "$V1" "$P"
 fake mv "$NTH"'; [ "$n" -lt 4 ] || exit 1; exec "$REAL" "$@"'
 faked "$P" 0; first=$RC
 yes_run "$P" 0
-check "只差版本紀錄沒寫完，重跑 → 仍印出上一份備份的還原方法" '[ "$first" -ne 0 ] && [ "$RC" -eq 0 ] && anywhere 只需要更新版本紀錄 && restore_commands | grep -qF "$(backups "$P")/old/."'
+check "只差版本紀錄沒寫完，重跑 → 仍印出上一份備份的還原方法" '[ "$first" -ne 0 ] && [ "$RC" -eq 0 ] && anywhere 只需要更新版本紀錄 && ! anywhere "No such file" && restore_commands | grep -qF "$(backups "$P")/old/."'
 P="$T/lock-full"; build "$P"
 fake cat 'case "$*" in *lock-next*) head -c 60 "$1"; echo "cat: No space left on device" >&2; exit 1 ;; esac; exec "$REAL" "$@"'
 faked "$P" 0

@@ -37,7 +37,7 @@ note() { printf '%s\n' "$1" >>"$EXTRAS/notes"; }
 # 每行：add／update／rename、路徑、改名後的路徑
 plan_row() { printf '%s\t%s\t%s\n' "$1" "$2" "${3:--}" >>"$EXTRAS/todo"; }
 
-can_edit() {
+editable() {
     local dir
     parent_of "$1"; dir="$PARENT"
     if safe_dir "$dir" && [ ! -L "$1" ]; then
@@ -47,8 +47,11 @@ can_edit() {
             if [ -f "$1" ] && [ -r "$1" ] && [ -w "$1" ]; then return 0; fi
         fi
     fi
-    note "$1 是符號連結或不能讀寫，沒有處理"
     return 1
+}
+
+can_edit() {
+    editable "$1" || { note "$1 是符號連結或不能讀寫，沒有處理"; return 1; }
 }
 
 keep_original() {
@@ -95,8 +98,9 @@ judge_ignore() {
         }
         END {
             for (i = 1; i <= n; i++) {
-                p = order[i]; prefix = p; sub(/\*.*/, "", prefix)
-                if (state[p] == "missing") for (k in negated) if (index(k, prefix) == 1) state[p] = "kept"
+                p = order[i]; prefix = p; covers_many = sub(/\*.*/, "", prefix) || p ~ /\/$/
+                if (state[p] == "missing") for (k in negated)
+                    if (covers_many ? index(k, prefix) == 1 : (k == p || k == p "/")) state[p] = "kept"
                 if (state[p] != "ignored") print state[p] "\t" p
             }
         }
@@ -162,18 +166,29 @@ plan_vscode() {
     plan_row $kind "$SETTINGS"
 }
 
-# 只換完整的檔名：112_x.md、x.md.bak 這類不算
+# 只換完整的檔名：112_x.md、x.md.bak 這類不算。前面有路徑時，要真的指到 docs/ 的那個檔才換
 replace_doc_names() {
-    local ends_with_newline=1
+    local ends_with_newline=1 up
     [ -z "$(tail -c 1 "$1")" ] || ends_with_newline=0
+    # 從這個檔回到 docs/ 要幾層 ../
+    up="$(printf '%s\n' "$1" | LC_ALL=C sed 's|^docs/||; s|[^/]*$||; s|[^/]*/|../|g')"
     # shellcheck disable=SC2016
-    LC_ALL=C awk -v last="$ends_with_newline" '
-        function replace(text, from, to,   out, at, before, after) {
+    LC_ALL=C awk -v last="$ends_with_newline" -v up="$up" '
+        function points_to_docs(before,   path) {
+            match(before, /[]0-9A-Za-z_.~%\/\\:?&=#@+-]*$/)
+            path = substr(before, RSTART)
+            if (path !~ /[\/\\]/) return path !~ /[0-9A-Za-z_.-]$/
+            if (path ~ /:\/\//) return 0
+            sub(/^.*[]:=]/, "", path)
+            while (sub(/^\.\//, "", path)) continue
+            return path == up || path == "docs/" || path == "/docs/" || path == "../" up "docs/"
+        }
+        function replace(text, from, to,   out, at, after) {
             out = ""
             while (at = index(text, from)) {
-                before = (at > 1) ? substr(text, at - 1, 1) : substr(out, length(out), 1)
                 after = substr(text, at + length(from), 2)
-                out = out substr(text, 1, at - 1) ((before ~ /[0-9A-Za-z_.-]/ || after ~ /^([0-9A-Za-z_-]|\.[0-9A-Za-z])/) ? from : to)
+                out = out substr(text, 1, at - 1)
+                out = out ((after !~ /^([0-9A-Za-z_-]|\.[0-9A-Za-z])/ && points_to_docs(out)) ? to : from)
                 text = substr(text, at + length(from))
             }
             return out text
@@ -187,9 +202,10 @@ replace_doc_names() {
     ' src=renames "$EXTRAS/renames" src=doc "$1"
 }
 
+# 只要有一份檔的連結改不了，就整組不做，免得檔名改了、連結沒改
 plan_docs() {
     local old new p names=()
-    : >"$EXTRAS/renames"
+    : >"$EXTRAS/renames"; : >"$EXTRAS/doc-updates"
     while read -r old new; do
         if [ ! -e "$old" ] && [ ! -L "$old" ]; then continue; fi
         can_edit "$old" || continue
@@ -203,14 +219,25 @@ plan_docs() {
     [ ${#names[@]} -gt 0 ] || return 0
     # grep 沒找到時會讓 find 以非 0 結束
     find docs \( -name $'*\n*' -o -name $'*\r*' -o -name $'*\t*' \) -prune \
-        -o -type f -name '*.md' -exec grep -lF "${names[@]}" {} + >"$EXTRAS/linked" || true
+        -o -type f -name '*.md' -exec grep -lF "${names[@]}" {} + >"$EXTRAS/linked" 2>"$EXTRAS/link-errors" || true
+    if [ -s "$EXTRAS/link-errors" ]; then
+        note "docs/ 舊檔名沒有改名，因為有檔讀不到，不知道裡面有沒有舊連結：$(head -n 1 "$EXTRAS/link-errors")"
+        return 0
+    fi
     LC_ALL=C sort "$EXTRAS/linked" >"$EXTRAS/linked-sorted"
     while IFS= read -r p; do
-        can_edit "$p" || continue
+        replace_doc_names "$p" >"$EXTRAS/doc-new"
+        ! cmp -s "$p" "$EXTRAS/doc-new" || continue
+        # tar -T 會把反斜線當成跳脫字元，備份時找不到檔
+        if [ "$p" != "${p#*\\}" ] || ! editable "$p"; then
+            note "docs/ 舊檔名沒有改名，因為 $p 有舊連結但沒辦法改（不能寫入，或檔名有反斜線）"
+            return 0
+        fi
         keep_original "$p"
-        replace_doc_names "$p" >"$EXTRAS/new/$p"
-        cmp -s "$p" "$EXTRAS/new/$p" || plan_row update "$p"
+        cat "$EXTRAS/doc-new" >"$EXTRAS/new/$p"
+        printf '%s\n' "$p" >>"$EXTRAS/doc-updates"
     done <"$EXTRAS/linked-sorted"
+    while IFS= read -r p; do plan_row update "$p"; done <"$EXTRAS/doc-updates"
     while read -r old new; do
         keep_original "$old"
         plan_row rename "$old" "$new"
@@ -321,9 +348,17 @@ write_extras() {
 
 mark_done() { printf '%s\t%s\n' "$1" "$2" >>"$EXTRAS/done"; }
 
+# 這次改名的，加上之前中斷的那幾次已經改名的
 print_renamed() {
-    local kind p
-    while IFS="$TAB" read -r kind p; do
-        [ "$kind" != rename ] || echo "      改過名的檔還原後新舊檔名都會在，請自己刪掉 $GD_DEST/$p"
-    done <"$EXTRAS/done"
+    local run old new p
+    {
+        LC_ALL=C awk -F'\t' '$1 == "rename" { print $2 }' "$EXTRAS/done"
+        while IFS= read -r run; do
+            while read -r old new; do
+                if [ -e "$BACKUPS/$run/old/$old" ] && [ ! -e "$old" ] && [ -e "$new" ]; then printf '%s\n' "$new"; fi
+            done <<<"$DOC_RENAMES"
+        done <"$GD_TMP/unfinished-runs"
+    } | LC_ALL=C sort -u | while IFS= read -r p; do
+        echo "      改過名的檔還原後新舊檔名都會在，請自己刪掉 $GD_DEST/$p"
+    done
 }

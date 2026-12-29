@@ -533,28 +533,6 @@ untouched() {
     else [ -f "$2" ] && [ ! -L "$2" ] && [ -r "$2" ]; fi
 }
 
-# 最後一次比對內容之後才存的檔，修改時間會比 STAMP 新。
-# 有些環境的 -nt 只比到秒，所以等到新建的檔確實比 STAMP 新才開始比對
-stamp_now() {
-    local i=0
-    mkdir -p "$RUN/stage"
-    STAMP="$RUN/stage/.stamp"
-    : >"$STAMP"
-    while [ $i -lt 60 ]; do
-        : >"$RUN/stage/.now"
-        if [ "$RUN/stage/.now" -nt "$STAMP" ]; then return 0; fi
-        sleep 0.05
-        i=$((i + 1))
-    done
-}
-
-saved_since_stamp() {
-    [ "$1" -nt "$STAMP" ] || return 1
-    # 修改時間可能本來就在未來，所以再比一次內容
-    [ "$(project_git hash-object --no-filters -- "$1")" \
-        != "$(LC_ALL=C awk -F'\t' -v p="$1" '$2 == p { print $3 }' "$GD_TMP/todo")" ]
-}
-
 # 停在確認那一步時專案可能又改了：跟預覽時不同的移出 todo，記到 skipped
 recheck() {
     local cat p want
@@ -626,36 +604,49 @@ prepare_files() {
     in_batches "$GD_TMP/to-chmod" chmod +x
 }
 
-move_batch() {
-    local dir="$1"; shift
-    [ $# -eq 0 ] || mv -f "$@" "$dir/"
+# 累積一批再一起搬或刪，不逐檔開程式。NEW 是要新增的，OLD 與 WANT 是要更新或刪除的檔與它預覽時的內容編號
+NEW=(); OLD=(); WANT=()
+queue() {  # $1=種類，$2=路徑，$3=預覽時的內容編號
+    if ! untouched "$1" "$2"; then printf '%s\n' "$2" >>"$GD_TMP/skipped"
+    elif [ "$1" = add ]; then NEW+=("$2")
+    else OLD+=("$2"); WANT+=("$3"); fi
 }
 
-# 同一個資料夾的檔一次搬完，不逐檔開程式；改名不會留下寫一半的檔
+batch_full() { [ $((${#NEW[@]} + ${#OLD[@]})) -ge 100 ]; }
+
+# 動手前一刻再比一次內容，剛存檔的不動。算不出編號的也當成不同
+apply_batch() {  # $1=搬進哪個資料夾，空的表示刪除
+    local p now i=0 files=()
+    for p in ${NEW[@]+"${NEW[@]}"}; do files+=("$RUN/stage/$p"); done
+    if [ ${#OLD[@]} -gt 0 ]; then
+        while [ $i -lt ${#OLD[@]} ]; do
+            p="${OLD[$i]}"; now=""
+            IFS= read -r now <&3 || true
+            if [ "$now" != "${WANT[$i]}" ]; then printf '%s\n' "$p" >>"$GD_TMP/skipped"
+            elif [ -n "$1" ]; then files+=("$RUN/stage/$p")
+            else files+=("$p"); fi
+            i=$((i + 1))
+        done 3< <(printf '%s\n' "${OLD[@]}" | project_git hash-object --no-filters --stdin-paths)
+    fi
+    NEW=(); OLD=(); WANT=()
+    if [ ${#files[@]} -eq 0 ]; then return 0; fi
+    if [ -n "$1" ]; then mv -f "${files[@]}" "$1/"; else rm -f -- "${files[@]}"; fi
+}
+
+# 改名不會留下寫一半的檔
 write_files() {
-    local dir last="" cat p batch=()
-    LC_ALL=C awk -F'\t' '$1 != "delete" { d = $2; if (!sub(/\/[^\/]*$/, "", d)) d = "."; print d "\t" $1 "\t" $2 }' "$GD_TMP/todo" \
+    local dir last="" cat p want
+    LC_ALL=C awk -F'\t' '$1 != "delete" { d = $2; if (!sub(/\/[^\/]*$/, "", d)) d = "."; print d "\t" $1 "\t" $2 "\t" $3 }' "$GD_TMP/todo" \
         | LC_ALL=C sort >"$GD_TMP/by-dir"
     LC_ALL=C cut -f1 "$GD_TMP/by-dir" | LC_ALL=C uniq | while IFS= read -r dir; do
         if [ ! -e "$dir" ] && safe_dir "$dir"; then printf '%s\n' "$dir"; fi
     done >"$GD_TMP/new-dirs"
     in_batches "$GD_TMP/new-dirs" mkdir -p
-    while IFS="$TAB" read -r dir cat p; do
-        if [ "$dir" != "$last" ] || [ ${#batch[@]} -ge 100 ]; then
-            move_batch "$last" ${batch[@]+"${batch[@]}"}
-            batch=(); last="$dir"
-        fi
-        if untouched "$cat" "$p" && { [ "$cat" = add ] || ! saved_since_stamp "$p"; }; then batch+=("$RUN/stage/$p"); else printf '%s\n' "$p" >>"$GD_TMP/skipped"; fi
+    while IFS="$TAB" read -r dir cat p want; do
+        if [ "$dir" != "$last" ] || batch_full; then apply_batch "$last"; last="$dir"; fi
+        queue "$cat" "$p" "$want"
     done <"$GD_TMP/by-dir"
-    move_batch "$last" ${batch[@]+"${batch[@]}"}
-}
-
-remove_batch() {
-    local p files=()
-    for p in "$@"; do
-        if untouched delete "$p" && ! saved_since_stamp "$p"; then files+=("$p"); else printf '%s\n' "$p" >>"$GD_TMP/skipped"; fi
-    done
-    [ ${#files[@]} -eq 0 ] || rm -f -- "${files[@]}"
+    apply_batch "$last"
 }
 
 remove_empty_dirs() {
@@ -666,8 +657,14 @@ remove_empty_dirs() {
 }
 
 delete_files() {
+    local cat p want
     LC_ALL=C awk -F'\t' '$1 == "delete" { print $2 }' "$GD_TMP/todo" >"$GD_TMP/to-delete"
-    in_batches "$GD_TMP/to-delete" remove_batch
+    while IFS="$TAB" read -r cat p want; do
+        [ "$cat" = delete ] || continue
+        if batch_full; then apply_batch ""; fi
+        queue "$cat" "$p" "$want"
+    done <"$GD_TMP/todo"
+    apply_batch ""
     # shellcheck disable=SC2016
     scope_awk '
         {
@@ -766,7 +763,6 @@ apply_plan() {
         recheck
         check_writable
         prepare_files
-        stamp_now
         recheck
         if [ "$TAKE" = 0 ]; then echo "$GD_COMMIT ${RUN##*/}" >>"$UNFINISHED"; fi
         PHASE=write
@@ -826,7 +822,7 @@ plan_extras
 print_preview
 print_extras
 warn_lock
-: >"$GD_TMP/skipped"
+: >"$GD_TMP/skipped"; : >"$GD_TMP/todo"
 build_lock
 plan_lock
 CHANGES=$(($(count_plan "add update delete conflict") + $(count_extras)))

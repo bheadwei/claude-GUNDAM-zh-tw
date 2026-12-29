@@ -139,6 +139,10 @@ printf '.mcp.json\n.claude/*\n!.claude/taskmaster-data/\n!.claude/worktrees/\n!.
 yes_run "$P" 0
 check "專案用 ! 留進版控的 → 不補回忽略，並說明" '[ "$RC" -eq 0 ] && [ "$(for l in .claude/worktrees/ ".claude/sessions/auto-precompact-*.md" .claude/settings.local.json; do count_line "$P/.gitignore" "$l"; done | sort -u)" = 0 ] && printf "%s\n" "$OUT" | grep "用 !" | grep -qF .claude/worktrees/'
 check "…其他的照補" '[ "$(count_line "$P/.gitignore" .claude/taskmaster-data/.last-verify)" = 1 ]'
+P="$T/longer"; project "$P"
+printf '!.mcp.json.example\n!.claude/settings.local.json.example\n!.claude/taskmaster-data/.current-task-mode\n' >"$P/.gitignore"
+yes_run "$P" 0
+check "例外行只是名字更長 → 照樣提醒 .mcp.json、照補；真的用 ! 留下的不補" '[ "$RC" -eq 0 ] && anywhere "沒有忽略 .mcp.json" && [ "$(for l in .claude/settings.local.json .claude/taskmaster-data/.current-task .claude/taskmaster-data/.current-task-mode; do count_line "$P/.gitignore" "$l"; done | tr "\n" " ")" = "1 1 0 " ] && printf "%s\n" "$OUT" | grep "用 !" | grep -q "：.claude/taskmaster-data/.current-task-mode$"'
 P="$T/empty"; project "$P"; : >"$P/.gitignore"
 yes_run "$P" 0
 check "空的 .gitignore → 補上，開頭沒有空行" '[ "$RC" -eq 0 ] && [ -n "$(head -n 1 "$P/.gitignore")" ] && [ "$(count_line "$P/.gitignore" .claude-backups/)" = 1 ]'
@@ -204,7 +208,8 @@ docs() {
     project "$1"
     put "$1/$A" "# 前端架構"
     put "$1/$I" "見 [前端架構](./12_frontend_architecture.md)"
-    printf '[IA](../17_frontend_information_architecture.md)；112_frontend_architecture.md、12_frontend_architecture.md.bak 不是。\r\n看 12_frontend_architecture.md.' >"$1/docs/sub.md"
+    printf '[IA](./17_frontend_information_architecture.md)；112_frontend_architecture.md、12_frontend_architecture.md.bak 不是。\r\n看 12_frontend_architecture.md.' >"$1/docs/sub.md"
+    put "$1/docs/sub/note.md" "[IA](../17_frontend_information_architecture.md)"
     put "$1/docs/無關.md" "無關"
     put "$1/README.md" "docs/12_frontend_architecture.md"
 }
@@ -216,7 +221,7 @@ run "$P" 1
 check "--dry-run → 列出改名與會更新連結的檔，不改名" '[ "$RC" -eq 0 ] && anywhere "$A → $A2" && anywhere "$I → $I2" && anywhere docs/sub.md && ! anywhere docs/無關.md && [ "$(snap "$P")" = "$before" ]'
 yes_run "$P" 0
 check "只有舊檔 → 改名、舊檔不留" '[ "$RC" -eq 0 ] && is "$P/$A2" "# 前端架構" && [ -f "$P/$I2" ] && [ ! -e "$P/$A" ] && [ ! -e "$P/$I" ]'
-check "連結換成新檔名；相似的檔名、CRLF、檔尾沒換行都不變" 'is "$P/$I2" "見 [前端架構](./frontend-architecture.md)" && printf "[IA](../frontend-information-architecture.md)；112_frontend_architecture.md、12_frontend_architecture.md.bak 不是。\r\n看 frontend-architecture.md." | cmp -s - "$P/docs/sub.md"'
+check "連結換成新檔名；相似的檔名、CRLF、檔尾沒換行都不變" 'is "$P/$I2" "見 [前端架構](./frontend-architecture.md)" && printf "[IA](./frontend-information-architecture.md)；112_frontend_architecture.md、12_frontend_architecture.md.bak 不是。\r\n看 frontend-architecture.md." | cmp -s - "$P/docs/sub.md"'
 check "docs/ 以外的檔不改" 'is "$P/README.md" docs/12_frontend_architecture.md'
 check "git 追蹤的檔 → 保留歷史（暫存區是改名）" '[ "$(git -C "$P" status --porcelain | grep -c "^R")" = 2 ]'
 check "改到的檔都有備份，沒改的不備份" '(cd "$T/docs-before" && rm 無關.md) && diff -r "$T/docs-before" "$(backup "$P")/old/docs"'
@@ -231,6 +236,43 @@ check "git mv 失敗 → 不中止，改用一般改名，後面照做" '[ "$RC"
 P="$T/docs-nogit"; docs "$P"
 yes_run "$P" 0
 check "不是 git repo → 一樣改名" '[ "$RC" -eq 0 ] && [ -f "$P/$A2" ] && [ ! -e "$P/$A" ]'
+
+P="$T/docs-paths"; project "$P"; put "$P/$A" x
+cat >"$P/docs/a.md" <<'EOS'
+要換：./12_frontend_architecture.md docs/12_frontend_architecture.md ../docs/12_frontend_architecture.md /docs/12_frontend_architecture.md `12_frontend_architecture.md` 參考:12_frontend_architecture.md
+不換：archive/12_frontend_architecture.md ./archive/12_frontend_architecture.md ../12_frontend_architecture.md 舊/12_frontend_architecture.md
+不換：https://x.test/docs/12_frontend_architecture.md https://x.test/?f=docs/12_frontend_architecture.md
+EOS
+put "$P/docs/old/12_frontend_architecture.md" 另一份
+put "$P/docs/old/b.md" "./12_frontend_architecture.md ../12_frontend_architecture.md ../../docs/12_frontend_architecture.md"
+yes_run "$P" 0
+check "只換指到 docs/ 那個檔的連結；別的資料夾、網址不換" '[ "$RC" -eq 0 ] && is "$P/docs/a.md" "要換：./frontend-architecture.md docs/frontend-architecture.md ../docs/frontend-architecture.md /docs/frontend-architecture.md \`frontend-architecture.md\` 參考:frontend-architecture.md
+不換：archive/12_frontend_architecture.md ./archive/12_frontend_architecture.md ../12_frontend_architecture.md 舊/12_frontend_architecture.md
+不換：https://x.test/docs/12_frontend_architecture.md https://x.test/?f=docs/12_frontend_architecture.md"'
+check "子資料夾照它自己的位置判斷" 'is "$P/docs/old/b.md" "./12_frontend_architecture.md ../frontend-architecture.md ../../docs/frontend-architecture.md" && is "$P/docs/old/12_frontend_architecture.md" 另一份'
+P="$T/docs-readonly"; docs "$P"; chmod 444 "$P/docs/sub.md"
+if [ ! -w "$P/docs/sub.md" ]; then
+    cp -R "$P/docs" "$T/docs-ro"
+    yes_run "$P" 0
+    check "有舊連結的檔不能改 → 改名與連結整組不做，說明是哪個檔，其他照常" '[ "$RC" -eq 0 ] && diff -r "$T/docs-ro" "$P/docs" && printf "%s\n" "$OUT" | grep 沒有改名 | grep -qF docs/sub.md && [ -f "$P/.gitignore" ]'
+    chmod 000 "$P/docs/sub.md"
+    run "$P" 0
+    check "docs/ 有檔讀不到 → 一樣整組不做並說明" '[ "$RC" -eq 0 ] && [ -f "$P/$A" ] && anywhere 沒有改名'
+else
+    skip "這個環境的權限擋不住寫入"; skip "這個環境的權限擋不住讀取"
+fi
+P="$T/docs-backslash"; docs "$P"
+# Windows 的檔名不能有反斜線
+if [ -z "$(command -v cygpath)" ] && put "$P/docs/a\\tb.md" "無關" 2>/dev/null; then
+    put "$P/docs/a\\tb.md" "./12_frontend_architecture.md"
+    yes_run "$P" 0
+    check "檔名含反斜線又有舊連結 → 整組不做並說明，其他照常完成" '[ "$RC" -eq 0 ] && [ -f "$P/$A" ] && [ ! -e "$P/$A2" ] && printf "%s\n" "$OUT" | grep 沒有改名 | grep -qF "a\\tb.md" && [ -f "$P/.claude/template.lock" ]'
+    put "$P/docs/a\\tb.md" "無關"
+    yes_run "$P" 0
+    check "檔名含反斜線但沒有舊連結 → 照常改名" '[ "$RC" -eq 0 ] && [ -f "$P/$A2" ]'
+else
+    skip "這個平台的檔名不能有反斜線"; skip "這個平台的檔名不能有反斜線"
+fi
 
 echo "▶ 6. 只有根目錄的補充時"
 P="$T/only"; project "$P"; yes_run "$P" 0; printf 'dist/\n' >"$P/.gitignore"
@@ -270,6 +312,12 @@ for at in 1 2 3 4 5; do
     yes_run "$P" 0
     check "第 $at 次搬檔起都失敗 → 說做到哪裡，重跑的結果與一次跑完相同" '[ "$first" -ne 0 ] && printf "%s" "$said" | grep -q 沒有做完 && [ "$RC" -eq 0 ] && files "$P" >"$T/files-again" && cmp -s "$T/files-once" "$T/files-again"'
 done
+
+P="$T/renamed-then-broken"; broken "$P"
+printf '#!/usr/bin/env bash\ncase "$*" in *template.lock*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v mv)" >"$T/fake/mv"
+PATH="$T/fake:$PATH" yes_run "$P" 0; first="$RC"
+yes_run "$P" 0
+check "上次改名後才中斷 → 重跑的還原說明仍提到改過名的檔，各一次" '[ "$first" -ne 0 ] && [ "$RC" -eq 0 ] && [ "$(printf "%s\n" "$OUT" | grep 新舊檔名 | grep -cF "$A2")" = 1 ] && [ "$(printf "%s\n" "$OUT" | grep 新舊檔名 | grep -cF "$I2")" = 1 ] && ! anywhere "No such file"'
 
 P="$T/late"; broken "$P"
 printf '#!/usr/bin/env bash\n[ -e "%s" ] || { : >"%s"; echo late >>"%s"; echo late >>"%s"; }\nexec "%s" "$@"\n' \
