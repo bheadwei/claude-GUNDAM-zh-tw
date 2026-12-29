@@ -48,6 +48,8 @@
 - 2026-12-29 17:50 主模型補 gd.sh 照貼指令的引號（13038ef，先紅後綠，gd.test 76/76）
 - 2026-12-29 17:50 記為技術債：刪掉 .vscode/settings.json 後下次會再建立；docs 子資料夾有同名舊檔時連結也會被換
 - 2026-12-29 17:50 派工 code-quality-specialist（opus、隔離）審階段 4 與階段 3 修正｜範圍=673d713..13038ef
+- 2026-12-29 17:54 審查 R1：CRITICAL 0、HIGH 0、MEDIUM 1、LOW 6、CUT 0；階段 3 修正複審通過｜範圍=673d713..13038ef｜context/quality/code-quality-specialist-2026-12-29-1755-gd-phase4.md
+- 2026-12-29 17:54 Ruling: 7 項全修，L1 改成每批搬檔前直接比內容、拿掉時間記號 — 比看修改時間可靠也更簡單 — 若變慢太多就維持原樣並記為限制
 
 ## 階段 5: 每台電腦安裝一次
 - 2026-12-29 16:44 派工 implementer（sonnet，worktree 隔離）｜BASE=下一個 docs commit
