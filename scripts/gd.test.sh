@@ -297,6 +297,10 @@ echo "▶ 10. 還沒跑過 --setup 的提醒"
 HINT="還沒安裝 gd 指令"
 run "$PROJ"
 check "沒有啟動檔 → 更新照做，結尾提醒一行" '[ "$RC" -eq 0 ] && printf "%s\n" "$OUT" | tail -1 | grep -qF -- "$HINT"'
+CMD="$(printf '%s\n' "$OUT" | sed -n 's/^提示：.*執行 //p')"
+rm -f "$GD_LOG"
+(cd "$T/elsewhere" && TMPDIR="$T/tmp" "$BASH" -c "$CMD") >/dev/null 2>&1 </dev/null || true
+check "模板停在舊分支，照抄提醒的指令也能執行 setup" '[ "$(val CALLED)" = setup ] && [ "$(val GD_TEMPLATE)" -ef "$TPL" ]'
 run "$PROJ" --dry-run
 check "--dry-run 不提醒" '! printf "%s" "$OUT" | grep -qF -- "$HINT"'
 FAKE_RC=3 run "$PROJ"

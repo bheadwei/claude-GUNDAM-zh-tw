@@ -246,6 +246,6 @@ launcher_installed() {
 }
 
 if [ "$rc" = 0 ] && [ "$SETUP$DRY_RUN" = 00 ] && ! launcher_installed; then
-    echo "提示：這台電腦還沒安裝 gd 指令，執行 bash \"$TEMPLATE/scripts/gd.sh\" --setup"
+    echo "提示：這台電腦還沒安裝 gd 指令，執行 (cd \"$TEMPLATE\" && bash <(git show origin/main:scripts/gd.sh) --setup)"
 fi
 exit "$rc"
