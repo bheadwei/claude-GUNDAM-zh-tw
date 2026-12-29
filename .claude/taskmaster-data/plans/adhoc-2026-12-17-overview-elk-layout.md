@@ -4,7 +4,7 @@ slug: "overview-elk-layout"
 created: "2026-12-17"
 updated: "2026-12-29"
 status: "🔄 進行中"
-current_phase: 3
+current_phase: 4
 mode: "standard"
 files:
   - ".claude/scripts/overview.sh"
@@ -120,11 +120,11 @@ flowchart LR
   - `copy-template.sh` 建出的新專案有 `.claude/templates/overview/elk.bundled.js` 與 `elkjs-LICENSE.md`
 - **注意**：`copy-template.{sh,ps1}`、`update-template.{sh,ps1}` **不用改**：整個 `.claude/templates/` 原本就整包複製／同步（sh 的 `EXCLUDES`、ps1 的 `$excludeDirs`／`$excludeFiles` 都沒排它，`SYNC_CLAUDE_DIRS` 含 `templates`）。以 copy-template 那條斷言把關；若有人日後把 `*.js` 加進排除清單會紅
 
-### 階段 3: 量線的尺——edge-check.js 進 hook 測試 🔄
+### 階段 3: 量線的尺——edge-check.js 進 hook 測試 ✅
 - **依賴**：無
-- [ ] 新增 `.claude/hooks/tests/fixtures/overview/edge-check.js`：整份是一個函式 `(g) => {...}`（與 `qa-check.js` 同款，可原樣貼進 Playwright `browser_evaluate`）。帶 `g`（`{mods:[{id,x,y,w,h}], groups:[{x,y,w,h}], edges:[{from,to,pts:[[x,y],…]}]}`）就量 `g`；不帶就從 `#world` 讀主地圖的 `.mod > rect.box`、`rect.grp`、`path.edge`（世界座標；`M`／`L` 直接取點，`C` 曲線切成 16 段折線）。回傳 `{layout, mods, edges, through, throughList, crossings, modOverlap, groupOverlap}`。幾何判法照實測的 `tools/metrics.js`：穿框用 Liang–Barsky、框內縮 1px、排除線自己的起訖框；交叉排除交點落在任一模組框外擴 4px 內（端點匯流）；`throughList` 只留前 6 筆
-- [ ] `run-tests.sh` 新節「overview 地圖排版 — 線不穿框（headless chrome）」，節內寫到 `overview.sh` 與 `index.html`（讓 `_changed_rule` 的 `=overview.sh` 挑得到）。內含：(a) 有 node 時用 node `eval` 這支檔、餵手造幾何的單元案例；(b) 一個 jq 產生器 `el_data`，造三組 data.js：**D1** 6 模組／3 群組／5 線（web→api→db 的鏈）、**D2** 40 模組／6 群組／52 線（固定公式、不用亂數）、**D3** = D2 再加 a↔b 雙向、a→b→c→a 三角循環、一個被 10 條線指向的模組 hub。每個模組都帶 `pos`，模擬 `overview.sh` 的分欄（群組內第 i 個放 `{col: 群組序×2 + floor(i/4), row: i%4}`），退路版面才會跟真實資料一樣出現跨欄穿框；(c) 用 `nw_page` 同款 awk 把 edge-check 與一小段驅動（等 `#world` 畫好、把結果寫進 `<pre id="result">`）注入範本複本 — 驗證：`bash .claude/hooks/tests/run-tests.sh 線不穿框`
-- [ ] `hooks/tests/README.md` 的「專案圖解的測試資料與畫面檢查」補 `edge-check.js` 的用法一段 — 驗證：人讀
+- [x] 新增 `.claude/hooks/tests/fixtures/overview/edge-check.js`：整份是一個函式 `(g) => {...}`（與 `qa-check.js` 同款，可原樣貼進 Playwright `browser_evaluate`）。帶 `g`（`{mods:[{id,x,y,w,h}], groups:[{x,y,w,h}], edges:[{from,to,pts:[[x,y],…]}]}`）就量 `g`；不帶就從 `#world` 讀主地圖的 `.mod > rect.box`、`rect.grp`、`path.edge`（世界座標；`M`／`L` 直接取點，`C` 曲線切成 16 段折線）。回傳 `{layout, mods, edges, through, throughList, crossings, modOverlap, groupOverlap}`。幾何判法照實測的 `tools/metrics.js`：穿框用 Liang–Barsky、框內縮 1px、排除線自己的起訖框；交叉排除交點落在任一模組框外擴 4px 內（端點匯流）；`throughList` 只留前 6 筆
+- [x] `run-tests.sh` 新節「overview 地圖排版 — 線不穿框（headless chrome）」，節內寫到 `overview.sh` 與 `index.html`（讓 `_changed_rule` 的 `=overview.sh` 挑得到）。內含：(a) 有 node 時用 node `eval` 這支檔、餵手造幾何的單元案例；(b) 一個 jq 產生器 `el_data`，造三組 data.js：**D1** 6 模組／3 群組／5 線（web→api→db 的鏈）、**D2** 40 模組／6 群組／52 線（固定公式、不用亂數）、**D3** = D2 再加 a↔b 雙向、a→b→c→a 三角循環、一個被 10 條線指向的模組 hub。每個模組都帶 `pos`，模擬 `overview.sh` 的分欄（群組內第 i 個放 `{col: 群組序×2 + floor(i/4), row: i%4}`），退路版面才會跟真實資料一樣出現跨欄穿框；(c) 用 `nw_page` 同款 awk 把 edge-check 與一小段驅動（等 `#world` 畫好、把結果寫進 `<pre id="result">`）注入範本複本 — 驗證：`bash .claude/hooks/tests/run-tests.sh 線不穿框`
+- [x] `hooks/tests/README.md` 的「專案圖解的測試資料與畫面檢查」補 `edge-check.js` 的用法一段 — 驗證：人讀
 - **預估**：1.5h
 - **驗收**：
   - 一條水平線從 A 右緣到 C 左緣、中途直穿 B → `through` 為 1、`throughList` 為 `["A->C 穿 B"]`
@@ -135,7 +135,7 @@ flowchart LR
   - 現行頁面（沒有 ELK）載入 D2 → `mods` 為 40、`edges` 為 52、`through` ≥ 1（尺量得到現況的問題）
 - **注意**：`qa-check.js` 不改：它的七項是「全部 0 才過」的人工審閱清單，線的指標另放一支，免得退路版面在人工審閱時永遠紅。D1／D2／D3 用 jq 現造，不跑 `gen-large.sh`＋`overview.sh`（Windows 上會慢到不能用）
 
-### 階段 4: 主地圖改用 ELK 排版（含退路與快取） ⏳
+### 階段 4: 主地圖改用 ELK 排版（含退路與快取） 🔄
 - **依賴**：階段 2, 3
 - [ ] `index.html`：`<script src="elk.bundled.js"></script>` 放在 `data.js` 之前（classic script；頁首註解補一行「排版用 elkjs 0.12.2（EPL-2.0，授權檔 elkjs-LICENSE.md）；沒有這個檔時退回 overview.sh 的 pos 版面」）。照原型 `index-elk.html`（`tools/make-elk.js` 的三處替換）實作：`layout()` 末尾建 ELK 圖（群組當 compound node、`hierarchyHandling: INCLUDE_CHILDREN`、`edgeRouting: ORTHOGONAL`、`direction: RIGHT`、寬高沿用 `measure()`）、群組內 spacing 在**每個群組節點的 layoutOptions 各設一次**、`draw()` 的主地圖連線改畫 ELK 折線（`stroke-linejoin:round`）；拿不到 ELK 結果的線退回 `edgePath()` — 驗證：`bash .claude/hooks/tests/run-tests.sh 線不穿框`
 - [ ] 非同步：先用 `pos` 版面畫，ELK 算完再重畫。快取鍵 = 模組 id／群組／寬高＋連線 from/to＋群組順序；鍵相同直接套快取（同步、不閃）、不再呼叫 `layout()`；算到一半資料又變 → 舊結果丟掉、只套最新鍵的結果
@@ -146,12 +146,12 @@ flowchart LR
 - [ ] `wc -c .claude/templates/overview/index.html` 改前改後各量一次記進「發現與決策」；超過 112KB 照 ADR-2026-11-12-001 回報主模型，不自行瘦身 — 驗證：`bash .claude/scripts/check-counts.sh`
 - **預估**：3h
 - **驗收**：
-  - D1、D2 各開頁 → `data-layout="elk"`，edge-check 的 `through`、`crossings`、`edgeOverlap`、`modOverlap`、`groupOverlap` 都是 0
-  - D4（沒挑過的密圖）開頁 → `data-layout="elk"`，`through`、`edgeOverlap`、`modOverlap`、`groupOverlap` 都是 0，`crossings` 少於退路版面的 96
+  - D1、D2 各開頁 → `data-layout="elk"`，edge-check 的 `through`、`crossings`、`edgeOverlap`、`loose`、`modOverlap`、`groupOverlap` 都是 0，模組數與線數等於資料
+  - D4（沒挑過的密圖）開頁 → `data-layout="elk"`，40 模組、66 線，`through`、`edgeOverlap`、`loose`、`modOverlap`、`groupOverlap` 都是 0，`crossings` 少於退路版面的 96
   - 測試頁目錄沒有 `elk.bundled.js` → `data-layout="fallback"`、畫面上的 `.mod` 數等於模組數、`window.onerror` 沒有被觸發
   - 注入一個 `layout()` 會 reject 的 `window.ELK` → `data-layout="fallback"`、`.mod` 數等於模組數
   - ELK 版畫好後輪詢換一份只改 `generatedAt` 的 data.js → `data-elk-runs` 仍是 1，每條 `.edge` 的 `d` 屬性與換之前相同
-  - 輪詢換一份多一個模組的 data.js → `data-elk-runs` 變成 2，edge-check 五項仍為 0
+  - 輪詢換一份多一個模組的 data.js → `data-elk-runs` 變成 2，edge-check 六項仍為 0
   - 第一次開頁、ELK 算完 → `qa-check.js` 的 `offStage` 為 0（自動縮放成全圖）
   - ELK 版畫好、模擬一次滾輪放大後換一份多一個模組的 data.js → 重排完成後 `#world` 的縮放倍率與換之前相同（沿用 `keep-state.js` 量 `zl` 的方式）
   - 用晚 2 秒的 ELK 替身、在它 resolve 前展開某模組的內部圖 → resolve 之後 `<html>` 仍有 `v-inner`，畫面仍是內部圖
@@ -162,7 +162,7 @@ flowchart LR
 - **依賴**：階段 4
 - [ ] 位置穩定：先用實際框高（框高隨本次改動檔數變，最多 6 列＋「還有 N 個」）。layered 的分層與同層排序只看圖的結構與輸入順序，框高只影響 y 與走線通道，預期層與順序不變；量出來不成立 → 改成「給 ELK 的高度固定取 6 列滿的高度、畫的時候用實際高度」，並把量到的位移寫進「發現與決策」
 - [ ] 群組順序：試 `elk.layered.considerModelOrder.strategy`（`NODES_AND_EDGES`／`PREFER_EDGES`）與 `considerModelOrder.components`；ELK 圖的 children 依 `d.groups` 順序、群組內依 `d.modules` 順序放入
-- [ ] 循環：同一對模組雙向的兩條線合成一條、兩端都畫箭頭（`marker-start` 用反向的箭頭 marker）；`data-from`／`data-to` 照第一條（圖例篩選的變淡判斷在約 704 行，兩端都看，對合併線一樣成立，不用改）；右側欄等讀 `D.edges` 的地方不動，合併只發生在繪製。三個以上的循環試 `elk.layered.cycleBreaking.strategy`（`GREEDY`／`DEPTH_FIRST`／`MODEL_ORDER`），挑全圖外框最小、且 edge-check 五項仍為 0 的那個
+- [ ] 循環：同一對模組雙向的兩條線合成一條、兩端都畫箭頭（`marker-start` 用反向的箭頭 marker）；`data-from`／`data-to` 照第一條（圖例篩選的變淡判斷在約 704 行，兩端都看，對合併線一樣成立，不用改）；右側欄等讀 `D.edges` 的地方不動，合併只發生在繪製。三個以上的循環試 `elk.layered.cycleBreaking.strategy`（`GREEDY`／`DEPTH_FIRST`／`MODEL_ORDER`），挑全圖外框最小、且 edge-check 六項仍為 0 的那個
 - [ ] 箭頭擠：同一個框進很多線時試 `elk.layered.mergeEdges: true`（同側入口合成一點），或加大 `elk.spacing.edgeEdge`；挑能過下面那條驗收、全圖外框較小的
 - [ ] `run-tests.sh`「線不穿框」節：D3 案例＋穩定性案例（同一頁換兩份 data.js 比座標）＋無互連群組案例 — 驗證：`bash .claude/hooks/tests/run-tests.sh 線不穿框`
 - **預估**：3h
@@ -171,10 +171,10 @@ flowchart LR
   - D1（web→api→db）→ 三個群組框的左緣 x 由小到大依序是 web、api、db
   - 三個群組之間沒有任何連線 → 群組框的閱讀順序（先比上緣 y、相差 < 40px 再比左緣 x）與 `data.groups` 的順序相同
   - a→b 與 b→a 同時存在 → 主地圖上連接 a、b 的 `.edge` 只有 1 條，同時有 `marker-start` 與 `marker-end`
-  - a→b→c→a 三角循環 → edge-check 五項為 0，全圖外框的寬、高各不超過「同一份資料拿掉 c→a」的 1.3 倍
+  - a→b→c→a 三角循環 → edge-check 六項為 0，全圖外框的寬、高各不超過「同一份資料拿掉 c→a」的 1.3 倍
   - 模組 hub 有 10 條線進入 → 進入 hub 的箭頭端點兩兩距離 ≥ 12px（箭頭寬 7×1.6≈11.2px），或全部落在同一點（合併入口）
   - 同一群組、同一層的兩個模組框 → 上下間距 ≥ 36px（群組內 spacing 有生效）
-  - D3 → edge-check 五項都是 0；D4 → `crossings` 以外四項是 0，`crossings` 不高於階段 4 完成時的數字
+  - D3 → edge-check 六項都是 0；D4 → `crossings` 以外五項是 0，`crossings` 不高於階段 4 完成時的數字
 - **注意**：1.3 倍、12px、36px 是規劃時的門檻；實測證明不合理要調，把新值與理由寫進「發現與決策」再改驗收，不要悄悄放寬。選項名稱已在 0.12.2 的 `elk.bundled.js` 裡確認存在，行為沒有查文件，以實測為準
 
 ### 階段 6: 截圖審閱與說明 ⏳
@@ -215,4 +215,5 @@ flowchart LR
 - 2026-12-29 `elk.bundled.js`（elkjs 0.12.2）sha256 `f17e0d78eb2b7262907c4503376399f75a4c6e78cfbc6ad677c94a3def5cd54c`；計畫寫的舊暫存路徑已不存在，改用 `npm pack elkjs@0.12.2` 重新取得，大小相同
 - 2026-12-29 EPL-2.0 3.1(a) 要求附上原始碼取得方式，只附授權全文不夠 → 新增 `elkjs-SOURCE.md`，由 `check-counts.sh` 守門
 - 2026-12-29 ELK 分群排版不保證交叉 0（兩群各 7 個模組的單調圖就排出 7 個），穿框與框重疊則都是 0。D2 是挑過、排得到 0 的圖 → 另加 D4（固定公式、看到 ELK 結果前就定案、不挑），交叉只要求少於現行版面
-- 2026-12-29 尺原本量不到「線疊在同一水平線」→ 加 `edgeOverlap`。現行版面基準（through／crossings／edgeOverlap）：D1 0／0／0、D2 59／59／0、D3 78／60／0、D4 79／96／9；框重疊都是 0
+- 2026-12-29 尺原本量不到「線疊在同一水平線」→ 加 `edgeOverlap`。現行版面基準（through／crossings／edgeOverlap）：D1 0／0／0、D2 59／59／1、D3 78／60／4、D4 79／96／9；框重疊都是 0
+- 2026-12-29 尺再加 `loose`（線端沒接在自己的框上）：線整條畫到空白處時其他項目全是 0，ELK 的座標換算錯了會漏掉
