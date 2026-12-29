@@ -17,7 +17,7 @@
 | adhoc-2026-12-08-a | 需要你時發通知、不把視窗拉到最上層（hook 回 OSC 777 → VS Code 擴充套件 → Windows 通知） | - | ✅ 完成（5/5 階段） | 2026-12-08 |
 | adhoc-2026-12-08-b | 需要你時把 VS Code 視窗拉到最上層：自己的擴充套件 `tools/vscode-claude-attention/`、hook 分辨權限確認與問問題 → `archive/adhoc-2026-12-08-attention-raise-window.md` | - | ✅ 完成（已歸檔） | 2026-12-08 |
 | adhoc-2026-12-17-a | 專案地圖改用 ELK 排版：線不穿框、不疊在一起（`adhoc-2026-12-17-overview-elk-layout.md`，分支 `feat/overview-elk-layout`） | - | ⏳ 未開始（0/6 階段） | 2026-12-17 |
-| adhoc-2026-12-17-b | 架構文件的圖：mermaid 正本＋手寫 SVG（`adhoc-2026-12-17-doc-diagram-svg.md`，分支 `feat/doc-diagram-svg`） | - | ⏳ 未開始（0/4 階段） | 2026-12-17 |
+| adhoc-2026-12-17-b | 架構文件的圖：mermaid 正本＋手寫 SVG（`adhoc-2026-12-17-doc-diagram-svg.md`，分支 `claude/doc-diagram-svg-f0b0e7`，未合併） | - | ✅ 完成（4/4 階段） | 2026-12-29 |
 
 > 11-05 的 a、b 兩份交錯執行，順序表在兩份 plan 的「平行開發」／「兩份計畫的順序」小節。
 
