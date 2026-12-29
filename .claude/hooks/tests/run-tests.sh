@@ -3610,11 +3610,11 @@ ov_data() { sed -n 's/^window\.OVERVIEW = //; s/;$//p' "$OVO/data.js" 2>/dev/nul
 ovq()     { ov_data | jq -r "$1" 2>/dev/null; }
 ov_proj() { printf '{"name":"測試專案","mode":"%s"}\n' "${1:-mvp}" > "$OVD/project.json"; }
 # 架構文件：5.1 三個節點（web→api→db）、5.5 三列。$1 附加在 mermaid 內、$2 附加在模組表後
-# （造不一致用）；OV_ARCH_HEAD 放在檔頭（草稿標記用）
+# （造不一致用）；OV_ARCH_HEAD 放在檔頭（草稿標記用）；OV_ARCH_GRAPH 取代 mermaid 的開頭（可多行）
 ov_arch() {
     {
         echo "${OV_ARCH_HEAD:-}"
-        echo "# 架構"; echo; echo "### 5.1 容器圖"; echo; echo '```mermaid'; echo "graph TD"
+        echo "# 架構"; echo; echo "### 5.1 容器圖"; echo; echo '```mermaid'; echo "${OV_ARCH_GRAPH:-graph TD}"
         echo '    subgraph g1["用戶端"]'; echo "        web[Web App]"; echo "    end"
         echo '    subgraph g2["服務層"]'; echo "        api[API 服務]"; echo "    end"
         echo '    subgraph g3["資料層"]'; echo "        db[(資料庫)]"; echo "    end"
@@ -3660,6 +3660,20 @@ expect_eq "三個模組、WBS 無任務 → 都是 todo" "todo todo todo" "$(ovq
 expect_contains "overview.md 含 class web todo" "class web todo" "$(cat "$OVO/overview.md" 2>/dev/null)"
 expect_contains "產生的 mermaid 連線箭頭兩端留空格" "  web --> api" "$(cat "$OVO/overview.md" 2>/dev/null)"
 expect_eq "版面依 5.1 群組排欄（web／api／db 各一欄）" "0 1 2" "$(ovq '[.modules[].pos.col] | map(tostring) | join(" ")')"
+
+# ---- mermaid 開頭的 frontmatter
+ov_groups=$(ovq '[.modules[] | "\(.id)=\(.group)"] | join(" ")')
+OV_ARCH_GRAPH=$'---\nconfig:\n  layout: elk\n---\nflowchart LR' ov_arch; ov
+expect_eq "5.1 開頭有 frontmatter → 分組與拿掉時相同" "$ov_groups" "$(ovq '[.modules[] | "\(.id)=\(.group)"] | join(" ")')"
+expect_eq "5.1 開頭有 frontmatter → 沒有模組是 _ungrouped" "3 0" "$(ovq '"\(.modules | length) \([.modules[] | select(.group == "_ungrouped")] | length)"')"
+OV_ARCH_GRAPH=$'%%{init: {"layout": "elk"}}%%\nflowchart LR' ov_arch; ov
+expect_eq "5.1 第一行是 %%{init}%% → 分組相同" "$ov_groups" "$(ovq '[.modules[] | "\(.id)=\(.group)"] | join(" ")')"
+OV_ARCH_GRAPH=$'---\nconfig:\n  layout: elk\nflowchart LR' ov_arch; ov; rc=$?
+expect_eq "frontmatter 沒有收尾 → exit 0、該區塊不當容器圖" "0 1" \
+    "$rc $(ovq '[.notices[] | select(.text | test("沒有可解析的容器圖"))] | length')"
+OV_ARCH_GRAPH=$'---\nconfig:\n  layout: elk\n---\nflowchart LR' ov_arch '    web --- db'; ov
+expect_eq "frontmatter 之後的 web --- db 仍是一條連線" 1 "$(ovq '[.edges[] | select(.from == "web" and .to == "db")] | length')"
+ov_arch
 
 ov_wbs "1.1|api|✅ 11-01" "1.2|api|🔄 進行中"; ov
 expect_eq "api 有 ✅ 與 🔄 → wip" wip "$(ovq '.modules[] | select(.id == "api") | .status')"

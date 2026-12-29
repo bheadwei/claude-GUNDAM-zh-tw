@@ -1074,9 +1074,12 @@ def addnode($n; $g):
   else .nodes += [$n + {group: $g}] end;
 def parse_block:
   reduce (.lines[] | sub("%%.*$"; "") | trim | select(. != "")) as $l
-    ({kind: null, stack: [], groups: [], nodes: [], edges: []};
+    ({kind: null, fm: null, stack: [], groups: [], nodes: [], edges: []};
      .stack[-1] as $g
-     | if .kind == null then .kind = (if ($l | test("^(graph|flowchart)\\b")) then "flow" else "other" end)
+     # fm：null 還沒遇到 frontmatter、true 在裡面、false 已收尾（之後的 --- 不再當開頭）
+     | if .fm == true then (if $l == "---" then .fm = false else . end)
+       elif .kind == null and .fm == null and $l == "---" then .fm = true
+       elif .kind == null then .kind = (if ($l | test("^(graph|flowchart)\\b")) then "flow" else "other" end)
        elif .kind != "flow" then .
        elif ($l | test("^subgraph\\b")) then
          ($l | sub("^subgraph\\s*"; "") | trim) as $s
