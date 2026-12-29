@@ -12,15 +12,18 @@ set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SCRIPT="$REPO/scripts/gd.sh"
 
-PASS=0; FAIL=0
+PASS=0; FAIL=0; SKIP=0
 T="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$T"' EXIT
 
 ok()    { PASS=$((PASS + 1)); printf '  ✓ %s\n' "$1"; }
 bad()   { FAIL=$((FAIL + 1)); printf '  ✗ %s\n' "$1"; printf 'rc=%s\n%s\n' "${RC:-}" "${OUT:-}" | head -20 | sed 's/^/      /'; }
-skip()  { PASS=$((PASS + 1)); printf '  - 略過：%s\n' "$1"; }
+skip()  { SKIP=$((SKIP + 1)); printf '  - 略過：%s\n' "$1"; }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 
+# 從 git hook 觸發時會帶 GIT_DIR，它蓋過 git -C，會寫進真的 repo
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 export HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid
 export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
@@ -42,7 +45,7 @@ gitq -C "$W" commit -m c0
 C0="$(git -C "$W" rev-parse HEAD)"
 
 mkdir -p "$W/scripts/lib"
-cp "$SCRIPT" "$W/scripts/gd.sh" 2>/dev/null || : >"$W/scripts/gd.sh"
+cp "$SCRIPT" "$W/scripts/gd.sh"
 cat >"$W/scripts/lib/gd-engine.sh" <<'EOF'
 {
     echo "CALLED=engine"
@@ -89,7 +92,7 @@ V2="$(git -C "$W" rev-parse HEAD)"
 
 # 安裝好的啟動檔會把 gd.sh 取到暫存檔再帶 GD_TEMPLATE 執行
 GD="$T/launched-gd.sh"
-cp "$SCRIPT" "$GD" 2>/dev/null || : >"$GD"
+cp "$SCRIPT" "$GD"
 
 IN=/dev/null
 run_at() {  # $1=cwd，$2=腳本，其餘是參數
@@ -204,6 +207,11 @@ refused "用 .. 繞回模板" "$T/elsewhere/nope/../../模 板"
 refused "用 .. 繞回假家目錄" "$HOME/sub/.."
 gitq -C "$TPL" worktree add -b outside "$T/outside-wt" "$V2"
 refused "放在模板外面的模板 worktree" "$T/outside-wt"
+gitq clone "$ORIGIN" "$T/second-clone"
+refused "模板的第二份 clone" "$T/second-clone"
+refused "第二份 clone 底下還不存在的資料夾" "$T/second-clone/new/deep"
+gitq clone --separate-git-dir="$T/sep.git" "$ORIGIN" "$T/sep"
+refused "git 目錄分開放的模板" "$T/sep"
 if ln -s "$HOME" "$T/link-home" 2>/dev/null && [ -L "$T/link-home" ]; then
     refused "指到假家目錄的符號連結" "$T/link-home"
     ln -s "$TPL/scripts" "$T/link-tpl"
@@ -251,6 +259,13 @@ EOF
 fi
 check "D:\\… 先經 cygpath 轉成 POSIX 路徑" '[ "$RC" -eq 0 ] && [ "$(val GD_DEST)" = "$T/win 專案" ]'
 
+if command -v cygpath >/dev/null 2>&1; then
+    run '//server/share/app'
+else
+    PATH="$T/fakebin:$PATH" run '//server/share/app'
+fi
+check "Windows 網路路徑 → 停下，不當成本機路徑" '[ "$RC" -ne 0 ] && ! called && printf "%s" "$OUT" | grep -qF "網路路徑"'
+
 echo "▶ 8. origin 連不到"
 git -C "$TPL" remote set-url origin "$T/不存在.git"
 SHORT="$(git -C "$TPL" rev-parse --short origin/main)"
@@ -278,6 +293,15 @@ GD_TEMPLATE="$TPL2" run_at "$T/elsewhere" "$GD" "$N" --offline
 check "本機沒有任何版本 → 停下" '[ "$RC" -ne 0 ] && ! called && tmp_clean && printf "%s" "$OUT" | grep -qF "本機也沒有抓過任何版本"'
 git -C "$TPL" remote set-url origin "$ORIGIN"
 gitq -C "$TPL" fetch origin
+
+run "$PROJ"
+check "抓取前先印一行，連線卡住時看得到在做什麼" 'printf "%s" "$OUT" | grep -qF "正在抓取最新版"'
+echo v3 >"$W/VERSION"; gitq -C "$W" commit -am v3; gitq -C "$W" push origin main
+run "$PROJ" --offline
+check "--offline → 不連線，用本機已有的版本" '[ "$RC" -eq 0 ] && [ "$(val GD_COMMIT)" = "$V2" ] && ! printf "%s" "$OUT" | grep -qF "正在抓取"'
+mkdir "$T/other"; gitq init "$T/other"
+GIT_DIR="$T/other/.git" run "$PROJ"
+check "環境裡的 GIT_DIR 指到別的 repo → 不受影響" '[ "$RC" -eq 0 ] && [ "$(val VERSION)" = v3 ]'
 
 echo "▶ 9. 淺層 clone"
 case "$ORIGIN" in
@@ -314,5 +338,5 @@ run "$PROJ"
 check "有含 gd-launcher-v1 的啟動檔（任何名稱）→ 不提醒" '[ "$RC" -eq 0 ] && ! printf "%s" "$OUT" | grep -qF -- "$HINT"'
 
 echo
-echo "通過 $PASS／失敗 $FAIL"
+echo "通過 $PASS／失敗 $FAIL／略過 $SKIP"
 [ "$FAIL" -eq 0 ]

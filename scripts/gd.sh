@@ -6,6 +6,10 @@
 
 set -euo pipefail
 
+# 從 git hook 執行時會帶 GIT_DIR，它蓋過 git -C，會操作到別的 repo
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
+
 usage() {
     cat <<'EOF'
 用法：
@@ -43,8 +47,6 @@ if [ "$SETUP" = 1 ]; then
 else
     [ ${#SETUP_ARGS[@]} -eq 0 ] || { usage >&2; die "--name 只用於 --setup"; }
 fi
-
-# ── 路徑 ──
 
 posix_path() {
     if command -v cygpath >/dev/null 2>&1; then cygpath -u "$1"; else printf '%s\n' "$1"; fi
@@ -91,8 +93,6 @@ is_home() {
     [ -n "${USERPROFILE:-}" ] && [ "$1" -ef "$(posix_path "$USERPROFILE")" ]
 }
 
-# ── 模板位置 ──
-
 # 模板的主目錄可能停在還沒有 gd.sh 的舊分支，所以也查 ref
 is_template() {
     local ref
@@ -125,14 +125,15 @@ find_template() {
 
 TEMPLATE="$(find_template)"
 
-# ── 目標檢查 ──
-
 DEST=""
 if [ "$SETUP" = 0 ]; then
     case "$DEST_ARG" in
         [A-Za-z]:[\\/]*|*\\*) DEST="$(posix_path "$DEST_ARG")" ;;
         *) DEST="$DEST_ARG" ;;
     esac
+    if command -v cygpath >/dev/null 2>&1; then
+        case "$DEST" in //*) die "不支援網路路徑，請先對應成磁碟代號：$DEST_ARG" ;; esac
+    fi
     DEST="$(resolve_path "${DEST:-.}")"
 
     [ "$DEST" != / ] || die "目標不能是根目錄"
@@ -146,6 +147,12 @@ if [ "$SETUP" = 0 ]; then
         fi
     done < <(git -C "$TEMPLATE" worktree list --porcelain | sed -n 's/^worktree //p')
     [ ! -e "$DEST" ] || [ -d "$DEST" ] || die "目標不是資料夾：$DEST"
+    # 模板的另一份 clone 不在上面的 worktree 清單裡
+    d="$DEST"
+    while [ ! -d "$d" ]; do d="$(dirname "$d")"; done
+    if template_at "$d" >/dev/null; then
+        die "目標不能是模板本身或模板底下（這個 repo 有 scripts/gd.sh）：$DEST"
+    fi
 
     if [ -z "$DEST_ARG" ]; then
         d="$DEST"
@@ -160,8 +167,6 @@ if [ "$SETUP" = 0 ]; then
         done
     fi
 fi
-
-# ── 版本 ──
 
 # 抓取時不問帳密、連線太慢就放棄。用 subshell 讓這些環境變數不帶給子程式
 fetch_main() (
@@ -182,16 +187,24 @@ is_shallow() {
 if [ -n "${GD_REF:-}" ]; then
     COMMIT="$(git -C "$TEMPLATE" rev-parse --verify --quiet "$GD_REF^{commit}")" \
         || die "找不到版本：$GD_REF"
-elif err="$(fetch_main 2>&1)"; then
-    if is_shallow; then fetch_main --unshallow >/dev/null 2>&1 || true; fi
-    COMMIT="$(git -C "$TEMPLATE" rev-parse --verify 'refs/remotes/origin/main^{commit}')"
 else
-    echo "⚠️  抓不到最新版：" >&2
-    printf '%s\n' "$err" >&2
+    fetched=0
+    if [ "$OFFLINE" = 0 ]; then
+        echo "正在抓取最新版…（太久可按 Ctrl-C，改加 --offline 用本機已有的版本）" >&2
+        if err="$(fetch_main 2>&1)"; then
+            fetched=1
+            if is_shallow; then fetch_main --unshallow >/dev/null 2>&1 || true; fi
+        else
+            echo "⚠️  抓不到最新版：" >&2
+            printf '%s\n' "$err" >&2
+        fi
+    fi
     COMMIT="$(git -C "$TEMPLATE" rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}')" \
         || die "本機也沒有抓過任何版本"
-    echo "本機已有的版本：$(git -C "$TEMPLATE" log -1 --date=short --format='%h（%cd）' "$COMMIT")" >&2
-    if [ "$OFFLINE" = 0 ]; then
+    if [ "$fetched" = 0 ]; then
+        echo "本機已有的版本：$(git -C "$TEMPLATE" log -1 --date=short --format='%h（%cd）' "$COMMIT")" >&2
+    fi
+    if [ "$fetched$OFFLINE" = 00 ]; then
         answer=""
         if [ "$YES" = 0 ]; then
             printf '要用這個版本嗎？[y/N] ' >&2
@@ -208,8 +221,6 @@ if is_shallow; then
     SHALLOW=1
     echo "⚠️  模板的歷史不完整：無法辨認舊版，會多保留一些檔" >&2
 fi
-
-# ── 解到暫存並執行 ──
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/gd.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
