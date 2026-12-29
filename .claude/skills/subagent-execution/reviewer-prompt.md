@@ -66,7 +66,7 @@ STATUS: DONE
 驗收逐條：
   - <條件 1>：✅ / ❌ <為什麼>
 BLOCKING 問題：
-  - <問題><在哪個檔案哪一行><為什麼違反規格>
+  - <問題><在哪個檔案哪一行><違反哪一條><實際得到什麼>
 NON_BLOCKING 觀察：
   - <觀察>
 越權改檔：<清單，或「無」>
@@ -79,7 +79,7 @@ NON_BLOCKING 觀察：
 
 | 審查結果 | 做什麼 |
 |---|---|
-| `PASS`，無 BLOCKING | 帳本記完成 → plan 階段標 ✅ → `current_phase++` → 下一階段 |
+| `PASS`，無 BLOCKING | 有 `[CUT]` 先清理一次 → 帳本記完成 → plan 階段標 ✅ → `current_phase++` → 下一階段 |
 | 有 BLOCKING | 進修復迴圈（R1-R3 交回同一個 implementer；R4-R5 換新的並升級模型） |
 | 只有 NON_BLOCKING | 記進帳本當技術債，繼續。**不要**為了清乾淨而多跑一輪 |
 | 回報「規格缺陷」 | **你裁決**：改 plan 還是照原樣做。裁決記進帳本，帶著裁決重新派工 |
@@ -92,7 +92,7 @@ NON_BLOCKING 觀察：
 | 嚴重度 | 視同 | 做什麼 |
 |---|---|---|
 | CRITICAL、HIGH | `BLOCKING` | 進修復迴圈 |
-| 只剩 MEDIUM、LOW | `NON_BLOCKING` | 記進帳本當技術債，進下一階段。**不加輪** |
+| 只剩 MEDIUM、LOW | `NON_BLOCKING` | 記進帳本當技術債；有 `[CUT]` 先清理，再進下一階段。**不加輪** |
 | `CUT`（可以刪掉的程式，不是嚴重度） | — | 清理一次，不進修復迴圈，見 `SKILL.md`「審查列出 `[CUT]` 時」 |
 
 `security-infrastructure-auditor` 的發現照同一張表對應，但「CRITICAL／HIGH 要附證據」不套用到它：
