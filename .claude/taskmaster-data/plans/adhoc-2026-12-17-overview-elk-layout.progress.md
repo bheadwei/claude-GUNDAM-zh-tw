@@ -31,3 +31,9 @@
 
 ## 階段 5: 版面調校
 - 2026-12-29 17:19 派工 implementer（sonnet）｜BASE=a2e26f7
+- 2026-12-29 18:36 implementer DONE_WITH_CONCERNS｜commit=a2e26f7..8abfe10｜摘要=折行排版讓全圖放大 1.5–2 倍，位置穩定、循環線合併、箭頭分開｜測試=線不穿框 76/0、專案地圖 222/0、專案圖解＋即時聚合 236/0、check-counts 732 一致
+- 2026-12-29 18:36 主模型看過 D1、D2-zoom、D3 截圖：線走在框間、箭頭分得開；全圖 25–36% 時模組名看不清、「未開始」反而比名稱大 → 階段 6 給使用者決定
+- 2026-12-29 18:36 派工審查 R1（code-quality-specialist）｜範圍=a2e26f7..8abfe10
+- 2026-12-29 18:46 階段 5 審查 R1 WARNING（CRITICAL 0、HIGH 1、MEDIUM 2、LOW 3）→ 退回同一個 implementer 修 HIGH、2 個 MEDIUM 與 2 個 LOW；第 3 個 LOW（發現與決策沒寫）由主模型補
+- 2026-12-29 20:00 implementer DONE_WITH_CONCERNS｜commit=8abfe10..7d410e5｜摘要=重排不閃回舊版面、改幾個檔不換層、排版降到 0.4 秒內｜測試=線不穿框 83/0、專案地圖 222/0、專案圖解＋即時聚合 236/0、check-counts 732 一致
+- 2026-12-29 20:00 主模型裁決：接受第 2 點不用固定高度（理由見 plan 發現與決策）；派工審查 R2｜範圍=8abfe10..7d410e5
