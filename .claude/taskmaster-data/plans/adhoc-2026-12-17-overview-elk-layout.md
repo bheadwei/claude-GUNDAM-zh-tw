@@ -4,7 +4,7 @@ slug: "overview-elk-layout"
 created: "2026-12-17"
 updated: "2026-12-29"
 status: "🔄 進行中"
-current_phase: 5
+current_phase: 6
 mode: "standard"
 files:
   - ".claude/scripts/overview.sh"
@@ -158,15 +158,15 @@ flowchart LR
   - `check-counts.sh` 的專案圖解守門照綠（≤ 128KB、沒有外部網址、沒有 module script、token 區外沒有 hex）
 - **注意**：headless chrome 的 `--virtual-time-budget` 要夠 ELK 跑完（實測 D2 規模約 300ms 實際時間），斷言前等 `data-layout` 變成 `elk`／`fallback`，不要用固定延遲。原型裡 ELK 算完就 `fitted = false` 重縮放，會打壞既有「換 data.js 縮放不變」的測試——這就是上面「沒動過視圖才重新縮放」那條的由來。既有 chrome 測試（約 3545 行、6329 行）只複製 `index.html`，會走退路版面，照舊會過
 
-### 階段 5: 版面調校——位置穩定、群組順序、循環線、箭頭間距 🔄
+### 階段 5: 版面調校——位置穩定、群組順序、循環線、箭頭間距 ✅
 - **依賴**：階段 4
-- [ ] 位置穩定：先用實際框高（框高隨本次改動檔數變，最多 6 列＋「還有 N 個」）。layered 的分層與同層排序只看圖的結構與輸入順序，框高只影響 y 與走線通道，預期層與順序不變；量出來不成立 → 改成「給 ELK 的高度固定取 6 列滿的高度、畫的時候用實際高度」，並把量到的位移寫進「發現與決策」
-- [ ] 群組順序：試 `elk.layered.considerModelOrder.strategy`（`NODES_AND_EDGES`／`PREFER_EDGES`）與 `considerModelOrder.components`；ELK 圖的 children 依 `d.groups` 順序、群組內依 `d.modules` 順序放入
-- [ ] 循環：同一對模組雙向的兩條線合成一條、兩端都畫箭頭（`marker-start` 用反向的箭頭 marker）；`data-from`／`data-to` 照第一條（圖例篩選的變淡判斷在約 704 行，兩端都看，對合併線一樣成立，不用改）；右側欄等讀 `D.edges` 的地方不動，合併只發生在繪製。三個以上的循環試 `elk.layered.cycleBreaking.strategy`（`GREEDY`／`DEPTH_FIRST`／`MODEL_ORDER`），挑全圖外框最小、且 edge-check 六項仍為 0 的那個
-- [ ] 整張圖太寬：階段 4 的 D4 在 1440 寬開頁只能縮到 17%，字看不見、上下大片空白。試 `elk.aspectRatio`、群組換行（`elk.layered.wrapping.strategy`）或 `direction: DOWN`，挑開頁縮放倍率最大、且 edge-check 除 `crossings` 外仍為 0 的；各選項的倍率記進「發現與決策」
-- [ ] 階段 4 審查的 4 點：地圖沒顯示時（或 Ctrl／Cmd 加 +／-）按鍵不可算「動過視圖」；補「回全圖後自動縮放」與「拖曳後重排不縮放」的測試；按著滑鼠時算完、接著拖動畫面不跳；重排期間沿用上一版座標，不先閃回舊版面（還沒有上一版時才用舊版面）
-- [ ] 箭頭擠：同一個框進很多線時試 `elk.layered.mergeEdges: true`（同側入口合成一點），或加大 `elk.spacing.edgeEdge`；挑能過下面那條驗收、全圖外框較小的
-- [ ] `run-tests.sh`「線不穿框」節：D3 案例＋穩定性案例（同一頁換兩份 data.js 比座標）＋無互連群組案例 — 驗證：`bash .claude/hooks/tests/run-tests.sh 線不穿框`
+- [x] 位置穩定：先用實際框高（框高隨本次改動檔數變，最多 6 列＋「還有 N 個」）。layered 的分層與同層排序只看圖的結構與輸入順序，框高只影響 y 與走線通道，預期層與順序不變；量出來不成立 → 改成「給 ELK 的高度固定取 6 列滿的高度、畫的時候用實際高度」，並把量到的位移寫進「發現與決策」
+- [x] 群組順序：試 `elk.layered.considerModelOrder.strategy`（`NODES_AND_EDGES`／`PREFER_EDGES`）與 `considerModelOrder.components`；ELK 圖的 children 依 `d.groups` 順序、群組內依 `d.modules` 順序放入
+- [x] 循環：同一對模組雙向的兩條線合成一條、兩端都畫箭頭（`marker-start` 用反向的箭頭 marker）；`data-from`／`data-to` 照第一條（圖例篩選的變淡判斷在約 704 行，兩端都看，對合併線一樣成立，不用改）；右側欄等讀 `D.edges` 的地方不動，合併只發生在繪製。三個以上的循環試 `elk.layered.cycleBreaking.strategy`（`GREEDY`／`DEPTH_FIRST`／`MODEL_ORDER`），挑全圖外框最小、且 edge-check 六項仍為 0 的那個
+- [x] 整張圖太寬：階段 4 的 D4 在 1440 寬開頁只能縮到 17%，字看不見、上下大片空白。試 `elk.aspectRatio`、群組換行（`elk.layered.wrapping.strategy`）或 `direction: DOWN`，挑開頁縮放倍率最大、且 edge-check 除 `crossings` 外仍為 0 的；各選項的倍率記進「發現與決策」
+- [x] 階段 4 審查的 4 點：地圖沒顯示時（或 Ctrl／Cmd 加 +／-）按鍵不可算「動過視圖」；補「回全圖後自動縮放」與「拖曳後重排不縮放」的測試；按著滑鼠時算完、接著拖動畫面不跳；重排期間沿用上一版座標，不先閃回舊版面（還沒有上一版時才用舊版面）
+- [x] 箭頭擠：同一個框進很多線時試 `elk.layered.mergeEdges: true`（同側入口合成一點），或加大 `elk.spacing.edgeEdge`；挑能過下面那條驗收、全圖外框較小的
+- [x] `run-tests.sh`「線不穿框」節：D3 案例＋穩定性案例（同一頁換兩份 data.js 比座標）＋無互連群組案例 — 驗證：`bash .claude/hooks/tests/run-tests.sh 線不穿框`
 - **預估**：3h
 - **驗收**：
   - D2 只把一個模組的改動檔數從 0 改成 6（框變高）→ 每個模組所在的層（依框左緣 x 由小到大的名次）不變、同一層內由上到下的順序不變
@@ -182,7 +182,7 @@ flowchart LR
   - D3 → edge-check 六項都是 0；D4 → `crossings` 以外五項是 0，`crossings` 不高於階段 4 完成時的數字
 - **注意**：1.3 倍、12px、36px 是規劃時的門檻；實測證明不合理要調，把新值與理由寫進「發現與決策」再改驗收，不要悄悄放寬。選項名稱已在 0.12.2 的 `elk.bundled.js` 裡確認存在，行為沒有查文件，以實測為準
 
-### 階段 6: 截圖審閱與說明 ⏳
+### 階段 6: 截圖審閱與說明 🔄
 - **依賴**：階段 1, 5
 - [ ] 用 headless chrome 截 D1、D2、D3 與 messy-fullstack（`MAKE_FIXTURE_LARGE=1` 跑過 `overview.sh` 的真實輸出）四組 × 1440 寬淺色，再挑 D2 補 390 寬與深色各一張；每張跑 `qa-check.js` 與 `edge-check.js`，數字一起交給主模型 — 驗證：兩支的結果都全 0／false
 - [ ] 主模型用 `AskUserQuestion` 給使用者看截圖：確認（Recommended）／要改（直接輸入要改的地方）。結果寫 `.claude/qa-history/YYYY-MM-DD-HHMMSS-overview-elk-review.md` — 驗證：檔案存在
@@ -202,7 +202,7 @@ flowchart LR
 | messy-fullstack＋LARGE（11 模組、12 線） | 線穿過框 12 次 | 穿框 0 |
 | 兩個模組互相 import | 兩條線各畫一次，回頭那條繞外圍 | 一條線、兩端都有箭頭 |
 | 架構文件 5.1 的 mermaid 開頭寫 frontmatter（`layout: elk`） | 整張圖被丟掉，模組全部變「未分組」 | 照常讀出分組與連線 |
-| 開頁 | 立刻畫好（但線會穿框） | 先畫舊版面，約 0.2–0.4 秒後換成 ELK 版面；同一份資料再輪詢不重排 |
+| 開頁 | 立刻畫好（但線會穿框） | 先畫舊版面，約 0.5–0.9 秒（40–51 模組）後換成 ELK 版面；同一份資料再輪詢不重排 |
 | 還沒拿到 `elk.bundled.js` 的舊專案 | — | 照舊版面畫，不報錯；下次開 session 自動補上 |
 
 ## 發現與決策
@@ -232,3 +232,7 @@ flowchart LR
 - 2026-12-29 審查 R1 後改版（`7d410e5`）。「固定高度」備案試了約 1,500 組參數，D2／D3／D4 最好只有 17.3／15.5／20.2%，低於舊版面 → 主模型決定不用，改挑一組換層不敏感的參數、仍用實際框高：262 案單一模組變高＋每張圖 100 次多模組變動，換層或換順序 0 案。這是實測結果，不是結構保證
 - 2026-12-29 新參數的開頁倍率 D1–D4：53.7／26.0／18.7／24.2%（都高於舊版面，但 D3、D4 低於 `8abfe10` 的 24.6／36.2%）；`thoroughness` 100 → 30，單次排版 D2／D3／D4 245／288／403ms（原 178／973／1154ms）；D4 `crossings` 61。取捨理由：畫面不卡、模組不換位置比全圖大一點重要，兩種倍率下模組名都看不清
 - 2026-12-29 `index.html` 104,084 → 105,645 bytes
+- 2026-12-29 更正耗時：245／288／403ms 是暖機後的值。複審用 node 量，開頁第一次 D2／D3／D4 約 0.5／0.7／0.9 秒，60–80 模組 1.0–1.4 秒（改版前 2.4–2.9 秒）
+- 2026-12-29 複審 R2 通過，已知小問題：縮放 55% 以上、改動檔數變多時，重排完成前（約一次排版的時間）檔名會超出舊框、蓋到下面的框。階段 6 若要改畫面就一起修，否則記技術債
+- 2026-12-29 階段 6 截圖：D1／D2／D3／messy-fullstack＋LARGE（11 模組）1440 淺色、D2 深色、D2 390 寬，六項線與七項畫面檢查全 0；開頁倍率 54／26／19／41%。390 寬要用內嵌框拍（Chrome 視窗最窄 500，直接截會看起來被切掉）
+- 2026-12-29 待使用者決定：低於 55% 時改成「放大模組名稱、狀態只留顏色圓點」（只做了截圖示意，沒改產品程式）
