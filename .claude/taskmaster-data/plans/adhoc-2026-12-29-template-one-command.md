@@ -4,7 +4,7 @@ slug: "template-one-command"
 created: "2026-12-29"
 updated: "2026-12-29"
 status: "🔄 進行中"
-current_phase: 4
+current_phase: 6
 mode: "standard"
 files:
   - ".claude/taskmaster-data/plans/INDEX.md"
@@ -217,14 +217,14 @@ flowchart LR
   - 新專案的安裝清單沒有 `CLAUDE.md`、`README.md`、`LICENSE`、`scripts/`、`tools/`、`hooks/tests/` 與任何實際報告
 - **注意**：Git Bash 不會轉換從標準輸入傳給 git 的 `/d/…` 路徑，所以先進到專案目錄、只傳相對路徑
 
-### 階段 3: 寫入、備份、版本紀錄 🔄
+### 階段 3: 寫入、備份、版本紀錄 ✅
 - **依賴**：階段 2
-- [ ] 確認後才寫，預設「否」。順序：備份 → 新增與更新 → 刪除 → 最後寫 `template.lock`；備份失敗就中止
-- [ ] 備份只放這次會被改或刪的檔，在 `.claude-backups/<時間>/old/`；`.claude-backups/` 裡放一份內容為 `*` 的 `.gitignore`
-- [ ] 保留檔案原本的執行權限；檔案整批複製，不逐檔開程式
-- [ ] `--take <檔案>`（可重複）：只對指定檔改用模板版，先備份；檔案不歸模板管就拒絕
-- [ ] `settings.json` 或 `.claude/hooks/` 有檔落在「兩邊都改」→ 結尾第一行警告「新的 hook 可能沒有生效」，附兩份檔的位置
-- [ ] 結尾印：做了什麼、怎麼還原、要重開 Claude Code session、到專案跑 `/task-status`
+- [x] 確認後才寫，預設「否」。順序：備份 → 新增與更新 → 刪除 → 最後寫 `template.lock`；備份失敗就中止
+- [x] 備份只放這次會被改或刪的檔，在 `.claude-backups/<時間>/old/`；`.claude-backups/` 裡放一份內容為 `*` 的 `.gitignore`
+- [x] 保留檔案原本的執行權限；檔案整批複製，不逐檔開程式
+- [x] `--take <檔案>`（可重複）：只對指定檔改用模板版，先備份；檔案不歸模板管就拒絕
+- [x] `settings.json` 或 `.claude/hooks/` 有檔落在「兩邊都改」→ 結尾第一行警告「新的 hook 可能沒有生效」，附兩份檔的位置
+- [x] 結尾印：做了什麼、怎麼還原、要重開 Claude Code session、到專案跑 `/task-status`
 - **預估**：撰寫約 1 分鐘；測試來回沒有依據
 - **驗收**：
   - 不存在的路徑、確認後 → 建立並裝好；資料夾打錯字、回答 n → 資料夾沒有被建立
@@ -241,12 +241,12 @@ flowchart LR
   - `template.lock` 內沒有來源網址與絕對路徑
 - **注意**：這是唯一會刪使用者專案檔案的階段，審查時逐條看刪除條件
 
-### 階段 4: 根目錄的補充 🔄
+### 階段 4: 根目錄的補充 ✅
 - **依賴**：階段 3
-- [ ] `scripts/lib/gd-extras.sh`：搬入現有 `update-template.sh` 的 `.gitignore` 補行與 `docs/` 舊檔名改名；`.vscode/` 沿用 `scripts/lib/vscode-live-server.sh`。三項都要出現在預覽、都先備份
-- [ ] 沒有 `.gitignore` → 放模板那份，去掉只跟模板有關的行。已有 → 只補缺少的 `.claude/` 開頭的行與 `.claude-backups/`，接在檔尾；缺 `.mcp.json` 那行時只提醒、不加，因為有些團隊會刻意提交它
-- [ ] 不再產生 `settings.local.json`：現在的複製腳本會覆寫既有的那份，而且預設允許專案裡所有 MCP。先 grep 確認沒有 hook 依賴它存在
-- [ ] 把 `run-tests.sh` 裡對應的案例搬進 `scripts/gd-extras.test.sh`（`run-tests.sh` 那邊階段 6 才刪）— 驗證：`bash scripts/gd-extras.test.sh`
+- [x] `scripts/lib/gd-extras.sh`：搬入現有 `update-template.sh` 的 `.gitignore` 補行與 `docs/` 舊檔名改名；`.vscode/` 沿用 `scripts/lib/vscode-live-server.sh`。三項都要出現在預覽、都先備份
+- [x] 沒有 `.gitignore` → 放模板那份，去掉只跟模板有關的行。已有 → 只補缺少的 `.claude/` 開頭的行與 `.claude-backups/`，接在檔尾；缺 `.mcp.json` 那行時只提醒、不加，因為有些團隊會刻意提交它
+- [x] 不再產生 `settings.local.json`：現在的複製腳本會覆寫既有的那份，而且預設允許專案裡所有 MCP。先 grep 確認沒有 hook 依賴它存在
+- [x] 把 `run-tests.sh` 裡對應的案例搬進 `scripts/gd-extras.test.sh`（`run-tests.sh` 那邊階段 6 才刪）— 驗證：`bash scripts/gd-extras.test.sh`
 - **預估**：撰寫約 1 分鐘；測試來回沒有依據
 - **驗收**：
   - `.gitignore` 是 CRLF 且檔尾沒換行 → 原內容一個 byte 都不變，補的行也是 CRLF；重跑不重複
