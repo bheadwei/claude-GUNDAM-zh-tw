@@ -288,7 +288,7 @@ button.chip{cursor:pointer;min-height:28px}
 <div class="main">
   <div id="stage">
     <svg id="cv" xmlns="http://www.w3.org/2000/svg" aria-label="專案架構畫布">
-      <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="arrow" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+      <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrow" d="M0,0 L10,5 L0,10 z"/></marker></defs>
       <g id="world"></g>
       <text id="probe" x="0" y="-9999"></text>
     </svg>
@@ -315,7 +315,7 @@ var POLL_MS = 3000, HEARTBEAT_MS = 300000, SCHEMA = 2, UNG = '_ungrouped';
 var STATUS = {done: '完成', wip: '開發中', issue: '有問題', todo: '未開始'};
 // 版面常數。位置由 overview.sh 依群組決定（pos.col／pos.row），這裡只換算像素；節點不可拖
 var W = 290, GAPX = 90, GAPG = 50, GAPY = 36, ROW = 40, HEAD = 70, FOOT = 34, LINE = 22, MAXF = 6, MAXT = 6, MARGIN = 24;
-var LOD1 = 0.55, LOD2 = 1.1, KMIN = 0.1, KMAX = 3;
+var ARROW_GAP = 13, LOD1 = 0.55, LOD2 = 1.1, KMIN = 0.1, KMAX = 3;
 // 內部圖：一欄最多 MAXR 個節點，同一層超過就往右多開一欄，免得 60 個檔排成一條長柱
 var NW = 208, NH = 40, NGX = 72, NGY = 12, MAXR = 15, IPAD = 24, IHEAD = 56, OGAP = 120;
 var OUTK = {m: '其他模組', db: '資料庫', pkg: '外部套件'};
@@ -355,15 +355,30 @@ var PSEL = null, PM = {};
 var D = null, MODS = [], BY = {}, GB = [], ALL = {x: 0, y: 0, w: 1, h: 1}, CHG = {}, TASK = {}, FILTER = {};
 var S = {tx: 0, ty: 0, k: 1}, selected = null, vp = null, fitted = false, pending = false;
 var INNER = null, SAVED = null, IN = {}, nsel = null, OPEN = {};
-// moved＝使用者動過主地圖的視圖（之後重排不再自動縮放）；ROUTE＝ELK 算出的連線路徑，以 d.edges 的索引為鍵
+// moved＝使用者動過主地圖的視圖（之後重排不再自動縮放）；ROUTE＝ELK 算出的連線路徑，以兩端的節點 id 為鍵（重排期間沿用上一版時，新舊資料的連線順序可能不同）
 var ELKC = {want: null, key: null, res: null, runs: 0}, elk = null, elkWarned = false, moved = false, ROUTE = {};
-var ELK_SPACE = {'elk.spacing.nodeNode': '36', 'elk.layered.spacing.nodeNodeBetweenLayers': '90',
-  'elk.spacing.edgeNode': '20', 'elk.layered.spacing.edgeNodeBetweenLayers': '20',
-  'elk.spacing.edgeEdge': '12', 'elk.layered.spacing.edgeEdgeBetweenLayers': '12'};
-var ELK_ROOT = Object.assign({'elk.algorithm': 'layered', 'elk.direction': 'RIGHT', 'elk.edgeRouting': 'ORTHOGONAL',
-  'elk.hierarchyHandling': 'INCLUDE_CHILDREN', 'json.edgeCoords': 'ROOT'}, ELK_SPACE);
+var ELK_SPACE = {'elk.spacing.nodeNode': '36',
+  'elk.layered.spacing.nodeNodeBetweenLayers': '20',
+  'elk.spacing.edgeNode': '20',
+  'elk.layered.spacing.edgeNodeBetweenLayers': '10',
+  'elk.spacing.edgeEdge': '12',
+  'elk.layered.spacing.edgeEdgeBetweenLayers': '8'};
+// 這組是實測挑的：不折行的 40 模組全圖只剩 14% 看不清楚。改任何一項都要重跑「線不穿框」，多數組合會穿框、換掉群組順序或讓框一變高就重新分層
+var ELK_ROOT = Object.assign({'elk.algorithm': 'layered',
+  'elk.direction': 'RIGHT',
+  'elk.edgeRouting': 'ORTHOGONAL',
+  'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
+  'json.edgeCoords': 'ROOT',
+  'elk.layered.wrapping.strategy': 'MULTI_EDGE',
+  'elk.aspectRatio': '2',
+  'elk.layered.wrapping.correctionFactor': '0.5',
+  'elk.layered.wrapping.additionalEdgeSpacing': '0',
+  'elk.layered.layering.strategy': 'STRETCH_WIDTH',
+  'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
+  'elk.layered.thoroughness': '100',
+  'elk.layered.compaction.postCompaction.strategy': 'LEFT_RIGHT_CONSTRAINT_LOCKING'}, ELK_SPACE);
 // 群組內的間距不從根繼承，每個群組節點要各帶一份；top 留給群組標題
-var ELK_GROUP = Object.assign({'elk.padding': '[top=44,left=24,bottom=24,right=24]'}, ELK_SPACE);
+var ELK_GROUP = Object.assign({'elk.padding': '[top=44,left=14,bottom=24,right=14]'}, ELK_SPACE);
 
 // ---------------------------------------------------------------- 文字量測
 function tw(s, cls) { probe.setAttribute('class', cls); probe.textContent = s; return probe.getComputedTextLength(); }
@@ -421,6 +436,8 @@ function layout(d) {
     m.files = CHG[m.id] || [];
     m.tasks = m.tasks || []; m.paths = m.paths || [];
     measure(m);
+    // ELK 把進入同一側的箭頭平均分在框高上；線多的框要拉高，箭頭（約 11px 寬）才不會疊在一起
+    m.h = Math.max(m.h, ARROW_GAP * (d.edges.filter(function (e) { return e.to === m.id; }).length + 1));
     var p = m.pos || {col: 0, row: 0}, gx = gi[m.group] || 0;
     if (!isG(m) && grouped.length) {
       var i = ung.indexOf(m);
@@ -475,13 +492,15 @@ function elkRead(r) {
   r.edges.forEach(function (e) {
     var pts = [];
     (e.sections || []).forEach(function (s) { pts = pts.concat(s.startPoint, s.bendPoints || [], s.endPoint); });
-    if (pts.length) res.path[e.id.slice(1)] = 'M' + pts.map(function (p) { return p.x + ',' + p.y; }).join(' L');
+    if (pts.length) res.path[e.sources[0] + '>' + e.targets[0]] = 'M' + pts.map(function (p) { return p.x + ',' + p.y; }).join(' L');
   });
   return res;
 }
 function elkApply(res) {
   root.dataset.layout = res ? 'elk' : 'fallback';
-  if (!res) return;
+  if (res) elkPlace(res);
+}
+function elkPlace(res) {
   MODS.forEach(function (m) { var b = res.at['m:' + m.id]; m.x = b.x; m.y = b.y; });
   GB = GB.map(function (g) { return Object.assign({}, g, res.at['g:' + g.id]); });
   ROUTE = res.path;
@@ -507,9 +526,15 @@ function elkLayout(d, ung) {
   ELKC.want = key;
   if (ELKC.key === key) return elkApply(ELKC.res);
   root.dataset.layout = 'pending';
+  // 重排要零點幾秒：框都還在上一版裡就先沿用舊座標，畫面不必跳回 pos 版面再跳回來
+  var old = ELKC.res, known = function (p) { return function (n) { return old.at[p + n.id]; }; };
+  if (old && MODS.every(known('m:')) && GB.every(known('g:'))) elkPlace(old);
   if (computing) return;
   root.dataset.elkRuns = ++ELKC.runs;
+  // 折行排版在少數圖上會丟例外（亂數圖約千分之一），改用不折行的再算一次
+  var flat = function () { return elk.layout(Object.assign({}, graph, {layoutOptions: Object.assign({}, ELK_ROOT, {'elk.layered.wrapping.strategy': 'OFF'})})); };
   new Promise(function (ok) { elk = elk || new window.ELK(); ok(elk.layout(graph)); })
+    .catch(flat)
     .then(elkRead)
     .then(function (res) { elkDone(key, res); }, function (err) { elkWarn(err); elkDone(key, null); });
 }
@@ -556,13 +581,16 @@ function drawGroups() {
 }
 function draw(d) {
   drawGroups();
-  var k = 0;
-  d.edges.forEach(function (e, i) {
+  var k = 0, drawn = new Map();
+  d.edges.forEach(function (e) {
     var A = BY[e.from], B = BY[e.to];
     if (!A || !B || A === B) return;
-    var route = ROUTE[i] || edgePath(A, B, k);
+    // 互相依賴的兩條併成一條、兩端都有箭頭
+    var back = drawn.get(JSON.stringify([B.id, A.id]));
+    if (back) { back.setAttribute('marker-start', 'url(#ah)'); return; }
+    var route = ROUTE['m:' + A.id + '>m:' + B.id] || edgePath(A, B, k);
     k++;
-    el('path', {'class': 'edge', d: route, 'marker-end': 'url(#ah)', 'data-from': A.id, 'data-to': B.id}, world);
+    drawn.set(JSON.stringify([A.id, B.id]), el('path', {'class': 'edge', d: route, 'marker-end': 'url(#ah)', 'data-from': A.id, 'data-to': B.id}, world));
   });
   MODS.forEach(function (m) {
     var cls = 'mod' + (m.files.length ? ' has-chg' : '') + (m.declared === false ? ' undecl' : '') + (m.current ? ' cur' : '');
@@ -805,7 +833,8 @@ function apply() {
   $('zl').textContent = Math.round(S.k * 100) + '%';
   drawVp();
 }
-function touched() { if (!INNER) moved = true; }
+// 地圖沒顯示時按鍵也會走到這裡，那不算動過視圖
+function touched() { if (!INNER && stage.clientWidth) moved = true; }
 function zoomAt(px, py, f) {
   touched();
   var nk = clamp(S.k * f);
@@ -847,7 +876,8 @@ stage.addEventListener('pointerdown', function (e) {
 stage.addEventListener('pointermove', function (e) {
   if (!drag) return;
   var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-  if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
+  // 按住到開始拖之間 ELK 可能剛算完並重新縮放，起點要以開始拖的當下為準
+  if (!drag.moved && Math.abs(dx) + Math.abs(dy) > 4) { drag.moved = true; drag.tx = S.tx; drag.ty = S.ty; }
   if (drag.moved) { touched(); S.tx = drag.tx + dx; S.ty = drag.ty + dy; apply(); }
 });
 stage.addEventListener('pointerup', function (e) {
@@ -868,7 +898,7 @@ $('zout').onclick = function () { var c = center(); zoomAt(c[0], c[1], 0.8); };
 $('zfit').onclick = function () { if (INNER) innerPanel(null); else select(null); fitAll(); };
 $('cfull').onclick = leave;
 document.addEventListener('keydown', function (e) {
-  if (e.target.matches('input')) return;
+  if (e.target.matches('input') || e.ctrlKey || e.metaKey) return;
   var c = center();
   if (e.key === 'Escape') { if (INNER) leave(); else { select(null); fitAll(); } }
   else if (e.key === '+' || e.key === '=') zoomAt(c[0], c[1], 1.25);
