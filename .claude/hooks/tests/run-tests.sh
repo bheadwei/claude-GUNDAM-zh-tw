@@ -7081,6 +7081,119 @@ else
 fi
 
 # =========================================================================
+section "overview 地圖排版 — 線不穿框（headless chrome）"
+# =========================================================================
+# 計畫 adhoc-2026-12-17-overview-elk-layout。edge-check.js 是量線的尺；資料用 jq 現造（跑 overview.sh 造 40 模組在 Windows 上太慢），
+# 每個模組的 pos 照 overview.sh 的分欄給，index.html 的退路版面才會跟真實資料一樣穿框。
+EL="$SANDBOX/地圖 排版"; EL_TPL="$HOOK_DIR/../templates/overview/index.html"; EL_EC="$HOOK_DIR/tests/fixtures/overview/edge-check.js"
+EL_CHROME="${OV_CHROME:-$(ls -d "$HOME"/.cache/ms-playwright/chromium-*/chrome-linux/chrome 2>/dev/null | tail -1)}"
+[ -z "$EL_CHROME" ] && EL_CHROME=$(command -v chromium chromium-browser google-chrome 2>/dev/null | head -1)
+# el_data <D1|D2|D3> <目錄>
+#   D1：web→api→db 的鏈，6 模組／3 群組／5 線
+#   D2：40 模組／6 群組／52 線。相鄰群的扇出樹 33 條＋固定的 19 條（多在群內）。這組邊是挑過的：
+#       ELK 分群排版（INCLUDE_CHILDREN）的交叉最小化偏弱，密一點的圖就算畫得出 0 交叉它也排不到
+#   D3：D2 ＋ m21↔m22 雙向、m20→m27→m34→m20 循環、hub 被 s0…s9 十條線指向
+#       （每群超過 8 個模組，退路版面的群組框會重疊，所以來源分兩群）
+el_data() {
+    jq -nc --arg set "$1" '
+      def chain($ids): [range(($ids | length) - 1) as $i | {from: $ids[$i], to: $ids[$i + 1]}];
+      def two: tostring | if length < 2 then "0" + . else . end;
+      [[0, 7], [7, 14], [14, 20], [20, 27], [27, 34], [34, 40]] as $span
+      | [$span | to_entries[] | {id: "g\(.key)", ids: [range(.value[0]; .value[1]) | "m" + two]}] as $g2
+      | ([range(5) as $i | $g2[$i].ids as $a | $g2[$i + 1].ids | to_entries[] | {from: $a[.key / 2 | floor], to: .value}]
+         + [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [9, 10], [10, 11], [20, 21], [21, 22], [22, 23], [29, 30], [32, 33],
+            [4, 6], [9, 11], [11, 13], [13, 15], [3, 6] | {from: ("m" + (.[0] | two)), to: ("m" + (.[1] | two))}]) as $e2
+      | (if $set == "D1" then
+           [{id: "web", ids: ["web1", "web2"]}, {id: "api", ids: ["api1", "api2"]}, {id: "db", ids: ["db1", "db2"]}]
+           | {g: ., e: chain([.[].ids[]])}
+         elif $set == "D2" then {g: $g2, e: $e2}
+         else [range(10) | "s\(.)"] as $s
+           | {g: ($g2 + [{id: "src1", ids: $s[:5]}, {id: "src2", ids: $s[5:]}, {id: "sink", ids: ["hub"]}]),
+              e: ($e2 + [{from: "m22", to: "m21"}, {from: "m34", to: "m20"}] + [$s[] | {from: ., to: "hub"}])}
+         end) as $d
+      | {schema: 2, generatedAt: "2026-12-29T10:00:00.000+08:00", project: {name: $set}, groups: [$d.g[] | {id, label: .id}],
+         modules: [$d.g | to_entries[] | .key as $gn | .value.id as $gid | .value.ids | to_entries[]
+           | {id: .value, name: .value, group: $gid, pos: {col: ($gn * 2 + (.key / 4 | floor)), row: (.key % 4)}, status: "todo", tasks: [], paths: []}],
+         edges: $d.e}' | sed 's/^/window.OVERVIEW = /; s/$/;/' > "$2/data.js"
+}
+# el_page <目錄>：範本複本塞進 edge-check.js 與驅動（等主地圖畫好、排版不是 pending，把量到的結果寫進 <pre id="result">）
+el_page() {
+    { echo 'var edgeCheck ='; cat "$EL_EC" 2>/dev/null; echo ';'
+      cat <<'EOJS'
+var waiting = setInterval(function () {
+  if (!document.querySelector('#world .mod') || document.documentElement.dataset.layout === 'pending') return;
+  clearInterval(waiting);
+  var p = document.createElement('pre'); p.id = 'result'; p.textContent = JSON.stringify(edgeCheck()); document.body.appendChild(p);
+}, 100);
+EOJS
+    } > "$1/inject.js"
+    awk -v inj="$1/inject.js" '/<\/body>/ { print "<script>"; while ((getline l < inj) > 0) print l; print "</script>" } { print }' "$EL_TPL" > "$1/index.html"
+}
+el_run() {
+    "$EL_CHROME" --headless=new --no-sandbox --disable-gpu --user-data-dir="$EL/prof" --window-size=1440,1000 --virtual-time-budget=12000 \
+        --dump-dom "file://$1/index.html#map" 2>/dev/null | sed -n 's/.*<pre id="result">\(.*\)<\/pre>.*/\1/p' | sed 's/&quot;/"/g; s/&gt;/>/g; s/&amp;/\&/g'
+}
+rm -rf "$EL"; mkdir -p "$EL"
+
+if command -v node >/dev/null 2>&1; then
+    # 每個案例：[名稱, {mods, groups, edges}]；框的寫法 [id, x, y, w, h]，線 [from, to, [點…]]
+    EL_UNIT=$(cat <<'EOJS' | node - "$EL_EC" 2>&1
+const fs = require('fs');
+const check = eval(fs.readFileSync(process.argv[2], 'utf8'));
+const box = ([id, x, y, w = 100, h = 80]) => ({id, x, y, w, h});
+const geo = (mods, edges, groups = []) => ({mods: mods.map(box), groups: groups.map(box), edges: edges.map(([from, to, pts]) => ({from, to, pts}))});
+const row = [['A', 0, 0], ['B', 200, 0], ['C', 400, 0]];
+const corners = [['A', 0, 0, 20, 20], ['B', 200, 0, 20, 20], ['C', 0, 200, 20, 20], ['D', 200, 200, 20, 20]];
+const x = [['A', 'D', [[20, 20], [200, 200]]], ['B', 'C', [[200, 20], [20, 200]]]];
+const seven = Array.from({length: 7}, (_, i) => ['M' + i, 200 + i * 200, 0]);
+const cases = {
+  straight: geo(row, [['A', 'C', [[100, 40], [400, 40]]]]),
+  around: geo(row, [['A', 'C', [[100, 40], [150, 40], [150, -20], [350, -20], [350, 40], [400, 40]]]]),
+  own: geo([row[0], row[2]], [['A', 'C', [[50, 40], [450, 40]]]]),
+  cross: geo(corners, x),
+  near: geo([...corners, ['E', 112, 100, 30, 20]], x),
+  away: geo([...corners, ['E', 115, 100, 30, 20]], x),
+  vertex: geo(corners, [['A', 'D', [[20, 20], [110, 110], [200, 200]]], ['B', 'C', [[200, 20], [110, 110], [20, 200]]]]),
+  trunk: geo(corners, [['A', 'B', [[20, 110], [200, 110]]], ['A', 'D', [[20, 110], [110, 110], [110, 190]]]]),
+  overlap: geo([['A', 0, 0], ['B', 99, 0]], []),
+  touch: geo([['A', 0, 0], ['B', 100, 0]], []),
+  groups: geo([], [], [['g1', 0, 0], ['g2', 50, 40]]),
+  seven: geo([['S', 0, 0], ...seven, ['T', 1600, 0]], [['S', 'T', [[100, 40], [1600, 40]]]])
+};
+const out = {};
+for (const k in cases) out[k] = check(cases[k]);
+console.log(JSON.stringify(out));
+EOJS
+)
+    elq() { printf '%s' "$EL_UNIT" | jq -r "$1" 2>/dev/null | tr -d '\r'; }
+    expect_eq "水平線從 A 直穿 B 到 C → through 1、throughList 是 A->C 穿 B" "1 A->C 穿 B" "$(elq '"\(.straight.through) \(.straight.throughList | join(","))"')"
+    expect_eq "同樣起訖、L 形折線從 B 上方繞過 → through 0" 0 "$(elq '.around.through')"
+    expect_eq "線的端點落在自己的起訖框內 → 不算穿框" 0 "$(elq '.own.through')"
+    expect_eq "兩線 X 交叉、交點離所有框超過 4px → crossings 1" 1 "$(elq '.cross.crossings')"
+    expect_eq "交點在某框外 2px → crossings 0；5px → 1" "0 1" "$(elq '"\(.near.crossings) \(.away.crossings)"')"
+    expect_eq "交叉點剛好是兩條折線的頂點（曲線切段後的中點）→ crossings 1" 1 "$(elq '.vertex.crossings')"
+    expect_eq "兩線共用一段主幹後分開 → 不算交叉" 0 "$(elq '.trunk.crossings')"
+    expect_eq "模組框重疊 1px → modOverlap 1；只共用一條邊 → 0" "1 0" "$(elq '"\(.overlap.modOverlap) \(.touch.modOverlap)"')"
+    expect_eq "兩個群組框重疊 → groupOverlap 1" 1 "$(elq '.groups.groupOverlap')"
+    expect_eq "穿 7 個框 → through 7、throughList 只留 6 筆；回傳帶 mods／edges 個數" "7 6 9 1" "$(elq '.seven | "\(.through) \(.throughList | length) \(.mods) \(.edges)"')"
+else
+    printf '  \033[90mℹ\033[0m 沒有 node，略過 edge-check 幾何判法測試（不計入通過數）\n'
+fi
+
+if [ -n "$EL_CHROME" ] && [ -x "$EL_CHROME" ]; then
+    el_page "$EL"
+    el_data D1 "$EL"; EL_RES=$(el_run "$EL"); elr() { printf '%s' "$EL_RES" | jq -r "$1" 2>/dev/null | tr -d '\r'; }
+    expect_eq "D1 開頁 → 尺讀到 6 模組、5 線" "6 5" "$(elr '"\(.mods) \(.edges)"')"
+    el_data D2 "$EL"; EL_RES=$(el_run "$EL")
+    expect_eq "現行頁面載入 D2 → mods 40、edges 52" "40 52" "$(elr '"\(.mods) \(.edges)"')"
+    expect_eq "現行頁面載入 D2 → through ≥ 1（尺量得到現況的問題）" true "$(elr '.through >= 1')"
+    el_data D3 "$EL"; EL_RES=$(el_run "$EL")
+    expect_eq "D3 開頁 → 尺讀到 51 模組、64 線" "51 64" "$(elr '"\(.mods) \(.edges)"')"
+else
+    printf '  \033[90mℹ\033[0m 沒有 chrome，略過地圖排版的畫面測試（不計入通過數）\n'
+fi
+
+# =========================================================================
 section "全體 hooks — 語法與健壯性"
 # =========================================================================
 for h in "$HOOK_DIR"/*.sh; do

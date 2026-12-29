@@ -121,6 +121,16 @@ bash $F/gen-large.sh 5000 <目錄>                 # 效能實測用：N 個帶 
 
 兩組 fixture（shop-clean、messy-fullstack）× 390／1440 × 淺／深，全圖與一個模組的內部圖都要量。
 
+**`edge-check.js`** 量專案地圖的線：`through`（線穿過別人的模組框）、`crossings`（線互相穿越）、
+`modOverlap`／`groupOverlap`（模組框、群組框重疊）。用法與 `qa-check.js` 相同：開地圖分頁（`#map`）後把全文貼進
+`browser_evaluate`，不帶參數就讀畫布上的主地圖；量的是世界座標，跟目前的縮放、平移無關。也可以自己帶幾何資料進去量，
+格式寫在檔頭。它不併進 `qa-check.js`：那支是「全部 0 才過」的人工審閱清單，沒有 ELK 的退路版面線一定會穿框。
+`run-tests.sh` 的「地圖排版 — 線不穿框」節用它量三組現造的資料：
+
+```bash
+bash .claude/hooks/tests/run-tests.sh 線不穿框   # 幾何判法要 node、開頁要 chrome（可用 OV_CHROME 指定），缺哪個就略過哪段
+```
+
 ## 加新案例
 
 `run-tests.sh` 內建的斷言：
