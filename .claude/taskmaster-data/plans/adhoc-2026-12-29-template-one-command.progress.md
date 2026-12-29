@@ -8,9 +8,19 @@
 - 2026-12-29 16:44 回報 DONE_WITH_CONCERNS｜commit=e114eaf,6d07e22｜產出 scripts/gd.sh, scripts/gd.test.sh, template-ci.yml
 - 2026-12-29 16:44 規格核對（主模型）：驗收全有測試；修正安裝提醒在舊分支不能照抄｜commit=e541f97
 - 2026-12-29 16:44 Ruling: engine 測試獨立成 scripts/gd-engine.test.sh — 避免階段 2 與階段 1 的審查修正撞同一檔 — 錯了只是多一個檔
+- 2026-12-29 16:56 審查 R1（品質）：HIGH 2、MEDIUM 3、LOW 2、CUT 2｜報告 context/quality/code-quality-specialist-2026-12-29-1654.md
+- 2026-12-29 16:56 修復 R1＋清理 CUT 2 項完成｜commit=dfa1bb3｜測試 76/76，主模型讀 diff 複核
+- 2026-12-29 16:56 Ruling: HTTPS 連線階段只印提示、不做計時中斷 — macOS 沒有 timeout，硬限時會砍掉慢但正常的第一次抓取 — 連線卡住時要使用者自己按 Ctrl-C
+- 2026-12-29 16:56 Ruling: `--offline` 改成完全不連線 — 提示叫人改用它，它就不能再卡在連線 — 想「先試抓、失敗才用本機」的自動化要自己重試一次
+- 2026-12-29 16:56 記為技術債：只對 gd.sh 送 TERM 時會等 engine 跑完（LOW）
+- 2026-12-29 16:56 審查通過（規格 ✅ 品質 ✅）｜範圍=bf9c142..dfa1bb3
+- 2026-12-29 16:56 階段完成｜摘要=gd 入口：抓最新版、檢查目標路徑｜測試=76/76
 
 ## 階段 2: 逐檔判斷與預覽
 - 2026-12-29 16:44 派工 implementer（opus，worktree 隔離）｜BASE=下一個 docs commit
 
 ## 階段 5: 每台電腦安裝一次
 - 2026-12-29 16:44 派工 implementer（sonnet，worktree 隔離）｜BASE=下一個 docs commit
+- 2026-12-29 16:54 階段 5 回報 DONE_WITH_CONCERNS｜commit=774bab0（分支 worktree-agent-a9965e93c099253d3，BASE=a7ab800）｜測試 67/67｜送審：品質＋安全
+- 2026-12-29 16:54 Ruling: 更換金鑰時讀電腦層級設定裡那一項 — 使用者選「更換」才發生，只留在記憶體，用來保留其他欄位與失敗還原 — 不接受的話要改成只能移除重設
+- 2026-12-29 16:54 Ruling: firecrawl 略過金鑰仍新增 — 官方說明可免金鑰啟動、功能較少 — 錯了只是多一個功能受限的項目

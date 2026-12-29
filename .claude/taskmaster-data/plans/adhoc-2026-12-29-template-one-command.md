@@ -4,7 +4,7 @@ slug: "template-one-command"
 created: "2026-12-29"
 updated: "2026-12-29"
 status: "🔄 進行中"
-current_phase: 1
+current_phase: 2
 mode: "standard"
 files:
   - ".claude/taskmaster-data/plans/INDEX.md"
@@ -119,7 +119,7 @@ flowchart LR
 | 只看會變什麼 | `gd <專案路徑> --dry-run` |
 | 改用模板版（放棄自己的修改，或把刪掉的檔拿回來） | `gd <專案路徑> --take <檔案>` |
 
-另外只有兩個給自動化用的選項：`--yes`（不問）、`--offline`（接受本機已有的版本）。舊的 `--prune`、`--no-backup`、`--claude-only` 不再提供：清舊檔已內建、備份固定做、根目錄的檔也受同樣保護。
+另外只有兩個給自動化用的選項：`--yes`（不問）、`--offline`（不連線，用本機已有的版本）。舊的 `--prune`、`--no-backup`、`--claude-only` 不再提供：清舊檔已內建、備份固定做、根目錄的檔也受同樣保護。
 
 ### 共同規格
 
@@ -179,13 +179,13 @@ flowchart LR
 | 已安裝的判斷 | 啟動檔 `~/.local/bin/<名稱>` 內含固定字串 `gd-launcher-v1`。`gd.sh` 在更新成功後找不到含這個字串的檔，就提醒一行 |
 | `D:\…` 路徑 | 由 `gd.sh` 轉換，engine 與 setup 只會收到 POSIX 路徑 |
 
-### 階段 1: 取得最新版與路徑檢查 🔄
+### 階段 1: 取得最新版與路徑檢查 ✅
 - **依賴**：無
-- [ ] `scripts/gd.sh`：解析參數、路徑檢查、抓最新版、解到暫存、執行裡面的 `gd-engine.sh`；`--setup` 轉給 `scripts/lib/gd-setup.sh`。抓取時關掉 git 的帳密詢問，連線太慢就放棄
-- [ ] 這台電腦還沒跑過 `--setup` → `gd <專案路徑>` 結尾提醒一行，不擋更新；`D:\…` 路徑轉換也在這裡做（共同規格第 8 點）
-- [ ] 語法限 bash 3.2：不用 `mapfile`、關聯陣列、`${x,,}`；空陣列照既有腳本的寫法展開
-- [ ] `scripts/gd.test.sh`：建假模板 repo（含一個假的 origin）與假專案。測試用環境變數 `GD_REF` 指定版本並略過抓取，不列進用法說明 — 驗證：`bash scripts/gd.test.sh`
-- [ ] `template-ci.yml` 加 job，在 Ubuntu、Windows（Git Bash）、macOS（`/bin/bash` 3.2）跑 `scripts/gd*.test.sh`
+- [x] `scripts/gd.sh`：解析參數、路徑檢查、抓最新版、解到暫存、執行裡面的 `gd-engine.sh`；`--setup` 轉給 `scripts/lib/gd-setup.sh`。抓取時關掉 git 的帳密詢問，連線太慢就放棄
+- [x] 這台電腦還沒跑過 `--setup` → `gd <專案路徑>` 結尾提醒一行，不擋更新；`D:\…` 路徑轉換也在這裡做（共同規格第 8 點）
+- [x] 語法限 bash 3.2：不用 `mapfile`、關聯陣列、`${x,,}`；空陣列照既有腳本的寫法展開
+- [x] `scripts/gd.test.sh`：建假模板 repo（含一個假的 origin）與假專案。測試用環境變數 `GD_REF` 指定版本並略過抓取，不列進用法說明 — 驗證：`bash scripts/gd.test.sh`
+- [x] `template-ci.yml` 加 job，在 Ubuntu、Windows（Git Bash）、macOS（`/bin/bash` 3.2）跑 `scripts/gd*.test.sh`
 - **預估**：撰寫約 1 分鐘；測試來回沒有依據
 - **驗收**：
   - 模板停在舊分支、有未 commit 與未追蹤的檔 → 取得的是 origin 的最新 main；模板的分支、`git status`、檔案內容前後相同
