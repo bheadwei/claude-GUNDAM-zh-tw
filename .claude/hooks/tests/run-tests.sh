@@ -7122,7 +7122,7 @@ el_data() {
 }
 # el_page <目錄>：範本複本塞進 edge-check.js 與驅動（等主地圖畫好、排版不是 pending，把量到的結果寫進 <pre id="result">）
 el_page() {
-    { echo 'var edgeCheck ='; cat "$EL_EC" 2>/dev/null; echo ';'
+    { echo 'var edgeCheck ='; cat "$EL_EC"; echo ';'
       cat <<'EOJS'
 var waiting = setInterval(function () {
   if (!document.querySelector('#world .mod') || document.documentElement.dataset.layout === 'pending') return;
@@ -7161,6 +7161,9 @@ const cases = {
   trunk: geo(corners, [['A', 'B', [[20, 110], [200, 110]]], ['A', 'D', [[20, 110], [110, 110], [110, 190]]]]),
   shared: geo(corners, [['A', 'B', [[20, 110], [150, 110]]], ['C', 'D', [[100, 110.5], [200, 110.5]]]]),
   merged: geo(corners, [['A', 'D', [[20, 110], [150, 110]]], ['C', 'D', [[100, 110], [150, 110]]]]),
+  pieces: geo(corners, [['A', 'B', Array.from({length: 17}, (_, i) => [20 + i * 10, 110])], ['C', 'D', Array.from({length: 17}, (_, i) => [60 + i * 5, 110])]]),
+  chain: geo(corners, [['A', 'B', [[20, 110], [150, 110]]], ['B', 'C', [[150, 110], [50, 110]]]]),
+  loose: geo([row[0], row[2]], [['A', 'C', [[100, 40], [396, 40]]], ['A', 'C', [[100, 40], [390, 40]]], ['A', 'C', [[900, 900], [990, 900]]]]),
   lanes: geo(corners, [['A', 'B', [[20, 110], [150, 110]]], ['C', 'D', [[100, 113], [200, 113]]]]),
   overlap: geo([['A', 0, 0], ['B', 99, 0]], []),
   touch: geo([['A', 0, 0], ['B', 100, 0]], []),
@@ -7181,6 +7184,8 @@ EOJS
     expect_eq "交叉點剛好是兩條折線的頂點（曲線切段後的中點）→ crossings 1" 1 "$(elq '.vertex.crossings')"
     expect_eq "兩線共用一段主幹後分開 → 不算交叉" 0 "$(elq '.trunk.crossings')"
     expect_eq "起訖都不同的兩條線疊著走 50px → edgeOverlap 1；同一終點的合併入口 → 0；平行相距 3px → 0" "1 0 0" "$(elq '"\(.shared.edgeOverlap) \(.merged.edgeOverlap) \(.lanes.edgeOverlap)"')"
+    expect_eq "曲線切成短段的疊線照樣算；頭尾相接（a→b、b→c）疊著走也算" "1 1" "$(elq '"\(.pieces.edgeOverlap) \(.chain.edgeOverlap)"')"
+    expect_eq "線端離自己的框 4px 內 → 有接上；10px 或整條畫在空白處 → loose 各算一條" 2 "$(elq '.loose.loose')"
     expect_eq "模組框重疊 1px → modOverlap 1；只共用一條邊 → 0" "1 0" "$(elq '"\(.overlap.modOverlap) \(.touch.modOverlap)"')"
     expect_eq "兩個群組框重疊 → groupOverlap 1" 1 "$(elq '.groups.groupOverlap')"
     expect_eq "穿 7 個框 → through 7、throughList 只留 6 筆；回傳帶 mods／edges 個數" "7 6 9 1" "$(elq '.seven | "\(.through) \(.throughList | length) \(.mods) \(.edges)"')"
@@ -7192,13 +7197,14 @@ if [ -n "$EL_CHROME" ] && [ -x "$EL_CHROME" ]; then
     el_page "$EL"
     el_data D1 "$EL"; EL_RES=$(el_run "$EL"); elr() { printf '%s' "$EL_RES" | jq -r "$1" 2>/dev/null | tr -d '\r'; }
     expect_eq "D1 開頁 → 尺讀到 6 模組、5 線" "6 5" "$(elr '"\(.mods) \(.edges)"')"
+    expect_eq "D1 開頁 → 各項都是 0（座標讀錯，線會穿框或接不到框）" "0 0 0 0 0 0" "$(elr '"\(.through) \(.crossings) \(.edgeOverlap) \(.loose) \(.modOverlap) \(.groupOverlap)"')"
     el_data D2 "$EL"; EL_RES=$(el_run "$EL")
     expect_eq "現行頁面載入 D2 → mods 40、edges 52" "40 52" "$(elr '"\(.mods) \(.edges)"')"
     expect_eq "現行頁面載入 D2 → through ≥ 1（尺量得到現況的問題）" true "$(elr '.through >= 1')"
     el_data D3 "$EL"; EL_RES=$(el_run "$EL")
     expect_eq "D3 開頁 → 尺讀到 51 模組、64 線" "51 64" "$(elr '"\(.mods) \(.edges)"')"
     el_data D4 "$EL"; EL_RES=$(el_run "$EL")
-    expect_eq "D4 開頁 → 40 模組；through ≥ 1、edgeOverlap 是數字" "40 true number" "$(elr '"\(.mods) \(.through >= 1) \(.edgeOverlap | type)"')"
+    expect_eq "現行頁面載入 D4 → 40 模組、66 線都接在框上；穿框、交叉、疊線都量得到" "40 66 0 true true true" "$(elr '"\(.mods) \(.edges) \(.loose) \(.through >= 1) \(.crossings >= 1) \(.edgeOverlap >= 1)"')"
 else
     printf '  \033[90mℹ\033[0m 沒有 chrome，略過地圖排版的畫面測試（不計入通過數）\n'
 fi

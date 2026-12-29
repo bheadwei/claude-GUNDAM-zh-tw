@@ -2,7 +2,8 @@
 // 帶 g（{mods:[{id,x,y,w,h}], groups:[{x,y,w,h}], edges:[{from,to,pts:[[x,y],…]}]}）就量 g；不帶就讀畫布上的主地圖（世界座標）。
 //   through      一條線穿過「不是自己起訖」的模組框（框內縮 1px），每個「線×框」算一次；throughList 只列前 6 筆
 //   crossings    兩條線互相穿越的點；落在任一模組框外擴 4px 內的不算（端點匯流）。重疊著走、碰一下又分開都不算
-//   edgeOverlap  起訖都不同的兩條線疊著走超過 8px 的對數（平行、相距不到 1px）；有共同起點或終點的是合併出入口，不算
+//   edgeOverlap  兩條線疊著走合計超過 8px 的對數（平行、相距不到 1px）；同起點或同終點的是合併出入口，不算
+//   loose        任一端沒接在自己起訖框上的線（離框超過 4px）
 //   modOverlap／groupOverlap  模組框、群組框兩兩重疊的對數（只共用一條邊不算）
 (g) => {
   const root = typeof document === 'undefined' ? null : document.documentElement;
@@ -75,7 +76,10 @@
   const passes = (p, q) => !q.some(a => p.some(b => same(a, b)))
     && (turn(q[0], p[0]) < turn(p[1], p[0])) !== (turn(q[1], p[0]) < turn(p[1], p[0]));
   const ports = geo.mods.map(m => grow(m, 4));
-  const atPort = c => ports.some(b => c[0] >= b.x0 && c[0] <= b.x1 && c[1] >= b.y0 && c[1] <= b.y1);
+  const inside = (c, b) => c[0] >= b.x0 && c[0] <= b.x1 && c[1] >= b.y0 && c[1] <= b.y1;
+  const atPort = c => ports.some(b => inside(c, b));
+  const touches = (id, c) => geo.mods.some((m, i) => m.id === id && inside(c, ports[i]));
+  const loose = edges.filter(e => !touches(e.from, e.pts[0]) || !touches(e.to, e.pts[e.pts.length - 1])).length;
 
   const cross = (P, Q) => {
     const hits = [];
@@ -104,11 +108,12 @@
     const ux = (b[0] - a[0]) / len, uy = (b[1] - a[1]) / len;
     const at = p => [(p[0] - a[0]) * ux + (p[1] - a[1]) * uy, Math.abs((p[1] - a[1]) * ux - (p[0] - a[0]) * uy)];
     const [s, ds] = at(c), [t, dt] = at(d);
-    return Math.max(ds, dt) < 1 ? Math.min(len, Math.max(s, t)) - Math.max(0, Math.min(s, t)) : 0;
+    return Math.max(ds, dt) < 1 ? Math.max(0, Math.min(len, Math.max(s, t)) - Math.max(0, Math.min(s, t))) : 0;
   };
-  const related = (e, f) => [e.from, e.to].some(id => id === f.from || id === f.to);
-  const stacked = (P, Q) => P.some((p, i) => i && Q.some((q, j) => j && along(P[i - 1], p, Q[j - 1], q) > 8));
-  const edgeOverlap = edges.reduce((n, e, i) => n + edges.slice(i + 1).filter(f => !related(e, f) && stacked(e.pts, f.pts)).length, 0);
+  const merged = (e, f) => e.from === f.from || e.to === f.to;
+  const pieces = pts => pts.slice(1).map((p, i) => [pts[i], p]);
+  const stacked = (P, Q) => pieces(P).reduce((n, [a, b]) => n + pieces(Q).reduce((k, [c, d]) => k + along(a, b, c, d), 0), 0) > 8;
+  const edgeOverlap = edges.reduce((n, e, i) => n + edges.slice(i + 1).filter(f => !merged(e, f) && stacked(e.pts, f.pts)).length, 0);
 
   const hit = (a, b) => a.x < b.x + b.w - 0.01 && b.x < a.x + a.w - 0.01 && a.y < b.y + b.h - 0.01 && b.y < a.y + a.h - 0.01;
   const pairs = rs => rs.reduce((n, a, i) => n + rs.slice(i + 1).filter(b => hit(a, b)).length, 0);
@@ -116,7 +121,7 @@
   return {
     layout: (root && root.dataset.layout) || null,
     mods: geo.mods.length, edges: edges.length,
-    through: through.length, throughList: through.slice(0, 6), crossings, edgeOverlap,
+    through: through.length, throughList: through.slice(0, 6), crossings, edgeOverlap, loose,
     modOverlap: pairs(geo.mods), groupOverlap: pairs(geo.groups)
   };
 }
