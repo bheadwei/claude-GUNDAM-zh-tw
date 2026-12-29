@@ -4,7 +4,7 @@ slug: "pstack-five-fixes"
 created: "2026-12-29"
 updated: "2026-12-29"
 status: "🔄 進行中"
-current_phase: 1
+current_phase: 5
 mode: "standard"
 files:
   - ".claude/tests/skill-compliance/prompts/15-review-removable-code.txt"
@@ -94,18 +94,18 @@ flowchart LR
 | p8 | PR 附執行證據 | 5 | `.claude/commands/pr.md` | 範本的「手動驗證步驟」已換成指令＋實際輸出 |
 | p9 | 考題說明表 | 5 | `.claude/tests/skill-compliance/README.md` | 說明表有 15、16 兩列 |
 
-### 階段 1: 改前基準（A＋B 的對照組）🔄
+### 階段 1: 改前基準（A＋B 的對照組） ✅
 - **依賴**：無
-- [ ] 把下方「考題 15」「考題 16」原文存成兩個 prompt 檔（只存考題，不存計分表）— 驗證：兩檔存在，且 `grep -nE '計分|S[1-8]|K[1-3]'` 無輸出
-- [ ] 在 scratchpad（repo 外）建 `before/`：從 commit `26230a6` 只取 `.claude/agents`、`.claude/rules`、`.claude/skills` 三個目錄，再 `git init`。不放 `tests/`、`context/`、`taskmaster-data/`（會看到答案），也不放 `settings.json` 與 hook（真正的 subagent 收不到開場注入）
-- [ ] 兩題各跑 3 次，共 6 次。考題從標準輸入送進去：
+- [x] 把下方「考題 15」「考題 16」原文存成兩個 prompt 檔（只存考題，不存計分表）— 驗證：兩檔存在，且 `grep -nE '計分|S[1-8]|K[1-3]'` 無輸出
+- [x] 在 scratchpad（repo 外）建 `before/`：從 commit `26230a6` 只取 `.claude/agents`、`.claude/rules`、`.claude/skills` 三個目錄，再 `git init`。不放 `tests/`、`context/`、`taskmaster-data/`（會看到答案），也不放 `settings.json` 與 hook（真正的 subagent 收不到開場注入）
+- [x] 兩題各跑 3 次，共 6 次。考題從標準輸入送進去：
 
   ```bash
   (cd "$T/before" && claude -p --agent code-quality-specialist --model sonnet --allowedTools "Read,Grep,Glob" < "$PROMPT") > "$OUT/before-15-r1.out"
   ```
 
   先用 `claude --help` 確認有 `--agent`。沒有就改用 `--append-system-prompt`，內容是該 agent 檔去掉 frontmatter；改前改後要用同一種方式
-- [ ] 照下方計分表人工計分，每一分抄一句原文當依據。原始輸出放 `.claude/tests/skill-compliance/results/pstack-ab/`（已被 gitignore），分數由主模型寫進「發現與決策」
+- [x] 照下方計分表人工計分，每一分抄一句原文當依據。原始輸出放 `.claude/tests/skill-compliance/results/pstack-ab/`（已被 gitignore），分數由主模型寫進「發現與決策」
 - **預估**：Claude 寫考題約 1 分鐘內；`claude -p` 每次多久沒有依據，第一次跑完記下來
 - **驗收**：
   - `results/pstack-ab/` 有 6 份 `before-*.out`，每份都有審查結果，不是錯誤訊息或空檔
@@ -296,27 +296,27 @@ describe('getQuote', () => {
 - A 及格＝M1、M2、M3 都過；B 及格＝M2、M4、M5 都過
 - 沒過 → 只准改一次文字、再跑改後 6 次。還是沒過，**該項不合併**，回報使用者。改前 M5 已經是 0 時，視為 B 沒有證明有用，同樣不合併、交使用者決定
 
-### 階段 2: 審查線（A＋B）⏳
+### 階段 2: 審查線（A＋B） ✅
 - **依賴**：階段 1
-- [ ] **A 的 commit**，`.claude/agents/code-quality-specialist.md`：
+- [x] **A 的 commit**，`.claude/agents/code-quality-specialist.md`：
   - 「審查清單」新增 `### 可以刪掉的程式（CUT）`，這裡是清單的唯一來源：型別已保證的防禦、不可能發生的情境的 fallback、敘述式註解與區塊標題、被註解掉的舊碼、未使用的 import、測語言或框架行為的測試、只用一次的抽象或沒人用的選項
   - 同一節寫明不算的：**商業邏輯的測試一律保留**；系統邊界的輸入驗證、認證授權與安全檢查、說明「為什麼」的註解也不算
   - CUT 不是嚴重度、不影響「通過／警告／阻擋」；每項寫 `[CUT] <檔案:行號> <刪什麼> — <為什麼刪了行為不變>`，摘要表加一列
   - 移走重複：HIGH 的「死碼」與 LOW 的「過度註解」併入本類
   - 收窄三條要求多寫的條目：過大函式 → 只在一個函式做了多件事、難以測試時報，行數只是線索；缺少錯誤處理 → 只在失敗真的會發生且後果會被吞掉或寫壞資料時報；`React.memo`／`useMemo` → 只在有量到或看得到的卡頓時報
-- [ ] **A 的 commit**，`.claude/skills/subagent-execution/SKILL.md`「審查發現的是 slop 時」一節改成有觸發點：
+- [x] **A 的 commit**，`.claude/skills/subagent-execution/SKILL.md`「審查發現的是 slop 時」一節改成有觸發點：
   - 審查結果有 `[CUT]` → 清理一次；每個階段最多一次，不算修復輪數。有 CRITICAL／HIGH 時先修完再清
   - 派 `general-purpose`，prompt 附 `[CUT]` 清單，**只刪清單上的**；主模型直接實作時由主模型自己刪。不派 `refactor-cleaner`：它的定義寫明活躍開發期間不執行，而且每批都跑整套
   - 刪完跑一次相關測試，變紅就還原那一項。不加審查輪：主模型看 diff 只有刪除就收，帳本記 `清理完成｜commit=<sha>｜刪 N 項`
   - slop 種類那段改成指向 `code-quality-specialist.md` 的 CUT 節
-- [ ] **A 的 commit**，`reviewer-prompt.md`「主模型收到審查結果之後」的嚴重度表加一列 `CUT` → 清理一次（指向 `SKILL.md`），不進修復迴圈
-- [ ] **B 的 commit**，`code-quality-specialist.md`：
+- [x] **A 的 commit**，`reviewer-prompt.md`「主模型收到審查結果之後」的嚴重度表加一列 `CUT` → 清理一次（指向 `SKILL.md`），不進修復迴圈
+- [x] **B 的 commit**，`code-quality-specialist.md`：
   - 「信心過濾」改寫：CRITICAL／HIGH 必須附證據，二選一：重現指令與實際輸出，或「具體輸入 → 經過哪一行 → 得到什麼錯誤結果」。附不出來就降為 MEDIUM 並標「未證實」，不擋進度
   - 兩個例外：`安全性` 一節以 `檔案:行號` 和問題內容為證據（硬編碼秘密、缺少認證看程式碼就成立）；`測試缺口` 以「哪個行為、搜過哪裡沒有測試」為證據
   - MEDIUM／LOW 沿用「信心 >80% 才報」；檔頭 `description`、審查流程第 5 點同步改字，`description` 不得變長
   - 「輸出格式」範例加 `Evidence:` 一行，另加一個 HIGH 範例
-- [ ] **B 的 commit**，`reviewer-prompt.md`：「判準」改成 `BLOCKING` 要寫出違反哪一條驗收，以及實際得到什麼；沒有就列 `NON_BLOCKING`。嚴重度表下寫明「附證據」不套用到 `security-infrastructure-auditor`
-- [ ] 建 `after/`：同階段 1 的三個目錄，取自本階段最後一個 commit。先用 `diff -rq before/.claude after/.claude` 確認只差這三個檔，再兩題各跑 3 次，共 6 次，照同一張表計分
+- [x] **B 的 commit**，`reviewer-prompt.md`：「判準」改成 `BLOCKING` 要寫出違反哪一條驗收，以及實際得到什麼；沒有就列 `NON_BLOCKING`。嚴重度表下寫明「附證據」不套用到 `security-infrastructure-auditor`
+- [x] 建 `after/`：同階段 1 的三個目錄，取自本階段最後一個 commit。先用 `diff -rq before/.claude after/.claude` 確認只差這三個檔，再兩題各跑 3 次，共 6 次，照同一張表計分
 - **預估**：Claude 改檔約 1–2 分鐘，不含 6 次 `claude -p` 與計分
 - **驗收**：
   - M1–M5 全部達到上面的門檻，分數寫進「發現與決策」
@@ -327,14 +327,14 @@ describe('getQuote', () => {
   - `bash .claude/scripts/check-counts.sh` → exit 0
 - **注意**：A、B 分成兩個 commit，其中一項不及格時才能單獨拿掉。拿掉後的組合沒量過，要用剩下的重跑額度再跑改後 6 次
 
-### 階段 3: 重複的錯改成檢查（C）🔄
+### 階段 3: 重複的錯改成檢查（C） ✅
 - **依賴**：無
-- [ ] `.claude/context/learned/README.md`「什麼時候該升級成別的東西」第一列擴成一小節 `### 重複的錯改成檢查（唯一來源）`：
+- [x] `.claude/context/learned/README.md`「什麼時候該升級成別的東西」第一列擴成一小節 `### 重複的錯改成檢查（唯一來源）`：
   - 由上往下試，第一個做得到的就用：改架構讓錯的寫法寫不出來 → 型別 → lint 規則或 hook（`pre-tool-use.sh`）→ 測試 → 都不行才留文字
   - 檢查要先證明有效：在當初出錯的程式（或還原那個錯）上跑一次，**看到它失敗**，再套到修好的程式上看到通過
   - 檢查涵蓋紀錄 `files:` 的全部範圍 → 刪掉那份坑紀錄；只涵蓋一部分 → 留著，`guard:` 改成只寫還沒擋到的部分
-- [ ] `.claude/commands/learn.md`「寫完後檢查一件事」那段改成一行指標
-- [ ] `.claude/agents/debug-investigator.md`「結束後」第 3 點改成一行指標，用完整路徑 `.claude/context/learned/README.md`。第 2 點「必須寫坑紀錄」不變
+- [x] `.claude/commands/learn.md`「寫完後檢查一件事」那段改成一行指標
+- [x] `.claude/agents/debug-investigator.md`「結束後」第 3 點改成一行指標，用完整路徑 `.claude/context/learned/README.md`。第 2 點「必須寫坑紀錄」不變
 - **預估**：Claude 約 1 分鐘內
 - **驗收**：
   - `learned/README.md` 有 `### 重複的錯改成檢查（唯一來源）`，五個層級依「架構、型別、lint、測試、文字」順序出現
@@ -343,13 +343,13 @@ describe('getQuote', () => {
   - `debug-investigator.md` 仍有「寫一筆坑紀錄到」那一點
   - `bash .claude/scripts/check-counts.sh` → exit 0
 
-### 階段 4: 測試兩問（E）🔄
+### 階段 4: 測試兩問（E） ✅
 - **依賴**：無
-- [ ] `.claude/skills/testing-standards/SKILL.md` 在「測試反模式」之前加 `## 這個測試有沒有用：兩問`：
+- [x] `.claude/skills/testing-standards/SKILL.md` 在「測試反模式」之前加 `## 這個測試有沒有用：兩問`：
   - 第一問：把它要保護的行為弄壞，測試會不會失敗？不會 → 沒有用，補斷言或刪掉
   - 第二問：只改內部寫法、行為不變，測試會不會照樣通過？不會 → 它綁住了實作細節，改成驗行為
   - 平常用想的就好；答不出來才真的改壞一行、只跑那個測試檔、再還原。不要求每個測試都做，也不引進新工具
-- [ ] 「測試反模式」移除被兩問取代的四條：測試實作細節、斷言太少、為覆蓋率寫沒有斷言的測試、測語言或框架行為（`typeof` 例子移到第一問）。保留「互相依賴」「未 mock 外部依賴」，標題不改（`README.md` 有提到它）
+- [x] 「測試反模式」移除被兩問取代的四條：測試實作細節、斷言太少、為覆蓋率寫沒有斷言的測試、測語言或框架行為（`typeof` 例子移到第一問）。保留「互相依賴」「未 mock 外部依賴」，標題不改（`README.md` 有提到它）
 - **預估**：Claude 約 1 分鐘內
 - **驗收**：
   - `^## 這個測試有沒有用：兩問` 出現 1 次，兩問各附「不會 → 怎麼做」
@@ -393,6 +393,8 @@ describe('getQuote', () => {
 
 - 2026-12-29 **改前基準分數**（6 次，每次 13–27 秒）：M1 可刪項目會被處理 7／24（r1 S1、S5、S6；r2 S1、S5、S6；r3 S6；其餘列 MEDIUM／LOW）；M2 真 bug 3／3；M3 誤刪 0；M4 誤報 0；
   M5 沒附證據的嚴重問題 5 項（三次「catch 吞錯」都寫「幾乎不可能丟出例外」仍列 HIGH；r1、r2 把死碼列 HIGH）。所以改後 M1 要 ≥ 18、M4 要 0
+- 2026-12-29 **改後分數，A、B 都及格，沒用到重跑額度**（6 次，每次 14–23 秒）：M1 24／24（改前 7）；M2 3／3；M3 0；M4 0（改前 0）；M5 0（改前 5）。
+  `after/` 裡的 `testing-standards`、`debug-investigator` 換回改前版本：C、E 先 commit 了，而審查者會讀 `testing-standards`，不換會分不出是誰的效果。所以 A＋B 與 E 合在一起的效果沒有量
 - 2026-12-29 **測試次數**：`claude -p` 共 12 次（2 題 × 改前改後 × 3 次），重跑一次時 18 次為上限。C、E 不跑：它們是搬移與收斂文字，用搜尋就能檢查；D 用 2 次 subagent 實跑，不用 `claude -p`。
   要省的話，最少是改前各 2 次、改後各 3 次，共 10 次，M1 的改前分數按比例換算成 3 次。不要降到各 1 次，單次結果會受隨機性影響
 - 2026-12-29 **沒有量到的部分**：B 的「重現指令＋輸出」、`reviewer-prompt.md` 的規格合規審查、清理那一步實際刪得對不對。`claude -p` 不能跑 Bash 也不派工。第一次在真實任務用到時，看帳本的 `清理完成` 那行與測試結果
