@@ -16,3 +16,6 @@
 
 ## 階段 3: 量線的尺
 - 2026-12-29 15:20 派工 implementer（sonnet）｜BASE=3d7363f
+- 2026-12-29 15:51 implementer 回報 DONE_WITH_CONCERNS｜commit=865816f｜新增 14 案例；疑慮：ELK 不保證交叉 0、D2 是挑過的、尺量不到線重疊
+- 2026-12-29 15:51 Ruling: 主模型補 edgeOverlap 與 D4（196b7b6，＋2 案例，先紅後綠，該節 34/0），計畫的交叉驗收改成 D4 少於現行版面 — 原本的 0 只在挑過的圖成立 — 若錯，密圖的交叉仍可能偏多，階段 6 由使用者看圖決定
+- 2026-12-29 15:51 派工 code-quality-specialist（sonnet、隔離）審階段 3｜範圍=2bd95fb..196b7b6

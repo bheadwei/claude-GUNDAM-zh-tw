@@ -146,11 +146,12 @@ flowchart LR
 - [ ] `wc -c .claude/templates/overview/index.html` 改前改後各量一次記進「發現與決策」；超過 112KB 照 ADR-2026-11-12-001 回報主模型，不自行瘦身 — 驗證：`bash .claude/scripts/check-counts.sh`
 - **預估**：3h
 - **驗收**：
-  - D1、D2 各開頁 → `data-layout="elk"`，edge-check 的 `through`、`crossings`、`modOverlap`、`groupOverlap` 都是 0
+  - D1、D2 各開頁 → `data-layout="elk"`，edge-check 的 `through`、`crossings`、`edgeOverlap`、`modOverlap`、`groupOverlap` 都是 0
+  - D4（沒挑過的密圖）開頁 → `data-layout="elk"`，`through`、`edgeOverlap`、`modOverlap`、`groupOverlap` 都是 0，`crossings` 少於退路版面的 96
   - 測試頁目錄沒有 `elk.bundled.js` → `data-layout="fallback"`、畫面上的 `.mod` 數等於模組數、`window.onerror` 沒有被觸發
   - 注入一個 `layout()` 會 reject 的 `window.ELK` → `data-layout="fallback"`、`.mod` 數等於模組數
   - ELK 版畫好後輪詢換一份只改 `generatedAt` 的 data.js → `data-elk-runs` 仍是 1，每條 `.edge` 的 `d` 屬性與換之前相同
-  - 輪詢換一份多一個模組的 data.js → `data-elk-runs` 變成 2，edge-check 四項仍為 0
+  - 輪詢換一份多一個模組的 data.js → `data-elk-runs` 變成 2，edge-check 五項仍為 0
   - 第一次開頁、ELK 算完 → `qa-check.js` 的 `offStage` 為 0（自動縮放成全圖）
   - ELK 版畫好、模擬一次滾輪放大後換一份多一個模組的 data.js → 重排完成後 `#world` 的縮放倍率與換之前相同（沿用 `keep-state.js` 量 `zl` 的方式）
   - 用晚 2 秒的 ELK 替身、在它 resolve 前展開某模組的內部圖 → resolve 之後 `<html>` 仍有 `v-inner`，畫面仍是內部圖
@@ -161,7 +162,7 @@ flowchart LR
 - **依賴**：階段 4
 - [ ] 位置穩定：先用實際框高（框高隨本次改動檔數變，最多 6 列＋「還有 N 個」）。layered 的分層與同層排序只看圖的結構與輸入順序，框高只影響 y 與走線通道，預期層與順序不變；量出來不成立 → 改成「給 ELK 的高度固定取 6 列滿的高度、畫的時候用實際高度」，並把量到的位移寫進「發現與決策」
 - [ ] 群組順序：試 `elk.layered.considerModelOrder.strategy`（`NODES_AND_EDGES`／`PREFER_EDGES`）與 `considerModelOrder.components`；ELK 圖的 children 依 `d.groups` 順序、群組內依 `d.modules` 順序放入
-- [ ] 循環：同一對模組雙向的兩條線合成一條、兩端都畫箭頭（`marker-start` 用反向的箭頭 marker）；`data-from`／`data-to` 照第一條（圖例篩選的變淡判斷在約 704 行，兩端都看，對合併線一樣成立，不用改）；右側欄等讀 `D.edges` 的地方不動，合併只發生在繪製。三個以上的循環試 `elk.layered.cycleBreaking.strategy`（`GREEDY`／`DEPTH_FIRST`／`MODEL_ORDER`），挑全圖外框最小、且 edge-check 四項仍為 0 的那個
+- [ ] 循環：同一對模組雙向的兩條線合成一條、兩端都畫箭頭（`marker-start` 用反向的箭頭 marker）；`data-from`／`data-to` 照第一條（圖例篩選的變淡判斷在約 704 行，兩端都看，對合併線一樣成立，不用改）；右側欄等讀 `D.edges` 的地方不動，合併只發生在繪製。三個以上的循環試 `elk.layered.cycleBreaking.strategy`（`GREEDY`／`DEPTH_FIRST`／`MODEL_ORDER`），挑全圖外框最小、且 edge-check 五項仍為 0 的那個
 - [ ] 箭頭擠：同一個框進很多線時試 `elk.layered.mergeEdges: true`（同側入口合成一點），或加大 `elk.spacing.edgeEdge`；挑能過下面那條驗收、全圖外框較小的
 - [ ] `run-tests.sh`「線不穿框」節：D3 案例＋穩定性案例（同一頁換兩份 data.js 比座標）＋無互連群組案例 — 驗證：`bash .claude/hooks/tests/run-tests.sh 線不穿框`
 - **預估**：3h
@@ -170,10 +171,10 @@ flowchart LR
   - D1（web→api→db）→ 三個群組框的左緣 x 由小到大依序是 web、api、db
   - 三個群組之間沒有任何連線 → 群組框的閱讀順序（先比上緣 y、相差 < 40px 再比左緣 x）與 `data.groups` 的順序相同
   - a→b 與 b→a 同時存在 → 主地圖上連接 a、b 的 `.edge` 只有 1 條，同時有 `marker-start` 與 `marker-end`
-  - a→b→c→a 三角循環 → edge-check 四項為 0，全圖外框的寬、高各不超過「同一份資料拿掉 c→a」的 1.3 倍
+  - a→b→c→a 三角循環 → edge-check 五項為 0，全圖外框的寬、高各不超過「同一份資料拿掉 c→a」的 1.3 倍
   - 模組 hub 有 10 條線進入 → 進入 hub 的箭頭端點兩兩距離 ≥ 12px（箭頭寬 7×1.6≈11.2px），或全部落在同一點（合併入口）
   - 同一群組、同一層的兩個模組框 → 上下間距 ≥ 36px（群組內 spacing 有生效）
-  - D3 → edge-check 四項都是 0
+  - D3 → edge-check 五項都是 0；D4 → `crossings` 以外四項是 0，`crossings` 不高於階段 4 完成時的數字
 - **注意**：1.3 倍、12px、36px 是規劃時的門檻；實測證明不合理要調，把新值與理由寫進「發現與決策」再改驗收，不要悄悄放寬。選項名稱已在 0.12.2 的 `elk.bundled.js` 裡確認存在，行為沒有查文件，以實測為準
 
 ### 階段 6: 截圖審閱與說明 ⏳
@@ -184,7 +185,7 @@ flowchart LR
 - [x] ADR 改由主模型在開工前於 main 寫一份兩條線合併的（`.claude/context/decisions/ADR-2026-12-17-001-diagram-clarity.md`），本線不另寫 — 使用者 2026-12-17 決定
 - **預估**：1h
 - **驗收**：
-  - 四組截圖的 `qa-check.js` 七項全為 0／false、`edge-check.js` 四項全為 0
+  - 四組截圖的 `qa-check.js` 七項全為 0／false、`edge-check.js` 除 `crossings` 外全為 0（`crossings` 列出數字給使用者看）
   - 使用者對截圖回答「確認」，記進 `qa-history`；回答「要改」→ 回到階段 5，不合併
 - **注意**：不要把 1.6MB 的 `elk.bundled.js` 內嵌進 artifact 做審閱，用截圖
 
@@ -192,7 +193,7 @@ flowchart LR
 
 | | 之前 | 之後 |
 |---|---|---|
-| 600 檔專案的地圖（40 模組、52 線） | 線穿過框 263 次、線交叉 177 次，很多線疊在同一水平線被框蓋住 | 穿框 0、交叉 0，線走框與框之間的直角通道 |
+| 600 檔專案的地圖（40 模組、52 線） | 線穿過框 263 次、線交叉 177 次，很多線疊在同一水平線被框蓋住 | 穿框 0、線不疊在一起，交叉大幅減少（連線稀疏時可到 0），線走框與框之間的直角通道 |
 | messy-fullstack＋LARGE（11 模組、12 線） | 線穿過框 12 次 | 穿框 0 |
 | 兩個模組互相 import | 兩條線各畫一次，回頭那條繞外圍 | 一條線、兩端都有箭頭 |
 | 架構文件 5.1 的 mermaid 開頭寫 frontmatter（`layout: elk`） | 整張圖被丟掉，模組全部變「未分組」 | 照常讀出分組與連線 |
@@ -213,3 +214,5 @@ flowchart LR
 - 2026-12-17 建議 `/adr`：「為什麼不用 dagre、不自己寫避線、不內嵌」三個月後會有人問。本 repo 的 ADR 放 `.claude/context/decisions/`
 - 2026-12-29 `elk.bundled.js`（elkjs 0.12.2）sha256 `f17e0d78eb2b7262907c4503376399f75a4c6e78cfbc6ad677c94a3def5cd54c`；計畫寫的舊暫存路徑已不存在，改用 `npm pack elkjs@0.12.2` 重新取得，大小相同
 - 2026-12-29 EPL-2.0 3.1(a) 要求附上原始碼取得方式，只附授權全文不夠 → 新增 `elkjs-SOURCE.md`，由 `check-counts.sh` 守門
+- 2026-12-29 ELK 分群排版不保證交叉 0（兩群各 7 個模組的單調圖就排出 7 個），穿框與框重疊則都是 0。D2 是挑過、排得到 0 的圖 → 另加 D4（固定公式、看到 ELK 結果前就定案、不挑），交叉只要求少於現行版面
+- 2026-12-29 尺原本量不到「線疊在同一水平線」→ 加 `edgeOverlap`。現行版面基準（through／crossings／edgeOverlap）：D1 0／0／0、D2 59／59／0、D3 78／60／0、D4 79／96／9；框重疊都是 0
