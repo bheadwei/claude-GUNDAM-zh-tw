@@ -389,8 +389,8 @@ $1
             __o+="$__l"$'\n'
             if [ -n "$__eof" ]; then
                 [ "$__l" = "$__eof" ] && { __fn=0; __eof=""; }
-            elif [[ $__l =~ ^\ {4}\}\ *\<\<-?[\'\"\\]?([A-Za-z_][A-Za-z0-9_]*) ]]; then
-                __eof=${BASH_REMATCH[1]}   # 函式以 heredoc 結尾時，declare -f 把 heredoc 印在 } 後面
+            elif [[ $__l =~ ^\ {4}\}\ *\<\<-?(.+)$ ]]; then
+                __eof=${BASH_REMATCH[1]%;}; __eof=${__eof//[\'\"\\]/}   # 函式以 heredoc 結尾時，declare -f 把 heredoc 印在 } 後面
             elif [[ $__l =~ ^\ {4}\}\;?$ ]]; then
                 __fn=0
             fi
@@ -1708,6 +1708,7 @@ mkdir -p "${RT_FAKE%/*}" "$RT_PROBE"
     '# 甲-mark' \
     'helper_a() { echo A; }' \
     'helper_h() {' '    cat <<EOF' '}' 'EOF' '}' \
+    'helper_q() {' "    cat <<'E-O F'" '}' 'E-O F' '}' \
     'VAR_A="va"' \
     'HOIST_X=1 touch "$RT_PROBE/prefix-ran"' \
     'VAR_B=$(touch "$RT_PROBE/subst-ran"; echo b)' \
@@ -3542,6 +3543,15 @@ if ln -s "$DSP" "$SANDBOX/dsl" 2>/dev/null && [ -L "$SANDBOX/dsl" ]; then
     expect_eq "worktree 登記在連結路徑底下：萬用字元 → ask" ask "$(ds PowerShell 'Remove-Item w* -Recurse')"
 else for _t in 1 2 3; do ok "（建不出連結，略過）"; done; fi
 rm -rf "$SANDBOX/dsl"
+# 反過來：worktree 搬到專案外、原處留連結。解出來的位置在外面，仍要認得登記的位置
+mkdir -p "$DSP/far/x" "$DSO/wtm" "$DSP/.git/worktrees/far"; : > "$DSO/wtm/.git"
+if [ "${OSTYPE:-}" = msys ]; then
+    cmd //c mklink //J "$(cygpath -w "$DSP/far/x/wt")" "$(cygpath -w "$DSO/wtm")" >/dev/null 2>&1
+else ln -s "$DSO/wtm" "$DSP/far/x/wt"; fi
+printf '%s/far/x/wt/.git\n' "$DSPM" > "$DSP/.git/worktrees/far/gitdir"
+if [ -L "$DSP/far/x/wt" ]; then expect_eq "worktree 原處是指到專案外的連結：刪上層目錄 → ask" ask "$(ds PowerShell 'Remove-Item far -Recurse')"
+else ok "（建不出連結，略過）"; fi
+rm -f "$DSP/far/x/wt"; rm -rf "$DSP/far" "$DSP/.git/worktrees/far"
 # hook 逾時等於放行：外部行程數不能隨目標數增加。PATH 上放會計數的假 readlink
 mkdir -p "$SANDBOX/cntbin"
 printf '#!/bin/bash\necho x >> "%s/cnt"\nexec %s "$@"\n' "$SANDBOX" "$(command -v readlink)" > "$SANDBOX/cntbin/readlink"; chmod +x "$SANDBOX/cntbin/readlink"

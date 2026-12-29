@@ -176,7 +176,11 @@ _ds_check() {
     _ds_fold "${real[1]%$'\r'}"; home="$REPLY"
     # 專案根是家目錄或磁碟根時，「專案內」等於什麼都能刪
     if [[ -z $root || $root =~ ^[a-z]:$ || $home/ == "$root"/* ]]; then rootbad=1; fi
-    for ((i = 0; i < nw; i++)); do _ds_fold "${real[i+2]%$'\r'}"; _DS_WT[i]="$REPLY"; done
+    # 登記的位置也留著：worktree 搬到專案外、原處留連結時，解出來的位置比對不到
+    for ((i = 0; i < nw; i++)); do
+        _ds_fold "${_DS_WT[i]}"; _DS_WT+=("$REPLY")
+        _ds_fold "${real[i+2]%$'\r'}"; _DS_WT[i]="$REPLY"
+    done
     for i in "${!_DS_A[@]}"; do
         _ds_fold "${real[i+2+nw]%$'\r'}${_DS_R[i]}"; loc="$REPLY"
         [[ $loc == *scratchpad* ]] && _rm_scratch_path "$loc" && continue
