@@ -487,7 +487,7 @@ el => { const o = { v: 0 }; gsap.to(o, { v: +el.dataset.to, duration: 1.6, ease:
 ### 5.1 截圖
 
 存到 `<repo 根>/.claude/tmp/ui-references/<網域>-<YYYY-MM-DD>/`，建目錄時同時寫一份內容只有 `*` 的 `.gitignore`
-（別人的畫面不准進使用者的版控）。截圖操作（絕對路徑、每次給 `filename`）照 `ui-builder.md` 的「截圖驗收」①②。
+（別人的畫面不准進使用者的版控）。絕對路徑、每次給 `filename`、收尾照 `.claude/skills/e2e-testing/browser-check.md`。
 
 | 截什麼 | 用來看 |
 |---|---|

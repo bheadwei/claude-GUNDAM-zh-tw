@@ -182,26 +182,10 @@ src/components/
 ### 截圖驗收
 
 **要截哪些寬度、哪些只查捲軸，以 `ui-style-compliance` 階段 3 的「斷點規則」為準（唯一來源）。**
-下面只寫怎麼做。
+目錄、啟動頁面、工具用法、收尾照 `.claude/skills/e2e-testing/browser-check.md`（唯一來源，**先讀**）。
+下面只寫本 agent 的逐寬度流程。你問不了使用者，照它「不能問」的走法；它說「寫進回報」的都寫進疑慮。
 
-**① 準備**
-
-1. 截圖目錄用**絕對路徑**：`<repo 根>/.claude/tmp/ui-screenshots/<YYYY-MM-DD-HHMM>/`
-   （`git rev-parse --show-toplevel` 取 repo 根；在 worktree 裡就是那個 worktree）。
-   建目錄時同時寫一份內容只有 `*` 的 `.gitignore` 進去——截圖不准進使用者的版控，
-   不要指望使用者的根目錄 `.gitignore` 剛好有排除
-2. 要用絕對路徑的原因：Playwright MCP 的相對檔名是對「workspace root」（主 session 的專案目錄）解析，
-   不是對你的工作目錄；沒給檔名時則存進它自己的輸出目錄（常見是 `.playwright-mcp/`）。
-   **每次截圖都給 `filename`**
-3. 網址：
-   - 有 dev server → 先讀 `.claude/taskmaster-data/package-manager.json`，用它的「啟動開發」指令
-     （對照表在 `.claude/skills/node-package-manager/SKILL.md`）背景啟動，從輸出取網址
-   - 純靜態 HTML → Playwright MCP 預設**擋 `file://`**，要先起一個靜態伺服器
-     （同一張對照表的「執行 CLI（臨時）」那一欄）
-   - `package-manager.json` 不存在 → **不要自己挑套件管理器**，也不要跑 `/pm-choose`（你問不了使用者）。
-     截圖驗收記「未驗證：專案沒選套件管理器，需先跑 `/pm-choose`」
-
-**② 用 Playwright MCP（首選）**
+**① 用 Playwright MCP（首選）**
 
 每個寬度依序做（高度：390→844、768→1024、1024→768、1440→900）：
 
@@ -220,23 +204,16 @@ src/components/
    ```
 
    `innerWidth` 和你 resize 的寬度不同 → 這個寬度的結果不算數，記「未驗證：視窗寬度沒設成功」
-3. 斷點規則要截圖的寬度 → `browser_take_screenshot`（`fullPage: true`，`filename` 用上面的絕對路徑，
+3. 斷點規則要截圖的寬度 → `browser_take_screenshot`（`fullPage: true`，`filename` 用截圖目錄的絕對路徑，
    檔名 `<頁面>-<寬度>.png`），**截完用 `Read` 打開自己看**，對照 anti-ai.md 標「看截圖」的項目與版面有沒有破
 4. 有進場或捲動連動動畫的段落：在 1440 另外截 3 張（段落頂端剛進視窗、段落置中、段落底端快離開），
    用 `browser_evaluate` 執行 `window.scrollTo` 移動位置，檔名 `<頁面>-1440-<段落>-<1|2|3>.png`
-5. 全部寬度做完後 `browser_console_messages`（`level: "error"`）讀錯誤數
+5. 全部寬度做完後 `browser_console_messages`（`level: "error"`、`all: true`）讀錯誤數
 
-**③ 退路：沒有 Playwright MCP 時**
+**② 退路：沒有 Playwright MCP，或它開不了頁、存不了圖時**
 
-用 Playwright CLI 截圖，指令用 `package-manager.json` 的「執行 CLI（臨時）」那一欄（npm 是 `npx`，
-pnpm 是 `pnpm dlx`，bun 是 `bunx`；**不可自選**）。專案已裝 `playwright`／`@playwright/test` 時改用專案裡那一份：
-
-```bash
-<臨時 CLI> playwright screenshot --viewport-size="390, 844" --full-page <網址> <絕對路徑>/<頁面>-390.png
-<臨時 CLI> playwright screenshot --viewport-size="1440, 900" --full-page <網址> <絕對路徑>/<頁面>-1440.png
-```
-
-截完一樣用 `Read` 看。水平捲軸改看圖寬：`--full-page` 的圖會把溢出的部分一起截進來，
+用 `browser-check.md` 的 CLI，390×844、1440×900 各截一張整頁（`--full-page`，檔名 `<頁面>-<寬度>.png`），截完一樣用 `Read` 看。
+水平捲軸改看圖寬：`--full-page` 的圖會把溢出的部分一起截進來，
 所以**圖寬大於設定的寬度＝有水平捲軸**。768、1024 也各截一張（不用看圖，只量寬度）。圖寬從 PNG 檔頭讀：
 
 ```bash
@@ -244,15 +221,11 @@ printf '%d\n' "0x$(od -An -tx1 -j16 -N4 <檔案>.png | tr -d ' \n')"
 ```
 
 CLI 讀不到 console，「console 錯誤」記「未驗證（CLI 退路）」。
-CLI 報瀏覽器沒裝 → 不要自己下載瀏覽器，記「未驗證」並把它提示的安裝指令寫進疑慮。
 
-**④ 什麼時候不能當作通過**
+**③ 什麼時候不能當作通過**
 
 dev server 啟動不了、兩條路都沒有、或 390／1440 任一張沒截到 → 報告寫「**截圖未驗證**：<原因>」，
 階段 3 自檢的斷點那一項不勾，STATUS 回 `DONE_WITH_CONCERNS`。**不能當作通過。**
-
-收尾：關掉你啟動的 dev server／靜態伺服器與 `browser_close`；跑一次 `git status --short`，
-出現 `.playwright-mcp/` 或其他你沒預期的檔案 → 不要刪、不要改 `.gitignore`，寫進疑慮。
 
 ## 紅旗（禁止輸出）
 
