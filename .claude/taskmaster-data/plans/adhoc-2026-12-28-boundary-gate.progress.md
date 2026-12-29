@@ -4,6 +4,25 @@
 
 **現況：功能寫完、相關測試通過，但安全審查找到 4 個 HIGH 還沒修，不能合併。** 整套測試還沒跑。
 
+## 在另一台機器（VM）接手
+
+```bash
+git clone https://github.com/bheadwei/claude-GUNDAM-zh-tw.git
+cd claude-GUNDAM-zh-tw
+git switch feat/project-boundary-gate
+bash --version && jq --version     # 要 bash 4 以上、jq 1.7.1 以上
+```
+
+**clone 帶不過去、所以寫在這裡的事：**
+
+- **使用者的固定要求**：回覆用繁體中文、白話、先講結論；commit 訊息不加 `Co-Authored-By`；決策用 `AskUserQuestion` 一次一題
+- **測試節奏**：每階段只跑自己那節，審查者不跑測試，整套留到最後跑一次
+- **開 PR、合併、推 `main` 都要先問使用者**
+- **commit 要逐檔 `git add`，不要 `git add .`**：原本那台用 `.git/info/exclude` 擋掉 `sessions/`、`context/quality/*`、`coordination/handoffs/*`，新的 clone 沒有這份設定，而 repo 是公開的
+- **任務模式要重設**：寫程式前把 `critical` 寫進 `.claude/taskmaster-data/.current-task-mode`
+
+**VM 是 Linux 時**：與 `cygpath`、junction、短檔名有關的測試會略過或走不同分支，M5（UNC 路徑）與 Windows 路徑的修正在 VM 上驗不到，要靠 CI 的 Windows job。
+
 ## 接手第一步
 
 1. 讀 `.claude/context/security/security-infrastructure-auditor-2026-12-28-1821.md`：每個漏洞都有指令、行號、修法
@@ -64,11 +83,24 @@ M4（`git worktree remove --force`、`npx rimraf`）不在計畫範圍，記進 
 
 | 分支 | 狀態 | 還缺 |
 |---|---|---|
-| `claude/fix-ci-windows-failures-0f878c` | 完成（15d20de） | CI 實跑確認 |
-| `claude/doc-diagram-svg-f0b0e7` | 完成（d4e55e4），最後一批審查修正只跑測試、沒再審 | push 後確認 GitHub 顯示與新的 CI 檢查 |
-| `claude/pstack-integration-plan-e01675` | 只有研究筆記（26230a6） | 使用者決定 A–E 收哪幾項，才寫計畫 |
+| `claude/fix-ci-windows-failures-0f878c` | 完成（15d20de），已 push | 開 PR 或手動啟動 CI，確認 Windows 真的變綠 |
+| `claude/doc-diagram-svg-f0b0e7` | 完成（d4e55e4），已 push；最後一批審查修正只跑測試、沒再審 | 確認 GitHub 上的顯示與新的 CI 檢查 |
+| `claude/pstack-integration-plan-e01675` | 只有研究筆記（26230a6），**沒有 push**，VM 上看不到 | 使用者決定 A–E 收哪幾項，才寫計畫 |
 
 - **建議合併順序**：CI 修復先，其他再跟上。每次合併後案例數都要重算
-- **會衝突的檔**：`run-tests.sh`（本分支與 CI 修復）、`WORKFLOW.md`（本分支、CI 修復、架構圖三邊都改）
+- **會衝突的檔**（2026-12-29 用 `git merge-tree` 兩兩試合併）：CI 修復＋架構圖 → `README.md`；架構圖＋本分支 → `plans/INDEX.md`；CI 修復＋本分支沒有衝突。解衝突派 `conflict-resolver`
+- **CI 不會因為 push 分支而跑**：只有推 `main`、開 PR、或手動啟動（`gh workflow run template-ci --ref <分支>`）才會。跑一次約 2 小時 50 分
 - **專案地圖 ELK 排版**（`adhoc-2026-12-17-overview-elk-layout.md`）未開始：跟 CI 修復都改 `overview.sh`，等它合併再開
 - CI 修復時發現但沒修：`copy-template.sh`／`.ps1` 會把既有專案的 `.claude/settings.local.json` 覆寫成空白，原本的權限設定會遺失
+
+### pstack 五項修正（等使用者選，選完才寫計畫）
+
+| 代號 | 內容 |
+|---|---|
+| A | 審查要列出「可以刪掉的程式」，並清理一次 |
+| B | 嚴重問題要寫出具體怎麼出錯，寫不出來就不擋進度 |
+| C | 重複犯的錯優先用型別、lint 或測試擋，不只留文字提醒 |
+| D | 沒有測試的驗收條件，AI 先自己實際執行並附結果，做不到才問使用者 |
+| E | 用兩個問題判斷測試有沒有用：功能弄壞時會不會失敗、只改內部寫法時會不會照樣通過 |
+
+那個 session 的建議：五項都收，先做 A＋B，再做 C＋E；D 會改 `verify.md`，等架構圖合併後再做。
