@@ -2,9 +2,9 @@
 wbs_task: "none"
 slug: "overview-elk-layout"
 created: "2026-12-17"
-updated: "2026-12-17"
-status: "⏳ 未開始"
-current_phase: 1
+updated: "2026-12-29"
+status: "🔄 進行中"
+current_phase: 2
 mode: "standard"
 files:
   - ".claude/scripts/overview.sh"
@@ -89,10 +89,10 @@ flowchart LR
 | p8 | 循環線與箭頭間距 | 5 | `.claude/templates/overview/index.html`, `.claude/hooks/tests/run-tests.sh` | a→b 與 b→a 同時存在 → 畫面上只有一條 a、b 之間的線，兩端都有箭頭 |
 | p9 | 截圖審閱與說明 | 6 | `.claude/qa-history/*-overview-elk-review.md`, `.claude/hooks/tests/README.md` | 使用者看過三組資料的截圖後回答「確認」，記進 qa-history |
 
-### 階段 1: mermaid frontmatter 不再讓整張圖被丟掉 ⏳
+### 階段 1: mermaid frontmatter 不再讓整張圖被丟掉 ✅
 - **依賴**：無
-- [ ] `overview.sh` 的 `parse_block`（約 1074 行）：決定 `kind` 之前，第一個非空行是 `---` 就進入 frontmatter 狀態，直到下一個 `---` 為止的行全部跳過；frontmatter 沒有收尾 → `kind` 維持 null（整塊不算 flow，與現在一樣丟掉） — 驗證：`bash .claude/hooks/tests/run-tests.sh --changed main`（只跑挑到的節）
-- [ ] `run-tests.sh` 的「overview.sh — 專案地圖」節加案例（用既有 `ov_arch` 的寫法造 5.1） — 驗證：同上
+- [x] `overview.sh` 的 `parse_block`（約 1074 行）：決定 `kind` 之前，第一個非空行是 `---` 就進入 frontmatter 狀態，直到下一個 `---` 為止的行全部跳過；frontmatter 沒有收尾 → `kind` 維持 null（整塊不算 flow，與現在一樣丟掉） — 驗證：`bash .claude/hooks/tests/run-tests.sh --changed main`（只跑挑到的節）
+- [x] `run-tests.sh` 的「overview.sh — 專案地圖」節加案例（用既有 `ov_arch` 的寫法造 5.1） — 驗證：同上
 - **預估**：45min
 - **驗收**：
   - 5.1 的 mermaid 區塊開頭是 `---`、`config:`、`  layout: elk`、`---`，接著 `flowchart LR` 和三個 subgraph → `.modules[].group` 與同一張圖拿掉 frontmatter 時完全相同，沒有模組是 `_ungrouped`
@@ -101,7 +101,7 @@ flowchart LR
   - frontmatter 之後的 `a --- b` 仍畫成一條 a→b 的連線（`---` 只在區塊開頭才當 frontmatter）
 - **注意**：不改 `mermaid_blocks`，只改 `parse_block`；frontmatter 裡的 YAML 一律不解讀
 
-### 階段 2: 把 ELK 帶進模板（檔案、授權、複製、補產、守門） ⏳
+### 階段 2: 把 ELK 帶進模板（檔案、授權、複製、補產、守門） 🔄
 - **依賴**：無
 - [ ] 用 `cp` 放入 `.claude/templates/overview/elk.bundled.js`（elkjs **0.12.2** 的 `lib/elk.bundled.js`，1,649,276 bytes）。來源：實測時解出的 `/tmp/claude-1000/s/579187375566/scratchpad/map-elk/vendor/pkg/package/lib/elk.bundled.js`；scratchpad 被清掉的話在 scratchpad 跑 `npm pack elkjs@0.12.2` 再解開。**不要用 Write 寫這個檔、不改它的任何一個字**。sha256 記進「發現與決策」 — 驗證：`wc -c` 為 1649276
 - [ ] 放入 `.claude/templates/overview/elkjs-LICENSE.md`：上游 `LICENSE.md` 原文（EPL-2.0 全文），一字不改 — 驗證：`head -1` 為 `# Eclipse Public License - v 2.0`
@@ -211,3 +211,4 @@ flowchart LR
 - 2026-12-17 `overview-serve.py` 對所有檔回 `Cache-Control: no-store`，每次開頁會重新下載 1.6MB 的 `elk.bundled.js`；本機與 SSH port 轉發可接受，不改
 - 2026-12-17 規劃時沒量現行 `index.html` 的大小（最後一筆紀錄是 2026-11-12 的 91,702 bytes，之後還有改動）；階段 4 改前先量
 - 2026-12-17 建議 `/adr`：「為什麼不用 dagre、不自己寫避線、不內嵌」三個月後會有人問。本 repo 的 ADR 放 `.claude/context/decisions/`
+- 2026-12-29 `elk.bundled.js`（elkjs 0.12.2）sha256 `f17e0d78eb2b7262907c4503376399f75a4c6e78cfbc6ad677c94a3def5cd54c`；計畫寫的舊暫存路徑已不存在，改用 `npm pack elkjs@0.12.2` 重新取得，大小相同
