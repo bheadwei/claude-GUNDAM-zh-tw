@@ -3481,11 +3481,20 @@ dsx ask  PowerShell 'Remove-Item wt -Recurse'
 dsx none PowerShell 'Remove-Item wt/feat/b -Recurse'
 dsx ask  PowerShell 'Remove-Item w* -Recurse'
 dsx none PowerShell 'Remove-Item d* -Recurse'
+# 登記的 worktree 路徑與專案根寫法不同（symlink；Windows 的 8.3 短檔名）也要認得
+if ln -s "$DSP" "$SANDBOX/dsl" 2>/dev/null && [ -L "$SANDBOX/dsl" ]; then
+    printf '%s/wt/feat/a/.git\n' "$SANDBOX/dsl" > "$DSP/.git/worktrees/a/gitdir"
+    expect_eq "worktree 登記在連結路徑底下：刪上層目錄 → ask" ask "$(ds PowerShell 'Remove-Item wt -Recurse')"
+    expect_eq "worktree 登記在連結路徑底下：刪裡面的目錄 → ask" ask "$(ds PowerShell 'Remove-Item wt/feat/a/src -Recurse')"
+    expect_eq "worktree 登記在連結路徑底下：萬用字元 → ask" ask "$(ds PowerShell 'Remove-Item w* -Recurse')"
+else for _t in 1 2 3; do ok "（建不出連結，略過）"; done; fi
+rm -rf "$SANDBOX/dsl"
 # hook 逾時等於放行：外部行程數不能隨目標數增加。PATH 上放會計數的假 readlink
 mkdir -p "$SANDBOX/cntbin"
 printf '#!/bin/bash\necho x >> "%s/cnt"\nexec %s "$@"\n' "$SANDBOX" "$(command -v readlink)" > "$SANDBOX/cntbin/readlink"; chmod +x "$SANDBOX/cntbin/readlink"
 SPX="/tmp/claude-0/hook-test-$$/s1/scratchpad"; mkdir -p "$SPX"
-SPL=""; for _i in $(seq 15); do mkdir -p "$SPX/d$_i"; SPL+=",$SPX/d$_i/f"; done
+SPXM="$SPX"; command -v cygpath >/dev/null 2>&1 && SPXM=$(cygpath -m "$SPX")   # PowerShell 的 `/tmp/…` 是目前磁碟的根，一律問
+SPL=""; for _i in $(seq 15); do mkdir -p "$SPX/d$_i"; SPL+=",'$SPXM/d$_i/f'"; done
 : > "$SANDBOX/cnt"
 expect_eq "PowerShell 刪 15 個 scratchpad 目標 → 不表態" none "$(PATH="$SANDBOX/cntbin:$PATH" ds PowerShell "Remove-Item ${SPL#,}")"
 expect_eq "刪 15 個 scratchpad 目標只開一次 readlink" 1 "$(wc -l < "$SANDBOX/cnt" | tr -d ' ')"
