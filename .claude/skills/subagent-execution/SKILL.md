@@ -187,28 +187,28 @@ implementer 會回 `STATUS: <碼>`（見各 agent 檔的「回報格式」）。
 **審查發現與 plan 文字衝突時**：你裁決，記進帳本，然後帶著這個裁決重新派工。
 不要讓 implementer 自己去猜該聽誰的。
 
-### 審查發現的是「slop」時：另派一次清理，不要往 prompt 疊禁令
+### 審查列出 `[CUT]` 時：清理一次，不要往 prompt 疊禁令
 
-slop 指的是這幾種：測試語言／框架本身的行為（驗 `typeof x === 'string'` 過關）、
-為型別已經保證的狀態寫防禦、敘述式註解、為不可能發生的情境加 fallback。
+審查結果有 `[CUT]`（可以刪掉的程式，種類與不可刪的東西見 `code-quality-specialist` 的「可以刪掉的程式（CUT）」）→ 清理一次。
+**每個階段最多一次**，不算修復輪數；同時有 CRITICAL／HIGH 時，先修完再清。
 
-處理方式**不是**在 implementer prompt 上再加一條「不要測型別系統」「不要過度防禦」。
+不要改成在 implementer prompt 上加「不要測型別系統」「不要過度防禦」。
 往派工 prompt 疊否定指令有可觀測的副作用：它會對**所有**測試變保守，
 連該寫的邊界測試也一起不寫，而且你看不出來是被哪一條禁令壓掉的。
-
-正確做法是**讓 implementer 照原樣做完，再派一次專門的清理**：
 
 ```
 implementer（照原 prompt 做完，不加禁令）
    ▼
-清理（新的 subagent，或 refactor-cleaner）
-   範圍：只有這個階段的 diff（git diff <BASE>..HEAD）
-   刪：測語言／框架行為的測試、型別已保證的防禦、敘述式註解、被註解掉的舊碼
-   留：所有商業邏輯測試
-   做完跑一次測試，確認沒刪錯
+審查：修完 CRITICAL／HIGH，留下 [CUT] 清單
    ▼
-再進審查
+清理：派 general-purpose，prompt 附 [CUT] 清單（主模型直接實作的階段由主模型自己刪）
+   只刪清單上的，不找新的；商業邏輯測試不動
+   跑一次這個階段相關的測試，變紅就還原那一項
+   ▼
+主模型看 diff 只有刪除 → 帳本記「清理完成｜commit=<sha>｜刪 N 項」→ 下一階段（不加審查輪）
 ```
+
+不派 `refactor-cleaner`：它的定義寫明活躍開發期間不執行，而且每批都跑整套測試。
 
 判準見 `.claude/rules/coding-style.md` 的克制原則與註解四種情況。
 **兩個各自單純的 subagent 比一個被一堆禁令綁住的 subagent 好。**

@@ -93,6 +93,7 @@ NON_BLOCKING 觀察：
 |---|---|---|
 | CRITICAL、HIGH | `BLOCKING` | 進修復迴圈 |
 | 只剩 MEDIUM、LOW | `NON_BLOCKING` | 記進帳本當技術債，進下一階段。**不加輪** |
+| `CUT`（可以刪掉的程式，不是嚴重度） | — | 清理一次，不進修復迴圈，見 `SKILL.md`「審查列出 `[CUT]` 時」 |
 
 `security-infrastructure-auditor` 的發現照同一張表對應。
 
