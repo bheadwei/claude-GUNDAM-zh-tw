@@ -65,7 +65,7 @@ M4（`git worktree remove --force`、`npx rimraf`）不在計畫範圍，記進 
 | 分支 | 狀態 | 還缺 |
 |---|---|---|
 | `claude/fix-ci-windows-failures-0f878c` | 完成（15d20de） | CI 實跑確認 |
-| `claude/doc-diagram-svg-f0b0e7` | 四個階段與審查修正都已 commit（308555d） | 14 號題重測、計數檢查、提交計畫檔 |
+| `claude/doc-diagram-svg-f0b0e7` | 完成（d4e55e4），最後一批審查修正只跑測試、沒再審 | push 後確認 GitHub 顯示與新的 CI 檢查 |
 | `claude/pstack-integration-plan-e01675` | 只有研究筆記（26230a6） | 使用者決定 A–E 收哪幾項，才寫計畫 |
 
 - **建議合併順序**：CI 修復先，其他再跟上。每次合併後案例數都要重算
