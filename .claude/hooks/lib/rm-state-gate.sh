@@ -32,15 +32,19 @@
 # `${S}`、`$S/子路徑` 換成字面值再判斷。設兩次、`export`、`S=$(…)`、值含空白、前面已有其他指令、
 # `(S=…)` → 不記，`$S` 照樣問。設定 IFS／PATH／CDPATH 等會改變展開方式的變數 → 不給 allow。
 #
-# 已知漏網：不叫 rm 的刪除——`find -delete`、`unlink`、`git clean`、`python -c 'os.remove(…)'`。
-# 舊的 `Bash(rm:*)` 規則同樣管不到。
+# 以上是預設檔位 `strict`。`RM_STATE_GATE=project` 時多三件事（位置判斷在 delete-scope.sh）：
+#   - 目標不是狀態檔或 scratchpad，但實際位置在專案裡 → 不表態；專案外、`.git`、判斷不了 → 照舊 `ask`
+#   - 尾端萬用字元、`..`、`W=$N/子路徑` 判斷得出位置就不問
+#   - 整條指令只有印文字或記進 git 的段落（`_rm_text_only`）→ 文字裡的 rm 不算
+# 不認得的值一律當 strict。兩個檔位都一樣：遞迴刪根目錄、家目錄、磁碟根 → `deny`
+#
+# 不叫 rm 的刪除：`find -delete` 與 PowerShell 見 delete-scope.sh；仍然漏的見 context/decisions/KNOWN-GAPS.md。
 # hook 本身失效（jq 缺失、超時、lib 載入失敗）時 rm 走 Claude Code 預設流程：一般模式照樣會問，
 # auto mode 交給分類器，不再是硬性詢問。
-# 只管 Bash：PowerShell 的 `rm`／`Remove-Item` 原本就不在 ask 規則裡，行為不變。
 #
-# 用法（pre-tool-use.sh）：rm_state_gate "$COMMAND" "$CWD" "$WORK_ROOT" "$MAIN_ROOT"
+# 用法（由 delete-scope.sh 的 delete_gates 呼叫）：rm_state_gate "$COMMAND" "$CWD" "$WORK_ROOT" "$MAIN_ROOT"
 # 有決定時印出 JSON 並 exit 0；不表態時 return 0。
-# 逃生門：RM_STATE_GATE=off（連 ask 一起關——那時 rm 完全走 Claude Code 原本的流程）。
+# 逃生門：RM_STATE_GATE=off（連 ask 與 deny 一起關——那時 rm 完全走 Claude Code 原本的流程）。
 # TASKMODE_GATE=off 與 .suggest-mode=off **不會**關掉它（pre-tool-use.sh 在那兩個出口前先呼叫）
 
 # 每段一行，字之間用 \t 分隔。第一欄是 D<括號深度>（`( … )`、`$( … )` 裡大於 0），
@@ -48,7 +52,7 @@
 _rm_tokenize() {
     printf '%s\n' "$1" | awk '
     BEGIN { RS = "\001"; q = "\047"; T = "\t" }
-    function flush_tok() { if (tok != "" || had_q) { seg = seg (seg == "" ? "" : T) (unsafe ? "U" : "S") tok }; tok = ""; unsafe = 0; had_q = 0 }
+    function flush_tok() { if (tok != "" || had_q) { gsub(/[\n\t]/, " ", tok); seg = seg (seg == "" ? "" : T) (unsafe ? "U" : "S") tok }; tok = ""; unsafe = 0; had_q = 0 }
     function flush_seg() { flush_tok(); if (seg != "") print "D" depth T seg; seg = "" }
     {
         s = $0; n = length(s); st = ""; tok = ""; seg = ""; unsafe = 0; had_q = 0; depth = 0
@@ -56,7 +60,7 @@ _rm_tokenize() {
             c = substr(s, i, 1); nx = substr(s, i + 1, 1)
             if (st == q) { if (c == q) st = ""; else tok = tok c; continue }
             if (st == "\"") {
-                if (c == "\\") { tok = tok nx; i++; continue }
+                if (c == "\\") { if (nx != "\n") tok = tok (nx ~ /[$`"\\]/ ? nx : c nx); i++; continue }
                 if (c == "\"") { st = ""; continue }
                 if (c == "$" || c == "`") unsafe = 1
                 if (c == "$" && nx == "(") { depth = 1; i++; tok = tok "$("
@@ -88,15 +92,15 @@ _rm_tokenize() {
 }
 
 # 路徑正規化：`\` 換 `/`、msys 的 `/d/` 換 `d:/`、磁碟代號小寫、拿掉 `/./` 與重複的 `/`
-_rm_norm() {
+_rm_norm_v() { # → REPLY（不開子行程）
     local p="${1//\\//}"
     [[ $p =~ ^/([A-Za-z])(/|$)(.*)$ ]] && p="${BASH_REMATCH[1]}:/${BASH_REMATCH[3]}"
     [[ $p =~ ^([A-Za-z]):(.*)$ ]] && p="${BASH_REMATCH[1],,}:${BASH_REMATCH[2]}"
     while [[ $p == *//* ]]; do p="${p//\/\//\/}"; done
     while [[ $p == */./* ]]; do p="${p//\/.\//\/}"; done
-    p="${p#./}"; p="${p%/}"
-    printf '%s' "$p"
+    p="${p#./}"; REPLY="${p%/}"
 }
+_rm_norm() { local REPLY; _rm_norm_v "$1"; printf '%s' "$REPLY"; }
 
 _rm_is_abs() { [[ $1 == /* || $1 =~ ^[A-Za-z]:[/\\] ]]; }
 
@@ -178,6 +182,7 @@ _rm_subst() {
 }
 
 _rm_emit() {
+    declare -F log >/dev/null 2>&1 && log "delete gate [${RM_STATE_GATE:-strict}] $1: $2"
     jq -n --arg d "$1" --arg r "$2" '{
         hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: $d, permissionDecisionReason: $r }
     }'
@@ -198,7 +203,7 @@ _rm_word_count() {
     local re_pkg=$'(npm|pnpm|bun)([ \t]+-[^ \t\n;&|]+)*[ \t]+rm([ \t\n;&|]|$)'
     while [[ $rest =~ $re_ctr ]]; do rest="${rest/"${BASH_REMATCH[0]}"/ }"; done
     while [[ $rest =~ $re_pkg ]]; do rest="${rest/"${BASH_REMATCH[0]}"/ }"; done
-    local re=$'(^|[[:space:];&|(){}`\'"\\\\$=/])rm([[:space:];&|)`\'"]|$)'
+    local re=$'(^|[[:space:];&|(){}!`\'"\\\\$=/])rm([[:space:];&|)`\'"]|$)'
     while [[ $rest =~ $re ]]; do
         n=$((n + 1)); rest="${rest#*"${BASH_REMATCH[0]}"}"
     done
@@ -208,8 +213,41 @@ _rm_word_count() {
 # 重導向的寫入目標：/dev/null 與 &N（dup）不寫檔，其他都會建立或截斷檔案
 _rm_redirect_harmless() { [ "$1" = /dev/null ] || [[ $1 =~ ^\&[0-9-]+$ ]]; }
 
+# _rm_text_only <段的每個字> —— 這段只會把文字印出來或記進 git，字裡的 rm 不會被執行（project 檔位用）
+_rm_text_only() {
+    local t red=0 re='^[0-9]*>>?(.*)$'
+    case "$1" in
+        Sgrep|Segrep|Sfgrep|Srg|Secho|Sprintf|Scat|Shead|Stail|Swc|Sls|Strue) ;;
+        Sgit) case "${2:-}" in Sadd|Scommit|Slog|Sshow|Sdiff|Sstatus|Spush) ;; *) return 1 ;; esac ;;
+        *) return 1 ;;
+    esac
+    for t in "${@:2}"; do
+        if [ "$red" = 1 ] || [[ ${t:1} =~ $re ]]; then
+            [ "$red" = 1 ] && red="${t:1}" || red="${BASH_REMATCH[1]}"
+            [ -n "$red" ] || { red=1; continue; }
+            [ "${t:0:1}" = S ] && _rm_redirect_harmless "$red" || return 1
+            red=0; continue
+        fi
+        case "${t:1}" in --pre|--pre=*) return 1 ;; esac   # rg --pre 會執行指定的程式
+    done
+    return 0
+}
+
+# _rm_runs_subst <段的每個字> —— 有會執行的 `$(…)` 或反引號回 0
+# `$(cat <<'EOF' … )`（結束字有引號，commit 訊息的慣用寫法）只是文字，不算
+_rm_runs_subst() {
+    local t re=$'^\\$\\(cat <<-?[\'"][A-Za-z_][A-Za-z0-9_]*[\'"] \\)$'
+    for t in "$@"; do
+        [[ $t == U*'$('* || $t == U*'`'* ]] || continue
+        [[ ${t:1} =~ $re ]] || return 0
+    done
+    return 1
+}
+
 rm_state_gate() {
     [ "${RM_STATE_GATE:-on}" = "off" ] && return 0
+    local tier=strict
+    [ "${RM_STATE_GATE:-}" = project ] && declare -F _ds_check >/dev/null 2>&1 && tier=project
     local cmd="$1" cwd="$2"; shift 2
     local n_word; n_word=$(_rm_word_count "$cmd")
     [ "$n_word" -gt 0 ] || return 0
@@ -221,21 +259,43 @@ rm_state_gate() {
         body=$(printf '%s\n' "$cmd" | cmd_strip_heredoc)
     fi
 
+    # 純文字的判斷要先排除會展開內文的 heredoc（結束字沒加引號）
+    local text=1 _hdx='<<-?[[:space:]]*[A-Za-z_]' _s
+    [[ $cmd =~ $_hdx ]] && text=0
+    [ "$tier" = project ] && _ds_reset "$cwd"
+
     local base="" seg first t targets opts_done n_seg=0 other=0 skip_next red rec depth lead=1
     local -A _rm_vars=()
     [ -n "$cwd" ] && base=$(_rm_norm "$(_rm_native "$cwd")")
     local -a roots=()
     for t in "$@"; do [ -n "$t" ] && roots+=("$(_rm_norm "$(_rm_native "$t")")"); done
-    local -a toks
-    while IFS= read -r seg; do
+    local -a toks segs
+    mapfile -t segs < <(_rm_tokenize "$body")
+    # 災難性刪除先整條掃過：前面有別的 rm 時，不能讓那一段的 ask 先跳出來
+    if declare -F _ds_disaster >/dev/null 2>&1; then
+        for seg in "${segs[@]}"; do
+            IFS=$'\t' read -r -a toks <<< "$seg"
+            [ "${toks[1]:-}" = Srm ] || continue
+            rec=0
+            for t in "${toks[@]:2}"; do [[ $t =~ ^S-[fv]*[rR][rRfv]*$ || $t == S--recursive ]] && rec=1; done
+            [ "$rec" -eq 1 ] || continue
+            for t in "${toks[@]:2}"; do _ds_disaster "$t" && _ds_deny "$t"; done
+        done
+    fi
+    for seg in "${segs[@]}"; do
         [ -n "$seg" ] || continue
         IFS=$'\t' read -r -a toks <<< "$seg"
         depth="${toks[0]#D}"; toks=("${toks[@]:1}")
         [ "${#toks[@]}" -gt 0 ] || continue
         first="${toks[0]}"
+        [ "$tier" = project ] && _rm_runs_subst "${toks[@]}" && text=0
         # 單獨成一段的 `S=值`：字面值才記；設第二次、或值判斷不了 → 記成空（之後 $S 照樣問）
         if [ "${#toks[@]}" -eq 1 ] && [[ ${first:1} =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
             local _n="${BASH_REMATCH[1]}" _v="${BASH_REMATCH[2]}"
+            if [ "$tier" = project ] && [ "${first:0:1}" = U ]; then   # `W=$N/x`，N 前面設過
+                _s=$(_rm_subst "U$_v")
+                [ "${_s:0:1}" = S ] && { _v="${_s:1}"; first="S$_n=$_v"; }
+            fi
             # IFS 等會改變展開或找指令的方式：`S=<sp>/b; IFS=/; rm -rf $S` 實際切成好幾個字
             # 設了之後整條指令的 $S 都不能照字面值替換：清空已記的變數、之後也不再記
             case "$_n" in IFS|PATH|CDPATH|GLOBIGNORE|SHELLOPTS|BASHOPTS|BASH_ENV|ENV)
@@ -254,6 +314,7 @@ rm_state_gate() {
         fi
         lead=0
         [ "${#toks[@]}" -ge 2 ] && toks[1]=$(_rm_subst "${toks[1]}")
+        [ "$tier" = project ] && [ "$first" != Srm ] && _ds_track "${toks[@]}"
         case "$first" in
             Scd)
                 # cd 後面除了目錄還有東西（重導向、多餘參數）→ 不算單純的 cd
@@ -267,7 +328,9 @@ rm_state_gate() {
                 else base=""; fi
                 continue ;;
             Srm) ;;
-            *) other=1; continue ;;
+            *) other=1
+               [ "$tier" = project ] && [ "$text" -eq 1 ] && { _rm_text_only "${toks[@]}" || text=0; }
+               continue ;;
         esac
         n_seg=$((n_seg + 1)); targets=0; opts_done=0; skip_next=0; rec=0
         local -a args=()
@@ -304,7 +367,11 @@ rm_state_gate() {
                        _rm_emit ask "rm 帶了 ${t:1}：只有刪 hook 狀態檔、或 Claude Code 的 scratchpad 暫存區才免確認，其他都要問。" ;;
                 esac
             fi
-            if ! _rm_safe_target "$t" "$rec" "$base" "${roots[@]}"; then
+            if [ "$tier" = project ] \
+               && { [[ $t != *scratchpad* && $t != *.claude/taskmaster-data/.* ]] || ! _rm_safe_target "$t" "$rec" "$base" "${roots[@]}"; }; then
+                _ds_add_bash "$t" 0; other=1; targets=$((targets + 1)); continue
+            fi
+            if [ "$tier" = strict ] && ! _rm_safe_target "$t" "$rec" "$base" "${roots[@]}"; then
                 [ "$rec" -eq 1 ] \
                     && _rm_emit ask "rm -r 要刪的 ${t:1} 不在 Claude Code 的 scratchpad 暫存區裡（或路徑判斷不了）：刪整個目錄只有暫存區免確認。"
                 _rm_emit ask "要刪的 ${t:1} 不是 hook 狀態檔、也不在 scratchpad 暫存區（或路徑判斷不了），請確認。"
@@ -313,9 +380,11 @@ rm_state_gate() {
         done
         [ "$skip_next" -eq 1 ] && _rm_emit ask "rm 指令的重導向沒有目標，請確認。"
         [ "$targets" -gt 0 ] || _rm_emit ask "rm 沒有可判斷的目標，請確認要刪什麼。"
-    done < <(_rm_tokenize "$body")
+    done
 
+    [ "$tier" = project ] && { _ds_check "$1" "$2" || _ds_ask; }
     # 指令裡的 rm 比切段認出來的多 → 有 rm 藏在 $(…)、引號、heredoc、`\rm` 之類的地方
+    [ "$n_word" -gt "$n_seg" ] && [ "$tier" = project ] && [ "$text" -eq 1 ] && return 0
     [ "$n_word" -gt "$n_seg" ] \
         && _rm_emit ask "指令裡有判斷不了的 rm（在 \$(…)、反引號、引號、heredoc 裡，或是 \\rm、command rm、VAR=x rm 這類寫法；說明文字提到 rm 也會被算進來）。請確認會刪什麼。"
 
