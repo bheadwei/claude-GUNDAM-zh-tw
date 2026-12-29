@@ -4,7 +4,7 @@ slug: "overview-elk-layout"
 created: "2026-12-17"
 updated: "2026-12-29"
 status: "🔄 進行中"
-current_phase: 2
+current_phase: 3
 mode: "standard"
 files:
   - ".claude/scripts/overview.sh"
@@ -101,14 +101,14 @@ flowchart LR
   - frontmatter 之後的 `a --- b` 仍畫成一條 a→b 的連線（`---` 只在區塊開頭才當 frontmatter）
 - **注意**：不改 `mermaid_blocks`，只改 `parse_block`；frontmatter 裡的 YAML 一律不解讀
 
-### 階段 2: 把 ELK 帶進模板（檔案、授權、複製、補產、守門） 🔄
+### 階段 2: 把 ELK 帶進模板（檔案、授權、複製、補產、守門） ✅
 - **依賴**：無
-- [ ] 用 `cp` 放入 `.claude/templates/overview/elk.bundled.js`（elkjs **0.12.2** 的 `lib/elk.bundled.js`，1,649,276 bytes）。來源：實測時解出的 `/tmp/claude-1000/s/579187375566/scratchpad/map-elk/vendor/pkg/package/lib/elk.bundled.js`；scratchpad 被清掉的話在 scratchpad 跑 `npm pack elkjs@0.12.2` 再解開。**不要用 Write 寫這個檔、不改它的任何一個字**。sha256 記進「發現與決策」 — 驗證：`wc -c` 為 1649276
-- [ ] 放入 `.claude/templates/overview/elkjs-LICENSE.md`：上游 `LICENSE.md` 原文（EPL-2.0 全文），一字不改 — 驗證：`head -1` 為 `# Eclipse Public License - v 2.0`
-- [ ] `overview.sh` 的 `copy_page`（259-269 行）：範本目錄有 `elk.bundled.js` 時，內容不同才 `cp` 到暫存檔再 `mv` 進 `$OUT/elk.bundled.js`（照 index.html 的寫法）；內容相同不動、不 touch（補產條件只看存不存在） — 驗證：`run-tests.sh` 的 overview.sh 節
-- [ ] `session-start.sh` 約 400 行的補產條件多一個「或」：範本有 `elk.bundled.js` 且 `$_OV_OUT/elk.bundled.js` 不存在 → 補產。理由：`update-template` 的 rsync 保留來源 mtime，畫面原檔不一定比輸出新 — 驗證：`run-tests.sh` 約 4069 行那組
-- [ ] `check-counts.sh` 的專案圖解守門（約 497-536 行）：範本目錄缺 `elk.bundled.js` 或缺 `elkjs-LICENSE.md` → 各記一個失敗。守門註解寫明「elkjs 0.12.2，EPL-2.0（上游為 `EPL-2.0 OR GPL-3.0-or-later`，取 EPL-2.0）；檔案不可修改」。`index.html` 的 128KB 上限不涵蓋這個檔 — 驗證：`bash .claude/scripts/check-counts.sh`
-- [ ] `run-tests.sh`：overview.sh 節的沙箱（約 3391-3394 行）也複製 elk 檔；check-counts 節（約 5256 行）加兩個缺檔案例；約 1406 行「真的用 copy-template.sh 建新專案」那組加一條斷言 — 驗證：`bash .claude/hooks/tests/run-tests.sh --changed main`
+- [x] 用 `cp` 放入 `.claude/templates/overview/elk.bundled.js`（elkjs **0.12.2** 的 `lib/elk.bundled.js`，1,649,276 bytes）。來源：實測時解出的 `/tmp/claude-1000/s/579187375566/scratchpad/map-elk/vendor/pkg/package/lib/elk.bundled.js`；scratchpad 被清掉的話在 scratchpad 跑 `npm pack elkjs@0.12.2` 再解開。**不要用 Write 寫這個檔、不改它的任何一個字**。sha256 記進「發現與決策」 — 驗證：`wc -c` 為 1649276
+- [x] 放入 `.claude/templates/overview/elkjs-LICENSE.md`：上游 `LICENSE.md` 原文（EPL-2.0 全文），一字不改 — 驗證：`head -1` 為 `# Eclipse Public License - v 2.0`
+- [x] `overview.sh` 的 `copy_page`（259-269 行）：範本目錄有 `elk.bundled.js` 時，內容不同才 `cp` 到暫存檔再 `mv` 進 `$OUT/elk.bundled.js`（照 index.html 的寫法）；內容相同不動、不 touch（補產條件只看存不存在） — 驗證：`run-tests.sh` 的 overview.sh 節
+- [x] `session-start.sh` 約 400 行的補產條件多一個「或」：範本有 `elk.bundled.js` 且 `$_OV_OUT/elk.bundled.js` 不存在 → 補產。理由：`update-template` 的 rsync 保留來源 mtime，畫面原檔不一定比輸出新 — 驗證：`run-tests.sh` 約 4069 行那組
+- [x] `check-counts.sh` 的專案圖解守門（約 497-536 行）：範本目錄缺 `elk.bundled.js` 或缺 `elkjs-LICENSE.md` → 各記一個失敗。守門註解寫明「elkjs 0.12.2，EPL-2.0（上游為 `EPL-2.0 OR GPL-3.0-or-later`，取 EPL-2.0）；檔案不可修改」。`index.html` 的 128KB 上限不涵蓋這個檔 — 驗證：`bash .claude/scripts/check-counts.sh`
+- [x] `run-tests.sh`：overview.sh 節的沙箱（約 3391-3394 行）也複製 elk 檔；check-counts 節（約 5256 行）加兩個缺檔案例；約 1406 行「真的用 copy-template.sh 建新專案」那組加一條斷言 — 驗證：`bash .claude/hooks/tests/run-tests.sh --changed main`
 - **預估**：1.5h
 - **驗收**：
   - 範本目錄有 `elk.bundled.js` → 跑完 `overview.sh`，`overview/elk.bundled.js` 與範本 `cmp` 相同
@@ -120,7 +120,7 @@ flowchart LR
   - `copy-template.sh` 建出的新專案有 `.claude/templates/overview/elk.bundled.js` 與 `elkjs-LICENSE.md`
 - **注意**：`copy-template.{sh,ps1}`、`update-template.{sh,ps1}` **不用改**：整個 `.claude/templates/` 原本就整包複製／同步（sh 的 `EXCLUDES`、ps1 的 `$excludeDirs`／`$excludeFiles` 都沒排它，`SYNC_CLAUDE_DIRS` 含 `templates`）。以 copy-template 那條斷言把關；若有人日後把 `*.js` 加進排除清單會紅
 
-### 階段 3: 量線的尺——edge-check.js 進 hook 測試 ⏳
+### 階段 3: 量線的尺——edge-check.js 進 hook 測試 🔄
 - **依賴**：無
 - [ ] 新增 `.claude/hooks/tests/fixtures/overview/edge-check.js`：整份是一個函式 `(g) => {...}`（與 `qa-check.js` 同款，可原樣貼進 Playwright `browser_evaluate`）。帶 `g`（`{mods:[{id,x,y,w,h}], groups:[{x,y,w,h}], edges:[{from,to,pts:[[x,y],…]}]}`）就量 `g`；不帶就從 `#world` 讀主地圖的 `.mod > rect.box`、`rect.grp`、`path.edge`（世界座標；`M`／`L` 直接取點，`C` 曲線切成 16 段折線）。回傳 `{layout, mods, edges, through, throughList, crossings, modOverlap, groupOverlap}`。幾何判法照實測的 `tools/metrics.js`：穿框用 Liang–Barsky、框內縮 1px、排除線自己的起訖框；交叉排除交點落在任一模組框外擴 4px 內（端點匯流）；`throughList` 只留前 6 筆
 - [ ] `run-tests.sh` 新節「overview 地圖排版 — 線不穿框（headless chrome）」，節內寫到 `overview.sh` 與 `index.html`（讓 `_changed_rule` 的 `=overview.sh` 挑得到）。內含：(a) 有 node 時用 node `eval` 這支檔、餵手造幾何的單元案例；(b) 一個 jq 產生器 `el_data`，造三組 data.js：**D1** 6 模組／3 群組／5 線（web→api→db 的鏈）、**D2** 40 模組／6 群組／52 線（固定公式、不用亂數）、**D3** = D2 再加 a↔b 雙向、a→b→c→a 三角循環、一個被 10 條線指向的模組 hub。每個模組都帶 `pos`，模擬 `overview.sh` 的分欄（群組內第 i 個放 `{col: 群組序×2 + floor(i/4), row: i%4}`），退路版面才會跟真實資料一樣出現跨欄穿框；(c) 用 `nw_page` 同款 awk 把 edge-check 與一小段驅動（等 `#world` 畫好、把結果寫進 `<pre id="result">`）注入範本複本 — 驗證：`bash .claude/hooks/tests/run-tests.sh 線不穿框`
@@ -212,3 +212,4 @@ flowchart LR
 - 2026-12-17 規劃時沒量現行 `index.html` 的大小（最後一筆紀錄是 2026-11-12 的 91,702 bytes，之後還有改動）；階段 4 改前先量
 - 2026-12-17 建議 `/adr`：「為什麼不用 dagre、不自己寫避線、不內嵌」三個月後會有人問。本 repo 的 ADR 放 `.claude/context/decisions/`
 - 2026-12-29 `elk.bundled.js`（elkjs 0.12.2）sha256 `f17e0d78eb2b7262907c4503376399f75a4c6e78cfbc6ad677c94a3def5cd54c`；計畫寫的舊暫存路徑已不存在，改用 `npm pack elkjs@0.12.2` 重新取得，大小相同
+- 2026-12-29 EPL-2.0 3.1(a) 要求附上原始碼取得方式，只附授權全文不夠 → 新增 `elkjs-SOURCE.md`，由 `check-counts.sh` 守門

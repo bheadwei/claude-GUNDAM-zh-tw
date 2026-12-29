@@ -11,3 +11,8 @@
 ## 階段 2: 帶入 ELK
 - 2026-12-29 15:12 派工 implementer（sonnet）｜BASE=7fb1aae
 - 2026-12-29 15:17 回報 DONE｜commit=492c938｜產出 elk.bundled.js、elkjs-LICENSE.md、overview.sh、check-counts.sh、session-start.sh、run-tests.sh｜新增 10 案例｜相關節 0 失敗，畫面測試有真的跑
+- 2026-12-29 15:20 審查通過（規格 ✅ 品質 ✅，階段 1＋2 合併審）｜範圍=620a949..3d7363f｜MEDIUM：缺 EPL-2.0 3.1(a) 的原始碼取得聲明，主模型已補（3d7363f，新增 2 案例）｜LOW 2 項（暫存檔殘留、沒有內容雜湊守門）記為技術債
+- 2026-12-29 15:20 階段完成｜摘要=ELK 排版檔與授權進模板｜測試=83/83
+
+## 階段 3: 量線的尺
+- 2026-12-29 15:20 派工 implementer（sonnet）｜BASE=3d7363f
