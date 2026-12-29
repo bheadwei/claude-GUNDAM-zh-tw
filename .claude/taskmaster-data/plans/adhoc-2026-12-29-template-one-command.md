@@ -113,7 +113,8 @@ flowchart LR
 
 | 情況 | 指令 |
 |---|---|
-| 每台電腦第一次 | 模板 clone 下來後 `bash scripts/gd.sh --setup`（Windows 在 Git Bash 執行這一次） |
+| 每台電腦第一次 | 模板 clone 下來後，在模板資料夾 `bash scripts/gd.sh --setup`（Windows 在 Git Bash 執行這一次） |
+| 同上，但模板停在舊分支、沒有 `scripts/gd.sh` | 在模板資料夾 `git fetch origin main && bash <(git show origin/main:scripts/gd.sh) --setup`，不必切分支 |
 | 新專案或更新 | `gd <專案路徑>`；已經在專案裡就只打 `gd` |
 | 只看會變什麼 | `gd <專案路徑> --dry-run` |
 | 改用模板版（放棄自己的修改，或把刪掉的檔拿回來） | `gd <專案路徑> --take <檔案>` |
@@ -244,9 +245,10 @@ flowchart LR
 - [ ] 先查官方文件與 `claude mcp add --help`、`claude mcp get --help`，確認參數、同名時的行為、Windows 要不要 `cmd /c`，記進「發現與決策」
 - [ ] `scripts/lib/gd-setup.sh`：先列出會做的每一件事與完整指令，問過才執行；兩部分分開問
 - [ ] 裝 `gd`：在 `~/.local/bin/` 放一個小啟動檔，內容只有模板位置與「從 `origin/main` 取出 `gd.sh` 執行」，模板停在舊分支也能用。該目錄不在 PATH → 印出要加的那行，不改使用者的 shell 設定
+- [ ] 啟動檔記的模板位置一律是主目錄（`git worktree list --porcelain` 的第一筆），不是執行時所在的 worktree，因為 worktree 之後會被刪。用 `bash <(git show …)` 執行時沒有腳本位置可推，改從目前資料夾找，並確認它是模板 repo；不是就停下說明
 - [ ] Windows 另放 `gd.cmd`，讓 PowerShell 與 cmd 也能打 `gd`；裡面寫死 Git Bash 的位置，因為 PowerShell 的 `bash` 可能是 WSL。`D:\…` 路徑由 `gd.sh` 轉換
 - [ ] 設定 MCP：`claude mcp add --scope user`，名稱固定 `context7`、`playwright`、`firecrawl`。檢查同名時在空的暫存目錄執行，並丟掉輸出，因為內容可能有金鑰
-- [ ] 金鑰（`context7` 選填、`firecrawl` 要不要必填先查文件）：可以直接輸入（畫面不顯示）、略過，或由使用者指定一份既有的 `.mcp.json` 搬過來。只有使用者指定時才讀那份檔，只取這三個名稱的設定，不印內容、不改原檔。查清楚金鑰會不會出現在程序清單，會就改用不經過命令列參數的寫法
+- [ ] 金鑰（`context7` 選填、`firecrawl` 要不要必填先查文件）：可以直接輸入（畫面不顯示）、略過，或由使用者指定一份既有的 `.mcp.json` 搬過來。只有使用者指定時才讀那份檔，只取這三個名稱的設定，不印內容、不改原檔。含金鑰的設定用 `claude mcp add-json --scope user <名稱> -` 從標準輸入傳，金鑰不進命令列參數，也就不會出現在程序清單
 - [ ] 金鑰只存在 Claude Code 的使用者設定，不寫進模板資料夾或專案。重跑 `--setup` 時，已有的項目可選「保留」（預設）或「更換金鑰」，只顯示有沒有設定、不顯示內容；設定檔別人也讀得到時提醒收緊權限
 - [ ] 檢查 Playwright 找不找得到瀏覽器；找不到就說明並印出安裝指令，使用者同意才執行
 - [ ] 這台電腦還沒跑過 `--setup` → `gd <專案路徑>` 結尾提醒一行，不擋更新
@@ -263,7 +265,9 @@ flowchart LR
   - 沒有 `claude` 指令 → 仍裝好 `gd`，印出之後要自己跑的三行，正常結束
   - PATH 上已有別的 `gd` → 不覆寫，提示用 `--name <別名>`；已有的是我們裝的 → 更新
   - 重跑一次 → 沒有重複設定
-  - 模板的工作區沒有 `scripts/gd.sh`（停在舊分支）→ `gd --dry-run` 仍可執行
+  - 模板的工作區沒有 `scripts/gd.sh`（停在舊分支）→ `gd --dry-run` 仍可執行；第一次安裝用 `bash <(git show origin/main:scripts/gd.sh) --setup` 也能完成，分支不變
+  - 從模板的 worktree 執行 `--setup`，再刪掉該 worktree → `gd --dry-run` 仍可執行
+  - 假的 `claude` 記下收到的參數 → 參數裡沒有測試用金鑰，標準輸入裡有
   - Windows CI：從 PowerShell 執行 `gd.cmd 'D:\…\含 空格' --dry-run` → 印出預覽，目標沒有變更
 - **注意**：Git Bash 會把參數 `/c` 改成 `C:\`，呼叫 `cmd /c` 時要關掉路徑轉換；測試檢查假 `claude` 收到的仍是 `/c`
 
@@ -340,7 +344,10 @@ flowchart LR
 - 2026-12-29 現況補充：`.claude/logs/.gitignore` 兩支腳本都沒帶，專案的日誌可能進版控；納入受管範圍後解決
 - 2026-12-29 現況補充：`sync-ui-sources.test.sh` 不在 CI 裡，所以 `copy-template.ps1`、`update-template.ps1` 在 CI 只檢查過語法，沒有實跑過
 - 2026-12-29 相關的坑：`learned/2026-12-28-copy-fallback-prunes-destination.md`（不可對目標依樣式刪除；本設計只刪內容比對得上的檔）、`2026-12-28-windows-reuseaddr-and-msys-paths.md`、`2026-11-09-test-sandbox-branch-name-…`（測試裡 `git init` 要指定分支名）
-- 2026-12-29 **還沒查證**：`claude mcp` 的實際參數與同名行為（階段 5 第一步）；一次查完整份 git 歷史的耗時（階段 8 量）
+- 2026-12-29 **安裝方式使用者已確認**：每台電腦 `--setup` 一次，之後打 `gd`
+- 2026-12-29 **三個待確認事項使用者已決定**：兩邊都改時保留專案那份；舊的四支腳本直接移除；三個 MCP 都預設設定。紀錄在 `qa-history/2026-12-29-163257-gd-command.md`
+- 2026-12-29 查 `claude mcp add-json --help`（2.1.358）：`<json>` 填 `-` 會從標準輸入讀，所以金鑰不必放在命令列
+- 2026-12-29 **還沒查證**：`claude mcp` 遇到同名時的行為、Windows 要不要 `cmd /c`（階段 5 第一步）；一次查完整份 git 歷史的耗時（階段 8 量）
 - 2026-12-29 其他進行中的計畫沒有相同的 PRD 情境編號
 - 2026-12-29 **預設設定三個 MCP**（使用者要求裝好模板就能用）：context7、playwright 有 agent 寫死名稱，firecrawl 給 `deep-research` 與 `/ui-style`。不預設 `github`（改用 `gh`）、`brave-search`（內建網路搜尋可用）、`memory` 與 `sequential-thinking`（模板沒有任何地方用到）
 - 2026-12-29 「不讀 `.mcp.json`」的例外只有一個：使用者在 `--setup` 指定要從哪一份搬設定
