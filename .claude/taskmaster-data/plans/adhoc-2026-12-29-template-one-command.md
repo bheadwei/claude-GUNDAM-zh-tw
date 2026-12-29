@@ -4,7 +4,7 @@ slug: "template-one-command"
 created: "2026-12-29"
 updated: "2026-12-29"
 status: "🔄 進行中"
-current_phase: 2
+current_phase: 4
 mode: "standard"
 files:
   - ".claude/taskmaster-data/plans/INDEX.md"
@@ -199,12 +199,12 @@ flowchart LR
 
 **測試檔分開**：`gd.test.sh` 只測入口；階段 2～4 的 engine 測試放 `scripts/gd-engine.test.sh`（下面各階段寫到 `gd.test.sh` 的 engine 案例都改放這裡），CI 的 `gd*.test.sh` 會自動跑到。
 
-### 階段 2: 逐檔判斷與預覽 🔄
+### 階段 2: 逐檔判斷與預覽 ✅
 - **依賴**：階段 1
-- [ ] `scripts/lib/gd-engine.sh`：受管範圍、讀版本紀錄、查歷史、依共同規格第 5 點分類、印預覽。這個階段一律不寫檔
-- [ ] 查歷史用一次 `git log --raw` 取出全部「路徑＋內容編號」，要包含合併時才產生的版本；分類用 `awk` 一次做完，不逐檔開程式
-- [ ] 預覽依序印：模板版本（從哪版到哪版）、兩邊都改、會刪除、會更新、會新增、你改過、你刪掉的、使用者自己的檔（只印數量）。更新與新增超過 20 個時，只印每個資料夾的數量，`--dry-run` 才全列
-- [ ] 補 `.claude/context/devteam/.gitkeep`：目前只有複製腳本會建這個資料夾
+- [x] `scripts/lib/gd-engine.sh`：受管範圍、讀版本紀錄、查歷史、依共同規格第 5 點分類、印預覽。這個階段一律不寫檔
+- [x] 查歷史用一次 `git log --raw` 取出全部「路徑＋內容編號」，要包含合併時才產生的版本；分類用 `awk` 一次做完，不逐檔開程式
+- [x] 預覽依序印：模板版本（從哪版到哪版）、兩邊都改、會刪除、會更新、會新增、你改過、你刪掉的、使用者自己的檔（只印數量）。更新與新增超過 20 個時，只印每個資料夾的數量，`--dry-run` 才全列
+- [x] 補 `.claude/context/devteam/.gitkeep`：目前只有複製腳本會建這個資料夾
 - **預估**：撰寫約 1 分鐘；測試來回沒有依據
 - **驗收**：
   - 共同規格第 5 點的表，每一列各一個案例，分到對應的類別
@@ -241,12 +241,12 @@ flowchart LR
   - `template.lock` 內沒有來源網址與絕對路徑
 - **注意**：這是唯一會刪使用者專案檔案的階段，審查時逐條看刪除條件
 
-### 階段 4: 根目錄的補充 ⏳
+### 階段 4: 根目錄的補充 🔄
 - **依賴**：階段 3
 - [ ] `scripts/lib/gd-extras.sh`：搬入現有 `update-template.sh` 的 `.gitignore` 補行與 `docs/` 舊檔名改名；`.vscode/` 沿用 `scripts/lib/vscode-live-server.sh`。三項都要出現在預覽、都先備份
 - [ ] 沒有 `.gitignore` → 放模板那份，去掉只跟模板有關的行。已有 → 只補缺少的 `.claude/` 開頭的行與 `.claude-backups/`，接在檔尾；缺 `.mcp.json` 那行時只提醒、不加，因為有些團隊會刻意提交它
 - [ ] 不再產生 `settings.local.json`：現在的複製腳本會覆寫既有的那份，而且預設允許專案裡所有 MCP。先 grep 確認沒有 hook 依賴它存在
-- [ ] 把 `run-tests.sh` 裡對應的案例搬進 `scripts/gd.test.sh`（`run-tests.sh` 那邊階段 6 才刪）— 驗證：`bash scripts/gd.test.sh`
+- [ ] 把 `run-tests.sh` 裡對應的案例搬進 `scripts/gd-extras.test.sh`（`run-tests.sh` 那邊階段 6 才刪）— 驗證：`bash scripts/gd-extras.test.sh`
 - **預估**：撰寫約 1 分鐘；測試來回沒有依據
 - **驗收**：
   - `.gitignore` 是 CRLF 且檔尾沒換行 → 原內容一個 byte 都不變，補的行也是 CRLF；重跑不重複
