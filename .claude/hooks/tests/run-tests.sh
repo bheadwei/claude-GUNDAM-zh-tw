@@ -1419,7 +1419,7 @@ fi
 [ -f "$NEWPROJ/app/.claude/scripts/check-counts.sh" ] && ok "新專案有 .claude/scripts/check-counts.sh（排除沒誤傷 .claude/scripts/）" \
     || ng "新專案有 .claude/scripts/check-counts.sh（排除沒誤傷 .claude/scripts/）" "存在" "不存在"
 [ ! -e "$NEWPROJ/app/CLAUDE_TEMPLATE.md" ] && ok "新專案沒有 CLAUDE_TEMPLATE.md（哨兵已廢除）"     || ng "新專案沒有 CLAUDE_TEMPLATE.md（哨兵已廢除）" "不存在" "存在"
-for f in elk.bundled.js elkjs-LICENSE.md; do
+for f in elk.bundled.js elkjs-LICENSE.md elkjs-SOURCE.md; do
     cmp -s "$HOOK_DIR/../templates/overview/$f" "$NEWPROJ/app/.claude/templates/overview/$f" \
         && ok "新專案有 .claude/templates/overview/$f（與模板相同）" \
         || ng "新專案有 .claude/templates/overview/$f（與模板相同）" "cmp 相同" "不同或不存在"
@@ -5589,7 +5589,7 @@ if [ -f "$CC_SRC" ] && [ -f "$CC_DS" ] && [ -d "$HOOK_DIR/../skills/project-docs
     printf -- '- project-docs\n- node-package-manager\n- api-design\n- plan-format\n' > "$CC/.claude/skills/INDEX.md"
     cp "$HOOK_DIR/../templates/overview/index.html" "$CC/.claude/templates/overview/"
     cp "$HOOK_DIR/../templates/wbs.template.md" "$CC/.claude/templates/"
-    cp "$HOOK_DIR/../templates/overview/elk.bundled.js" "$HOOK_DIR/../templates/overview/elkjs-LICENSE.md" "$CC/.claude/templates/overview/"
+    cp "$HOOK_DIR/../templates/overview/elk.bundled.js" "$HOOK_DIR/../templates/overview/elkjs-LICENSE.md" "$HOOK_DIR/../templates/overview/elkjs-SOURCE.md" "$CC/.claude/templates/overview/"
     CC_NOTES=.claude/skills/project-docs/module-notes.md
     CC_T05=.claude/skills/project-docs/templates/architecture-and-design.md
     cc_run() {
@@ -5624,7 +5624,7 @@ if [ -f "$CC_SRC" ] && [ -f "$CC_DS" ] && [ -d "$HOOK_DIR/../skills/project-docs
     cc_case "架構文件範本的「## 5. 資料流」改成「## 5. 跨服務流程」" "$CC_T05" 's/^## 5\. 資料流/## 5. 跨服務流程/' OVERVIEW_FLOW_SECTION
     cc_case "overview.sh 的 OVERVIEW_FLOW_SECTION 改成 \"流程\"" .claude/scripts/overview.sh \
         's/^OVERVIEW_FLOW_SECTION="資料流"/OVERVIEW_FLOW_SECTION="流程"/' OVERVIEW_FLOW_SECTION
-    for f in elk.bundled.js elkjs-LICENSE.md; do
+    for f in elk.bundled.js elkjs-LICENSE.md elkjs-SOURCE.md; do
         ccf=.claude/templates/overview/$f
         mv "$CC/$ccf" "$CC_BAK/f"; cc_run
         [ "$CC_RC" = 1 ] && printf '%s\n' "$CC_OUT" | grep '✗' | grep -qF -- "$ccf" \

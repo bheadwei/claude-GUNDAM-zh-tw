@@ -502,7 +502,8 @@ OVTPL=.claude/templates/overview/index.html
 if [ -f "$OVSH" ]; then
     # 排版函式庫：elkjs 0.12.2，EPL-2.0（上游為 `EPL-2.0 OR GPL-3.0-or-later`，取 EPL-2.0）；檔案不可修改。
     # 128KB 上限不涵蓋它
-    for f in .claude/templates/overview/elk.bundled.js .claude/templates/overview/elkjs-LICENSE.md; do
+    for f in .claude/templates/overview/elk.bundled.js .claude/templates/overview/elkjs-LICENSE.md \
+             .claude/templates/overview/elkjs-SOURCE.md; do
         CHECKED=$((CHECKED + 1))
         if [ ! -f "$f" ]; then
             FAIL=$((FAIL + 1))
