@@ -3371,7 +3371,7 @@ mkdir -p "$DSP/src/ae" "$DSP/docs" "$DSP/dist" "$DSP/.git" "$DSP/sub/.git" "$DSP
 # ds <Bash|PowerShell> <指令> [cwd] [WORK_ROOT] —— 印出 allow／ask／deny／none
 ds() {
     local out
-    out=$(source "$HOOK_DIR/lib/cmd-segments.sh"; source "$HOOK_DIR/lib/rm-state-gate.sh"
+    out=$(set -u; source "$HOOK_DIR/lib/cmd-segments.sh"; source "$HOOK_DIR/lib/rm-state-gate.sh"
           source "$HOOK_DIR/lib/delete-scope.sh" 2>/dev/null || true
           delete_gates "$1" "$2" "${3-$DSP}" "${4:-$DSP}" "$DSP" 2>/dev/null)
     [ -n "$out" ] && jq -r '.hookSpecificOutput.permissionDecision // "none"' <<< "$out" | tr -d '\r' || echo none
@@ -3424,6 +3424,73 @@ expect_eq "在 worktree 裡刪自己的檔 → 不表態"    none "$(ds PowerShe
 expect_eq "在 worktree 裡刪主 checkout 的檔 → ask" ask "$(ds PowerShell "Remove-Item '$DSPM/src/a.py'" "$DSW" "$DSW")"
 printf 'gitdir: /elsewhere/.git/worktrees/w1\n' > "$DSO/.git"
 expect_eq "別的 repo 的 worktree → ask"          ask  "$(ds PowerShell 'Remove-Item src' "$DSO" "$DSO")"
+# 2026-12-28 安全審查：別的 shell 代跑的刪除
+dsx ask  PowerShell 'cmd /c rd /s /q C:\Other\x' 'cmd /c "rmdir /s /q D:\other\node_modules"' 'cmd.exe /c del /f /q C:\Other\x.log' \
+                    '& C:\Windows\System32\cmd.exe /c rd /s /q C:\Other\x' 'powershell -Command "Remove-Item C:\Other\x"' "bash -c 'rm -rf /other'" \
+                    "'Remove-Item C:\\Other\\x' | iex" "\$c = 'Remove-Item C:\\Other\\x'; iex \$c" $'bash -c @\'\nrm -rf /other\n\'@' \
+                    '$r = cmd /c rd /s /q C:\Other\x' '$null = Remove-Item C:\Other\x' \
+                    'Microsoft.PowerShell.Management\Remove-Item C:\Other\x' 'Write-Output "$(Remove-Item C:\Other\x)"'
+dsx none PowerShell 'cmd /c dir; Remove-Item dist' 'bash build.sh; Remove-Item dist' '$null = Remove-Item dist'
+# 不在段首的 find
+dsx ask  Bash $'cd src && \\\nfind /other/logs -name \'*.log\' -delete' 'if [ -d /var/log/app ]; then find /var/log/app -mtime +7 -delete; fi' \
+              'for d in /other/a /other/b; do find "$d" -name "*.tmp" -delete; done' "find \$(dirname \"\$LOG\")/old -name '*.log' -delete" \
+              "echo \"removed \$(find /other/logs -name '*.log' -print -delete | wc -l)\"" 'time find /other -name x -delete' \
+              'LC_ALL=C find /other -name x -delete' '/usr/bin/find /other -name x -delete' 'env -i find /other -name x -delete' \
+              '! find /other -name x -delete' '{ find /other -name x -delete; }' 'x=`find /other -name x -delete`' \
+              $'cat <<EOF\n$(find /other -name x -delete)\nEOF'
+dsx none Bash $'cd src && \\\nfind . -name \'*.log\' -delete' 'if [ -d dist ]; then find dist -mtime +7 -delete; fi' 'time find src -name x -delete' \
+              $'git commit -m "$(cat <<\'EOF\'\nfix: find / -delete\nEOF\n)"' $'cat <<EOF\nfind / -delete\nEOF'
+# 「除了某些東西全刪」不是篩選條件
+dsx ask  PowerShell "Get-ChildItem -Force | Where-Object { \$_.Name -ne '.git' } | Remove-Item -Recurse -Force" \
+                    'gci | Select-Object -First 100 | ri -Recurse' 'Remove-Item [a-z]* -Recurse' 'gci -Filter * | Remove-Item' 'gci -Include *.log,* | Remove-Item'
+dsx none PowerShell 'gci -Recurse -Filter *.pyc | Remove-Item' 'gci -Recurse -Include *.pyc,*.pyo | Sort-Object | Remove-Item'
+dsx ask  Bash "find . ! -path './.git/*' -delete" 'find . -mindepth 1 -not -name .git -delete' 'find . -name x -o -delete' "find . -name '[a-z]*' -delete" \
+              "find . ! \\( -name a -o -name b \\) -delete" "find . -path './.git/*' -delete" 'find . -type d -empty -delete' 'find . -mtime +7 -delete'
+dsx none Bash "find . \\( -name '*.pyc' -o -name '*.pyo' \\) -delete" "find . -path ./.git -prune -o -name '*.log' -delete" "find . ! -path './.git/*' -name '*.log' -delete"
+dsx deny Bash 'find / -delete' 'find ~ -delete' 'find / -type f -delete' 'find "$HOME" -delete' 'if true; then find / -delete; fi'
+dsx ask  Bash "find / -name '*.log' -delete" 'rm -rf ""'
+# 變數：沒引號的是指令不是路徑；重設過的不能沿用舊值
+dsx ask  PowerShell '$d = Get-Location; Remove-Item $d -Recurse -Force' '$files = Get-ChildItem; Remove-Item $files -Recurse' "Remove-Item '' -Recurse" \
+                    "\$f = 'src'; foreach (\$f in \$list) { Remove-Item \$f }" "\$o = 'src'; while (\$x) { Remove-Item \$o; \$o = Split-Path \$o }" \
+                    "\$o = 'src'; \$script:o = 'C:\\Other'; Remove-Item \$o" "\$o = 'src'; \$a, \$o = Get-X; Remove-Item \$o"
+SPS="S=$SPD/a"
+dsx ask  Bash "$SPS; if [ -n \"\$P\" ]; then S=/other; fi; rm -rf \$S" "$SPS; read -r S < conf; rm -rf \$S" "$SPS; . ./env.sh; rm -rf \$S"
+dsx allow Bash "$SPS; rm -rf \$S"
+# 引號、heredoc 判斷錯位時，後面的刪除不能整行消失
+dsx ask  Bash $'grep -n "<<\'EOF\'" a.sh\nfind /other -name x -delete' $'cat <<\'EOF\'\nabc\nfind /other -name x -delete' "echo don't; find /other -name x -delete"
+dsx ask  PowerShell $'<# don\'t keep #>\nRemove-Item C:\\Other\\x' "Write-Output don't; Remove-Item C:\\Other\\x"
+dsx none PowerShell $'<# don\'t keep #>\nRemove-Item src/a.py'
+dsx ask  PowerShell '$r=Remove-Item C:\Other\x' '$null=Remove-Item C:\Other\x' '$r=cmd /c rd /s /q C:\Other\x' 'return Remove-Item C:\Other\x' \
+    '$h.r = Remove-Item C:\Other\x' '. Remove-Item C:\Other\x' '& Remove-Item C:\Other\x' "start cmd '/c rd /s /q C:\\Other\\x'" 'saps cmd "/c rd /s /q C:\Other\x"' '[void]$r=Remove-Item C:\Other\x'
+dsx none PowerShell '$r=Remove-Item src/a.py' 'return Remove-Item src/a.py' '$p="src/a.py"; Remove-Item $p' '$a=1; Remove-Item src/a.py'
+dsx ask  PowerShell 'gci -Recurse -Force -Filter .git | Remove-Item -Recurse -Force' 'gci -Recurse -Force -Include .git* | Remove-Item -Recurse' 'gci -Filter:.git -Force | ri -r -fo' 'gci src | % { "C:\Other\$($_.Name)" } | Remove-Item' \
+    'gci l.txt | Get-Content | Remove-Item' 'gci src | ForEach-Object { $_.Target } | Remove-Item'
+dsx none PowerShell 'gci src | Where-Object { $_.Length -eq 0 } | Remove-Item' 'gci src | ? Name -like *.log | Select-Object -First 3 | Remove-Item' 'gci -Recurse -Filter *.gitkeep | Remove-Item'
+dsx ask  PowerShell '$o = "dist"; [string]$o = "C:\Other"; Remove-Item $o' '$o = "dist"; ${o} = "C:\Other"; Remove-Item $o' '$o = "dist"; Set-Variable o C:\Other; Remove-Item $o' '$o = "dist"; . .\env.ps1; Remove-Item $o'
+dsx ask  Bash "for d in /other/a; do pushd \"\$d\"; find . -name '*.log' -delete; popd; done" "find . -path '*/.git*' -delete" 'find src -files0-from l.txt -delete' "find . ! \\( \\( -name a \\) -name b \\) -delete"
+dsx none Bash "find . -name '.gitkeep' -delete"
+dsx ask  Bash 'find ~ -type d -empty -delete'
+dsx deny Bash 'find ~ -type f ! -empty -delete'
+# 分支名含 / 的 worktree 比兩層深
+mkdir -p "$DSP/wt/feat/a/src" "$DSP/.git/worktrees/a"
+printf 'gitdir: %s/.git/worktrees/a\n' "$DSPM" > "$DSP/wt/feat/a/.git"
+printf '%s/wt/feat/a/.git\n' "$DSPM" > "$DSP/.git/worktrees/a/gitdir"
+dsx ask  PowerShell 'Remove-Item wt -Recurse' 'Remove-Item wt/feat/a/src -Recurse' 'Remove-Item wt/feat/a -Recurse'
+printf '../../../wt/feat/a/.git\n' > "$DSP/.git/worktrees/a/gitdir"
+dsx ask  PowerShell 'Remove-Item wt -Recurse'
+dsx none PowerShell 'Remove-Item wt/feat/b -Recurse'
+dsx ask  PowerShell 'Remove-Item w* -Recurse'
+dsx none PowerShell 'Remove-Item d* -Recurse'
+# hook 逾時等於放行：外部行程數不能隨目標數增加。PATH 上放會計數的假 readlink
+mkdir -p "$SANDBOX/cntbin"
+printf '#!/bin/bash\necho x >> "%s/cnt"\nexec %s "$@"\n' "$SANDBOX" "$(command -v readlink)" > "$SANDBOX/cntbin/readlink"; chmod +x "$SANDBOX/cntbin/readlink"
+SPX="/tmp/claude-0/hook-test-$$/s1/scratchpad"; mkdir -p "$SPX"
+SPL=""; for _i in $(seq 15); do mkdir -p "$SPX/d$_i"; SPL+=",$SPX/d$_i/f"; done
+: > "$SANDBOX/cnt"
+expect_eq "PowerShell 刪 15 個 scratchpad 目標 → 不表態" none "$(PATH="$SANDBOX/cntbin:$PATH" ds PowerShell "Remove-Item ${SPL#,}")"
+expect_eq "刪 15 個 scratchpad 目標只開一次 readlink" 1 "$(wc -l < "$SANDBOX/cnt" | tr -d ' ')"
+expect_eq "scratchpad 混一個專案外 → ask" ask "$(ds PowerShell "Remove-Item ${SPL#,},C:\\Other\\x")"
+rm -rf "/tmp/claude-0/hook-test-$$" "$SANDBOX/cntbin"
 # 走真的 hook（沙箱根就是專案根）
 expect_eq "hook：PowerShell 刪專案外 → ask"      ask  "$(rmd 'Remove-Item C:\Other\x' "$SANDBOX" PowerShell)"
 expect_eq "hook：find 專案外 → ask"              ask  "$(rmd 'find /tmp/foo -delete')"
@@ -3433,6 +3500,7 @@ expect_eq "settings.json 的 deny 有四條災難刪除" 4 \
     "$(jq '[.permissions.deny[] | select(. == "Bash(rm -rf /)" or . == "Bash(rm -rf ~)" or . == "Bash(rm -fr /)" or . == "Bash(rm -fr ~)")] | length' "$HOOK_DIR/../settings.json" | tr -d '\r')"
 expect_eq "settings.json 的 rm deny 沒有萬用字元" 0 \
     "$(jq '[.permissions.deny[] | select(startswith("Bash(rm") and contains("*"))] | length' "$HOOK_DIR/../settings.json" | tr -d '\r')"
+rm -rf "$DSP" "$DSO"   # 留在沙箱會被專案地圖那節當成模組
 
 # =========================================================================
 section "pre-tool-use.sh — rm 檔位 project（lib/rm-state-gate.sh）"
@@ -3465,11 +3533,40 @@ dsx none Bash "rm$DS20"
 dsx ask  Bash "rm$DS20 src/f21"
 if [ "${OSTYPE:-}" = msys ]; then cmd //c mklink //J "$(cygpath -w "$DSP/link")" "$(cygpath -w "$DSO")" >/dev/null 2>&1; else ln -s "$DSO" "$DSP/link"; fi
 if [ -L "$DSP/link" ]; then dsx ask Bash 'rm -rf link/src'; else ok "（建不出連結，略過）"; fi
+# 2026-12-28 安全審查
+dsx ask  Bash 'OUT=dist; if [ -n "$PROD" ]; then OUT=/other/www; fi; rm -rf "$OUT"' $'OUT=dist\nexport OUT=/other/www\nrm -rf "$OUT"' \
+              'OUT=dist; read -r OUT < conf; rm -rf "$OUT"' 'D=src; for D in /other/a /other/b; do ls; done; rm -rf "$D"' 'D=src; D+=/../../x; rm -rf $D' \
+              'D=src; while true; do rm -rf "$D"; D=$(dirname "$D"); done' 'D=src; unset D; rm -rf "$D/x"' 'D=src; source env.sh; rm -rf $D' 'D=src; printf -v D %s /x; rm -rf $D' \
+              "T='*'; rm -rf \$T" "T='./*'; rm -rf \$T" 'rm -rf [a-z]*' 'rm -rf ?*' "rm -rf '\\\\nas\\share\\old'" 'rm -rf "\\\\nas\\share\\old"' '\cd /other && rm -rf x' \
+              $'grep -n "<<\'EOF\'" a.sh\nrm -rf /other/x' $'grep -n "<<\'EOF\'" a.sh\nrm -rf /other/x\ncat <<\'EOF\'\nx\nEOF' \
+              $'git commit -m $\'fix: don\\\'t break\'\nrm -rf /other/x' $'cat <<1EOF\n$(rm x)\n1EOF' "echo don't; rm -rf /other/x"
+dsx none Bash 'OUT=dist; rm -rf "$OUT"' $'npm run build && \\\n rm -rf dist' 'git -C . commit -m "rm old"' $'git commit -m $\'fix: don\\\'t rm\'' \
+              $'cat <<"END-X"\nrm old\nEND-X' $'grep -n "<<\'EOF\'" a.sh\nrm -rf dist' 'echo $((1<<x)); rm -rf dist'
+DS150=""; for _i in $(seq 150); do DS150+=" src/f$_i"; done
+dsx ask  Bash 'for d in /other/a /other/b; do pushd "$d"; rm -rf node_modules; popd; done' 'if true; then pushd /other; fi; rm -rf dist' \
+    'D=dist; if [ -f .env ]; then . ./.env; fi; rm -rf "$D"' 'D=dist; { source ./.env; }; rm -rf "$D"' 'D=dist; ! . ./.env; rm -rf "$D"' 'D=dist; command . ./.env; rm -rf "$D"' \
+    'D=dist; read -r D<conf; rm -rf "$D"' 'D=dist; read -r D<<<"$X"; rm -rf "$D"' 'D=dist; printf -vD %s /other; rm -rf "$D"' \
+    $'shopt -s extglob\nrm -rf !(src)' $'shopt -s extglob\nrm -rf src/@(a|b)' $'shopt -s extglob\nrm -rf *(x)' \
+    "echo \"\${x//'\"'/}\"; rm -rf /other; echo \"\${y//'\"'/}\""
+dsx none Bash 'D=dist; if [ -d "$D" ]; then echo ok; fi; rm -rf "$D"' 'D=dist; read -r E<conf; rm -rf "$D"' '(rm -rf dist)'
+# ds_fast <名稱> <期望> <指令> —— 判斷正確而且在 8 秒內。正常是 1 秒內；門檻放寬到 Windows 也過得了
+ds_fast() {
+    local t0=$SECONDS
+    expect_eq "$1 → $2" "$2" "$(ds Bash "$3")"
+    [ $((SECONDS - t0)) -le 8 ] && ok "$1：8 秒內判斷完" || ng "$1：8 秒內判斷完" "<= 8 秒" "$((SECONDS - t0)) 秒"
+}
+ds_fast "刪 150 個目標" ask "rm$DS150"
+ds_fast "單行 120 KB 後面接 rm" none "echo $(printf 'xrm rm %.0s' $(seq 17000)); rm -rf dist"
+ds_fast "130 KB 的 heredoc 後面接 rm" none "cat > /dev/null <<'EOF'
+$(for _i in $(seq 3000); do echo "line $_i don't do this one thing here"; done)
+EOF
+rm -rf dist"
 unset RM_STATE_GATE
 mkdir -p "$SANDBOX/src"
 expect_eq "hook：project 刪專案內 → 不表態" none "$(rmd 'rm -rf src' "$SANDBOX" Bash RM_STATE_GATE=project)"
 expect_eq "hook：project 刪專案外 → ask"    ask  "$(rmd 'rm -rf /tmp/foo' "$SANDBOX" Bash RM_STATE_GATE=project)"
-expect_contains "被問的原因寫進 hooks.log" "/tmp/foo" "$(tail -3 "$SANDBOX/.claude/logs/hooks.log")"
+expect_contains "被問的原因寫進 hooks.log" "delete gate [project] ask" "$(tail -3 "$SANDBOX/.claude/logs/hooks.log")"
+rm -rf "$DSP" "$DSO"   # 留在沙箱會被專案地圖那節當成模組
 
 # =========================================================================
 section "overview.sh — 專案地圖"
@@ -6879,7 +6976,7 @@ done
 # run-tests.sh 是選節的關鍵字比對。其他檔案新增就擋
 CASEMOD_RE='\$\{[#!]?([A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*])(\[[^]]*\])?[,^]'
 expect_eq ".claude/hooks/**、.claude/scripts/** 的 .sh 沒有新增 bash 4 的大小寫轉換展開" \
-    "hooks/lib/delete-scope.sh:13 hooks/lib/rm-state-gate.sh:2 hooks/tests/run-tests.sh:2" \
+    "hooks/lib/delete-scope.sh:22 hooks/lib/rm-state-gate.sh:2 hooks/tests/run-tests.sh:2" \
     "$(cd "$HOOK_DIR/.." && grep -rcE --include='*.sh' "$CASEMOD_RE" hooks scripts | grep -v ':0$' | sort | paste -sd' ' -)"
 
 # 沙箱的初始分支名不能取決於跑測試那台機器的 init.defaultBranch：CI 的 Windows runner 是 master，

@@ -26,7 +26,10 @@ CLAUDE.md 只留指標和一條當下就要照做的（衝突檔含 hook 時自�
   - `post-bash.sh` 不檢查合併是不是發生在本 repo：在 repo 外（`git -C` 別處、`cd` 到別的 repo）跑 `git merge` 也會記進 `.merge-pending`，擋下下一次合併
 - **刪除範圍閘門管不到的刪法**（2026-12-28，`lib/delete-scope.sh`）。它防的是不小心刪錯，不是防刻意繞過；下列只剩 Claude Code 自己的審查：
   - `unlink`、`git clean`、`rsync --delete`、`python -c 'os.remove(…)'`、`[IO.File]::Delete(…)`
-  - `sudo`／`xargs`／`bash -c` 裡的 `find -delete`；從 Bash 呼叫 `powershell -Command`、`cmd //c rd`
+  - `bash -c` 裡的 `find -delete`；從 Bash 呼叫 `powershell -Command`、`cmd //c rd`
+  - PowerShell 的 `$a,$b = Remove-Item …`、`@{a=Remove-Item …}`、`throw Remove-Item …`，以及 `gci … | & { … } | Remove-Item` 換掉目標
+  - `project` 檔位下，`"${x//\}/'"'}"` 這種跳脫的 `}` 後面接引號，會把後面的 `rm` 當成引號內文字
+  - 萬用字元（`rm -rf w*`）比對到的目錄裡更深處有別的 git 儲存庫，而且不是本 repo 登記過的 worktree
   - 目錄裡面的 junction：Windows PowerShell 5.1 的 `Remove-Item -Recurse` 會不會跟進去沒有實測，閘門只檢查目標本身
   - hook 逾時或沒有 `jq` 時整個閘門不存在，只剩 `settings.json` 的四條 deny
-  - **2026-12-28 安全審查的 4 個 HIGH 還沒修**（`cmd /c rd`、不在段首的 `find -delete`、「除了 .git 全刪」、變數重設）：見 `context/security/security-infrastructure-auditor-2026-12-28-1821.md`，修完刪掉本行
+  - `git worktree remove --force`（丟掉那個 worktree 沒提交的工作）、`npx rimraf <專案外>`：2026-12-28 安全審查的 M4，不在該計畫範圍

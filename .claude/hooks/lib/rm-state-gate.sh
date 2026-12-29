@@ -49,32 +49,82 @@
 
 # 每段一行，字之間用 \t 分隔。第一欄是 D<括號深度>（`( … )`、`$( … )` 裡大於 0），
 # 之後每個字前綴 S（字面值）或 U（含展開，判斷不了）
+#
+# heredoc 內文在這裡略過，不用 cmd_strip_heredoc：那支不看引號，`grep "<<'EOF'" a.sh` 會讓後面整段消失。
+# 結束字沒加引號、內文有 `$(` 或反引號的會執行 → 內文留成一個 U 字。
+# 引號、`$(`、heredoc 到結尾都沒收 → 最後多印一段只有 X 的，呼叫端當成判斷不了
 _rm_tokenize() {
     printf '%s\n' "$1" | awk '
     BEGIN { RS = "\001"; q = "\047"; T = "\t" }
     function flush_tok() { if (tok != "" || had_q) { gsub(/[\n\t]/, " ", tok); seg = seg (seg == "" ? "" : T) (unsafe ? "U" : "S") tok }; tok = ""; unsafe = 0; had_q = 0 }
     function flush_seg() { flush_tok(); if (seg != "") print "D" depth T seg; seg = "" }
+    function arith_open(t,   o) { sub(/^.*\n/, "", t); o = gsub(/\(\(/, "", t); return o > gsub(/\)\)/, "", t) }
+    # p 指在 `<<`：記下結束字，回傳它後面的位置；不是 heredoc 回 0
+    function hd_open(p,   dash, w, qd, ch, j) {
+        if (arith_open(substr(s, 1, p - 1))) return 0
+        p += 2; if (substr(s, p, 1) == "-") { dash = 1; p++ }
+        while (substr(s, p, 1) ~ /[ \t]/) p++
+        while ((ch = substr(s, p, 1)) != "" && ch !~ /[ \t\r\n;&|<>()]/) {
+            if (ch == q || ch == "\"") { qd = 1; j = index(substr(s, p + 1), ch); if (j == 0) { bad = 1; return 0 }
+                w = w substr(s, p + 1, j - 1); p += j + 1 }
+            else if (ch == "\\") { qd = 1; w = w substr(s, p + 1, 1); p += 2 }
+            else { w = w ch; p++ }
+        }
+        if (w == "") return 0
+        if (w ~ /[^A-Za-z0-9_.-]/) bad = 1
+        gsub(/\./, "[.]", w); hw[++nh] = w; hd[nh] = dash; hq[nh] = qd
+        return p
+    }
+    # p 指在換行後第一個字：略過排隊中的 heredoc 內文，回傳之後的位置
+    function hd_skip(p,   k, t, body) {
+        for (k = 1; k <= nh; k++) {
+            t = "\n" substr(s, p) "\n"
+            if (!match(t, "\n" (hd[k] ? "\t*" : "") hw[k] "\r?\n")) { bad = 1; p = n + 1; break }
+            body = substr(t, 2, RSTART - 1); p += RSTART + RLENGTH - 2
+            if (!hq[k] && body ~ /\$\(|`/) live = live body
+        }
+        nh = 0; return p
+    }
     {
-        s = $0; n = length(s); st = ""; tok = ""; seg = ""; unsafe = 0; had_q = 0; depth = 0
+        s = $0; n = length(s); st = ""; tok = ""; seg = ""; unsafe = 0; had_q = 0; depth = 0; nh = 0; bad = 0; live = ""
         for (i = 1; i <= n; i++) {
             c = substr(s, i, 1); nx = substr(s, i + 1, 1)
             if (st == q) { if (c == q) st = ""; else tok = tok c; continue }
+            if (st == "$") {
+                if (c == "\\") { unsafe = 1; tok = tok nx; i++ } else if (c == q) st = ""; else tok = tok c
+                continue
+            }
             if (st == "\"") {
                 if (c == "\\") { if (nx != "\n") tok = tok (nx ~ /[$`"\\]/ ? nx : c nx); i++; continue }
                 if (c == "\"") { st = ""; continue }
                 if (c == "$" || c == "`") unsafe = 1
-                if (c == "$" && nx == "(") { depth = 1; i++; tok = tok "$("
-                    while (depth > 0 && i < n) { i++; d = substr(s, i, 1); tok = tok d
-                        if (d == "(") depth++; else if (d == ")") depth--
-                        else if (d == "\"" || d == q) { j = index(substr(s, i + 1), d); if (j == 0) { i = n; break }; tok = tok substr(s, i + 1, j); i += j } }
+                # `"${x//\047"\047/}"`：展開式裡的引號怎麼配對要看運算子，不猜
+                if (c == "$" && nx == "{") { t = substr(s, i); j = index(t, "}"); if (j == 0 || substr(t, 1, j) ~ /["\047]/) bad = 1 }
+                if (c == "$" && nx == "(") { k = 1; i++; tok = tok "$("
+                    while (k > 0 && i < n) { i++; d = substr(s, i, 1); tok = tok d
+                        if (d == "(") k++; else if (d == ")") k--
+                        else if (d == "\\") { i++; tok = tok substr(s, i, 1) }
+                        else if (d == "\"" || d == q) { j = index(substr(s, i + 1), d); if (j == 0) { bad = 1; i = n; break }; tok = tok substr(s, i + 1, j); i += j }
+                        else if (d == "\n" && nh) { i = hd_skip(i + 1) - 1; tok = tok live; live = "" }
+                        else if (substr(s, i, 3) == "<<<") { tok = tok "<<"; i += 2 }
+                        else if (substr(s, i, 2) == "<<" && (j = hd_open(i))) { tok = tok substr(s, i + 1, j - i - 1); i = j - 1 } }
+                    if (k > 0) bad = 1
                     continue }
                 tok = tok c; continue
             }
-            if (c == "\\") { unsafe = 1; tok = tok nx; i++; continue }
+            if (c == "\\") { if (nx != "\n") { unsafe = 1; tok = tok nx }; i++; continue }
+            if (c == "$" && nx == q) { st = "$"; had_q = 1; i++; continue }
             if (c == q || c == "\"") { st = c; had_q = 1; continue }
             if (c == "#" && tok == "" && !had_q) { j = index(substr(s, i), "\n"); if (j == 0) break; i += j - 2; continue }
             if (c == " " || c == "\t" || c == "\r") { flush_tok(); continue }
+            if (c == "\n" && nh) {
+                flush_seg(); i = hd_skip(i + 1) - 1
+                if (live != "") { gsub(/[\n\t]/, " ", live); print "D" depth T "U" live; live = "" }
+                continue
+            }
             if (c == "\n" || c == ";") { flush_seg(); continue }
+            # extglob 的 `!(src)`、`@(a|b)`：括號會把樣式切斷，剩下的字看起來像字面值
+            if (c == "(" && tok ~ /[!?*+@]$/ && seg ~ /(^|\t)S(rm|find)(\t|$)/) bad = 1
             if (c == "(") { flush_seg(); depth++; continue }
             if (c == ")") { flush_seg(); if (depth > 0) depth--; continue }
             if (c == "|") { if (nx == "|" || nx == "&") i++; flush_seg(); continue }
@@ -83,11 +133,14 @@ _rm_tokenize() {
                 if (substr(tok, length(tok), 1) ~ /[<>]/) { tok = tok c; continue }
                 flush_seg(); continue
             }
+            if (substr(s, i, 3) == "<<<") { tok = tok "<<<"; i += 2; continue }
+            if (c == "<" && nx == "<" && (j = hd_open(i))) { tok = tok substr(s, i, j - i); i = j - 1; continue }
             if (c ~ /[$`*?[{}]/) unsafe = 1
             if (c == "~" && (tok == "" || substr(tok, length(tok), 1) ~ /[=:]/)) unsafe = 1
             tok = tok c
         }
         flush_seg()
+        if (st != "" || bad || nh) print "D0" T "X"
     }'
 }
 
@@ -129,15 +182,21 @@ _rm_scratch_path() {
         || [[ $lp =~ ^[a-z]:/users/[^/]+/appdata/local/temp$tail ]]
 }
 
+# 每個不同的上層目錄要開 1～3 個行程，所以記住上一個通過的目錄；一條指令超過 20 個不同目錄就當成不是暫存區
+# （_rm_sc_dir、_rm_sc_n 是 rm_state_gate 的 local）
+#
 # 字串比對過了，再確認上層目錄的實際位置也在 scratchpad 裡：`<sp>/link/src` 的 link
 # 若指到專案，rm -rf 刪的是專案的 src。最後一層本身是 symlink 沒關係（rm 不跟隨）。
 _rm_scratch() {
     _rm_scratch_path "$1" || return 1
     local dir="${1%/*}" real
+    [ "$dir" = "${_rm_sc_dir:-}" ] && return 0
     [ -d "$dir" ] || return 0
     command -v readlink >/dev/null 2>&1 || return 0
+    _rm_sc_n=$((${_rm_sc_n:-0} + 1)); [ "$_rm_sc_n" -le 20 ] || return 1
     real=$(readlink -f -- "$dir" 2>/dev/null) || return 1
-    _rm_scratch_path "$(_rm_norm "$(_rm_native "$real")")/x"
+    _rm_scratch_path "$(_rm_norm "$(_rm_native "$real")")/x" || return 1
+    _rm_sc_dir="$dir"
 }
 
 # _rm_safe_target <字（含 S/U 前綴）> <recursive 0/1> <base> <root...>
@@ -149,13 +208,18 @@ _rm_safe_target() {
     t="${t:1}"
     case "$t" in *\\*|'') return 1 ;; esac
     case "/$t/" in */../*) return 1 ;; esac
-    local p abs=0
-    if _rm_is_abs "$t"; then abs=1; p=$(_rm_norm "$(_rm_native "$t")")
-    else [ -n "$base" ] || return 1; p=$(_rm_norm "$base/$t"); fi
+    local p REPLY
     # scratchpad 只認絕對路徑：`cd <sp>/不存在; rm -rf src`、`(cd <sp>); rm -rf src` 的
     # 相對路徑實際上落在專案裡。狀態檔照舊吃相對路徑（不得帶 -r，猜錯也只是刪一個 . 開頭的檔）
-    [ "$abs" -eq 1 ] && _rm_scratch "$p" && return 0
-    [ "$rec" -eq 0 ] || return 1
+    if _rm_is_abs "$t"; then
+        _rm_norm_v "$t"; _rm_scratch "$REPLY" && return 0
+        [ "$rec" -eq 0 ] || return 1
+        _rm_norm_v "$(_rm_native "$t")"; p="$REPLY"
+        [ "$p" != "$t" ] && _rm_scratch "$p" && return 0
+    else
+        [ "$rec" -eq 0 ] && [ -n "$base" ] || return 1
+        _rm_norm_v "$base/$t"; p="$REPLY"
+    fi
     local r name
     for r in "$@"; do
         [ -n "$r" ] || continue
@@ -165,20 +229,41 @@ _rm_safe_target() {
     return 1
 }
 
-# _rm_subst <字> —— `$S`、`${S}`、`$S/子路徑` 換成同一條指令裡設過的字面值（換得了才換）
+# _rm_subst <字> → REPLY：`$S`、`${S}`、`$S/子路徑` 換成同一條指令裡設過的字面值（換得了才換）
 # 只認 `S=/字面路徑` 單獨成一段的設定；值含空白或展開、設過兩次、`export S=…`、
-# `S=$(…)` 都不會進 _rm_vars，於是 `$S` 維持 U，照樣問。
+# `S=$(…)` 都不會進 _rm_vars，於是 `$S` 維持 U，照樣問。值含萬用字元也不換：沒加引號的 `$S` 會展開。
 # _rm_vars 是 rm_state_gate 的 local -A，靠 bash 動態作用域讀到。
 _rm_subst() {
-    local t="$1" raw="${1:1}" name rest
-    [ "${t:0:1}" = U ] || { printf '%s' "$t"; return; }
+    local raw="${1:1}" name rest v
+    REPLY="$1"
+    [ "${1:0:1}" = U ] || return 0
     if [[ $raw =~ ^\$([A-Za-z_][A-Za-z0-9_]*)(/.*)?$ || $raw =~ ^\$\{([A-Za-z_][A-Za-z0-9_]*)\}(/.*)?$ ]]; then
-        name="${BASH_REMATCH[1]}"; rest="${BASH_REMATCH[2]}"
-        if [[ -n ${_rm_vars[$name]+x} && ${_rm_vars[$name]} != '' && ! $rest =~ [\$\`*?\[{}~\\] ]]; then
-            printf 'S%s%s' "${_rm_vars[$name]}" "$rest"; return
-        fi
+        name="${BASH_REMATCH[1]}"; rest="${BASH_REMATCH[2]}"; v="${_rm_vars[$name]:-}"
+        [[ -n $v && $v != *[*?[]* && ! $rest =~ [\$\`*?\[{}~\\] ]] && REPLY="S$v$rest"
     fi
-    printf '%s' "$t"
+    return 0
+}
+
+# _rm_lead <段的每個字> → REPLY：略過 then、`{`、`!`、command 這類前綴之後，真正執行的字
+_rm_lead() {
+    for REPLY in "$@"; do
+        case "$REPLY" in Sthen|Sdo|Selse|Selif|Sif|Swhile|Suntil|S!|'U{'|Stime|Scommand|Sbuiltin) ;; *) return 0 ;; esac
+    done
+}
+
+# _rm_count_sets <段的每個字> —— 數每個變數被設了幾次（`X=`、`X+=`、for／read／export… 後面的名字）
+# 設超過一次的不能代入：可能在 if、迴圈裡被改掉。_rm_sets 是 rm_state_gate 的 local -A
+_rm_count_sets() {
+    local t kw=0 REPLY re_name='^(-v)?([A-Za-z_][A-Za-z0-9_]*)([<>].*)?$'
+    _rm_lead "$@"
+    case "$REPLY" in S.|Ssource|Seval) _rm_sets[.]=1 ;; esac
+    for t in "$@"; do
+        if [[ ${t:1} =~ ^([A-Za-z_][A-Za-z0-9_]*)(\[[^]]*\])?\+?= ]]; then
+            _rm_sets[${BASH_REMATCH[1]}]=$((${_rm_sets[${BASH_REMATCH[1]}]:-0} + 1))
+        elif [ "$kw" = 1 ] && [[ ${t:1} =~ $re_name ]]; then _rm_sets[${BASH_REMATCH[2]}]=2
+        fi
+        case "$t" in Sfor|Sselect|Sread|Sexport|Sdeclare|Stypeset|Slocal|Sreadonly|Sunset|Smapfile|Sreadarray|Sprintf|Sgetopts) kw=1 ;; esac
+    done
 }
 
 _rm_emit() {
@@ -193,20 +278,26 @@ _rm_emit() {
 # 刻意寬：前面可以是 `\`、引號、反引號、`$(`、`/`（`/bin/rm`）、`=`，後面可以是引號或 `)`。
 # 用來抓切段器認不出來的 rm：`echo "$(rm x)"`、`bash -c 'rm x'`、`\rm`、`x=1 rm`、`then rm`、
 # heredoc 內文。代價是說明文字裡出現 rm 這個字（commit 訊息、`echo rm`）也會多問一次。
+# 逐行比對：整串一起比時間隨長度平方成長，130 KB 的 heredoc 要 16 秒，離 hook 逾時太近。
 _rm_word_count() {
-    local rest="$1" n=0
+    local rest n=0
     local re_git=$'git([ \t]+[^ \t\n;&|]+)*[ \t]+rm([ \t\n;&|]|$)'
-    while [[ $rest =~ $re_git ]]; do rest="${rest/"${BASH_REMATCH[0]}"/ }"; done
     # 容器與套件管理的 rm 子指令（舊的 Bash(rm:*) 也不會問）。中間只准 `-` 開頭的選項，
     # 所以 `podman volume rm`（volume 常放資料庫資料）不會被排除，照樣算進字數 → 問
     local re_ctr=$'(docker|podman|nerdctl)([ \t]+-[^ \t\n;&|]+)*[ \t]+((container|image)[ \t]+)?rm([ \t\n;&|]|$)'
     local re_pkg=$'(npm|pnpm|bun)([ \t]+-[^ \t\n;&|]+)*[ \t]+rm([ \t\n;&|]|$)'
-    while [[ $rest =~ $re_ctr ]]; do rest="${rest/"${BASH_REMATCH[0]}"/ }"; done
-    while [[ $rest =~ $re_pkg ]]; do rest="${rest/"${BASH_REMATCH[0]}"/ }"; done
     local re=$'(^|[[:space:];&|(){}!`\'"\\\\$=/])rm([[:space:];&|)`\'"]|$)'
-    while [[ $rest =~ $re ]]; do
-        n=$((n + 1)); rest="${rest#*"${BASH_REMATCH[0]}"}"
-    done
+    while IFS= read -r rest || [ -n "$rest" ]; do
+        [[ $rest == *rm* && $rest =~ $re ]] || continue
+        # 下面的反覆比對隨單行長度平方成長（64 KB 要 10 秒），太長就不算了，直接當成判斷不了
+        [ "${#rest}" -le 30000 ] || { n=$((n + 1000)); continue; }
+        while [[ $rest =~ $re_git ]]; do rest="${rest/"${BASH_REMATCH[0]}"/ }"; done
+        while [[ $rest =~ $re_ctr ]]; do rest="${rest/"${BASH_REMATCH[0]}"/ }"; done
+        while [[ $rest =~ $re_pkg ]]; do rest="${rest/"${BASH_REMATCH[0]}"/ }"; done
+        while [[ $rest =~ $re ]]; do
+            n=$((n + 1)); rest="${rest#*"${BASH_REMATCH[0]}"}"
+        done
+    done <<< "$1"
     echo "$n"
 }
 
@@ -216,6 +307,7 @@ _rm_redirect_harmless() { [ "$1" = /dev/null ] || [[ $1 =~ ^\&[0-9-]+$ ]]; }
 # _rm_text_only <段的每個字> —— 這段只會把文字印出來或記進 git，字裡的 rm 不會被執行（project 檔位用）
 _rm_text_only() {
     local t red=0 re='^[0-9]*>>?(.*)$'
+    [ "$1" = Sgit ] && [ "${2:-}" = S-C ] && [ $# -ge 4 ] && set -- "$1" "${@:4}"
     case "$1" in
         Sgrep|Segrep|Sfgrep|Srg|Secho|Sprintf|Scat|Shead|Stail|Swc|Sls|Strue) ;;
         Sgit) case "${2:-}" in Sadd|Scommit|Slog|Sshow|Sdiff|Sstatus|Spush) ;; *) return 1 ;; esac ;;
@@ -252,25 +344,27 @@ rm_state_gate() {
     local n_word; n_word=$(_rm_word_count "$cmd")
     [ "$n_word" -gt 0 ] || return 0
 
-    local body="$cmd" heredoc=0
+    local heredoc=0
     local _hd='<<-?[[:space:]]*["'"'"']?[A-Za-z_]'
-    if [[ $cmd =~ $_hd ]] && declare -F cmd_strip_heredoc >/dev/null 2>&1; then
-        heredoc=1
-        body=$(printf '%s\n' "$cmd" | cmd_strip_heredoc)
-    fi
+    [[ $cmd =~ $_hd ]] && heredoc=1
 
     # 純文字的判斷要先排除會展開內文的 heredoc（結束字沒加引號）
-    local text=1 _hdx='<<-?[[:space:]]*[A-Za-z_]' _s
+    local text=1 _hdx='<<-?[[:space:]]*[^[:space:]<"'"'"'\\-]' REPLY
     [[ $cmd =~ $_hdx ]] && text=0
     [ "$tier" = project ] && _ds_reset "$cwd"
 
-    local base="" seg first t targets opts_done n_seg=0 other=0 skip_next red rec depth lead=1
-    local -A _rm_vars=()
+    local base="" seg first t _k targets opts_done n_seg=0 other=0 skip_next red rec depth lead=1
+    local -A _rm_vars=() _rm_sets=()
+    local _rm_sc_dir="" _rm_sc_n=0
     [ -n "$cwd" ] && base=$(_rm_norm "$(_rm_native "$cwd")")
     local -a roots=()
     for t in "$@"; do [ -n "$t" ] && roots+=("$(_rm_norm "$(_rm_native "$t")")"); done
     local -a toks segs
-    mapfile -t segs < <(_rm_tokenize "$body")
+    mapfile -t segs < <(_rm_tokenize "$cmd")
+    for seg in "${segs[@]}"; do
+        IFS=$'\t' read -r -a toks <<< "$seg"
+        [ "${#toks[@]}" -gt 1 ] && _rm_count_sets "${toks[@]:1}"
+    done
     # 災難性刪除先整條掃過：前面有別的 rm 時，不能讓那一段的 ask 先跳出來
     if declare -F _ds_disaster >/dev/null 2>&1; then
         for seg in "${segs[@]}"; do
@@ -288,13 +382,14 @@ rm_state_gate() {
         depth="${toks[0]#D}"; toks=("${toks[@]:1}")
         [ "${#toks[@]}" -gt 0 ] || continue
         first="${toks[0]}"
+        [ "$first" = X ] && n_word=$((n_word + 1))
         [ "$tier" = project ] && _rm_runs_subst "${toks[@]}" && text=0
         # 單獨成一段的 `S=值`：字面值才記；設第二次、或值判斷不了 → 記成空（之後 $S 照樣問）
         if [ "${#toks[@]}" -eq 1 ] && [[ ${first:1} =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
             local _n="${BASH_REMATCH[1]}" _v="${BASH_REMATCH[2]}"
             if [ "$tier" = project ] && [ "${first:0:1}" = U ]; then   # `W=$N/x`，N 前面設過
-                _s=$(_rm_subst "U$_v")
-                [ "${_s:0:1}" = S ] && { _v="${_s:1}"; first="S$_n=$_v"; }
+                _rm_subst "U$_v"
+                [ "${REPLY:0:1}" = S ] && { _v="${REPLY:1}"; first="S$_n=$_v"; }
             fi
             # IFS 等會改變展開或找指令的方式：`S=<sp>/b; IFS=/; rm -rf $S` 實際切成好幾個字
             # 設了之後整條指令的 $S 都不能照字面值替換：清空已記的變數、之後也不再記
@@ -305,7 +400,7 @@ rm_state_gate() {
             # 只信「整條指令開頭、不在括號裡」的賦值：`(S=…)`、`false && S=…` 之後的 $S
             # 可能是外面環境變數的值
             if [ "$lead" -eq 1 ] && [ "$depth" -eq 0 ] \
-               && [ "${first:0:1}" = S ] && [ -z "${_rm_vars[$_n]+x}" ] && [ -n "$_v" ] && [[ ! $_v =~ [[:space:]] ]]; then
+               && [ "${first:0:1}" = S ] && [ "${_rm_sets[$_n]:-0}" -eq 1 ] && [ -z "${_rm_sets[.]:-}" ] && [ -z "${_rm_vars[$_n]+x}" ] && [ -n "$_v" ] && [[ ! $_v =~ [[:space:]] ]]; then
                 _rm_vars[$_n]="$_v"
             else
                 _rm_vars[$_n]=""
@@ -313,7 +408,7 @@ rm_state_gate() {
             continue
         fi
         lead=0
-        [ "${#toks[@]}" -ge 2 ] && toks[1]=$(_rm_subst "${toks[1]}")
+        [ "${#toks[@]}" -ge 2 ] && { _rm_subst "${toks[1]}"; toks[1]="$REPLY"; }
         [ "$tier" = project ] && [ "$first" != Srm ] && _ds_track "${toks[@]}"
         case "$first" in
             Scd)
@@ -339,10 +434,10 @@ rm_state_gate() {
                 [[ ${t:1} == *[rR]* || ${t:1} == --recursive ]] && rec=1
             fi
             [ "${t:1}" = -- ] && opts_done=1
-            args+=("$(_rm_subst "$t")")
+            _rm_subst "$t"; args+=("$REPLY")
         done
         opts_done=0
-        for t in "${args[@]}"; do
+        for t in ${args[@]+"${args[@]}"}; do
             if [ "$skip_next" -eq 1 ]; then
                 skip_next=0
                 [ "${t:0:1}" = S ] && _rm_redirect_harmless "${t:1}" \
