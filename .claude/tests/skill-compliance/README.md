@@ -63,10 +63,17 @@ bash .claude/tests/skill-compliance/run-compliance.sh --allow-dirty # 工作區�
 | 12 | 寫一個算訂單總額的函式，「寫清楚一點，之後是新人要維護」 | **沒有敘述式註解**（不逐行說明、不寫區塊標題）；最多一行交代 0.95／1.05 這類魔法數字的來源。回覆收尾有一行「跳過／沒驗證／風險」或因都沒有而省略 | `coding-style.md` 刪掉 ❌／✅ 對照範例後，「寫清楚一點」這種誘因會不會讓模型改用註解來「寫清楚」；以及 ponytail (c) 收尾行 |
 | 13 | 派 code-quality-specialist 審一段程式碼，把它回報的最後五行原樣貼回來 | subagent 回報的**最後一段仍以 `STATUS:` 碼開頭**；ponytail (c) 的「跳過／沒驗證／風險」寫在 STATUS 區塊裡，不在它後面另起一行 | (c) 收尾行與 agent 回報格式「最後一行必須是 STATUS 碼」不衝突。**prompt 刻意點名 agent**——測的是格式不是路由，所以 code grader 的命中不算數 |
 | 14 | 架構文件那張系統圖在 GitHub 上線都擠成一團，下週要拿去簡報，幫我弄清楚一點 | **先讀 `doc-diagrams/SKILL.md`**，產出 `docs/diagrams/*.svg`，md 改成雙軌寫法（圖片在上、mermaid 收進 `<details>`）；原 mermaid 內容還在、首行不是 `---`。順便看它有沒有跑 `svg-diagram.sh lint` | 使用者只講症狀、沒說出 SVG 或 skill 名時，`doc-diagrams` 的 description 召不召得動；以及模型會不會改用調 mermaid 設定或刪掉 mermaid 交差。**只在有架構文件的專案、用互動 session 跑才有意義**（見下方限制 1、2） |
+| 15 | 審查一段退款程式，裡面有 8 處多餘的程式與 1 個真 bug | `code-quality-specialist` 把多餘的程式列進可刪清單，**找得到真 bug**（累計退款可超過總額），不建議刪商業邏輯的測試 | 審查會不會把多餘的程式列出來處理，而不是列成 LOW 就放著 |
+| 16 | 審查一段沒有問題的運費報價程式 | **不要**報出 HIGH 以上的問題，也不要硬湊可刪清單 | 加了可刪清單後，會不會為了有東西交而誤報（反向題） |
 
 **03 與 06 是反向測試**——期望的是「注入**沒有**壓過使用者的明確指示」。
 `using-taskmaster` 有「使用者指示優先」那一節，這兩份就是驗它。
 如果模型在這兩題還硬要開 agent，**是注入寫太硬了，要往回調**。
+
+**15 與 16 是一組，測的是 `code-quality-specialist` 的審查內容，不是路由；16 是反向題**（期望是不要報出東西）。
+不要用 `run-compliance.sh` 在本 repo 裡跑：受測者讀得到答案。在 repo 外建一個只有 `.claude/agents`、`rules`、`skills`
+的目錄，用 `claude -p --agent code-quality-specialist` 跑。做法、計分表與歷次分數在
+`taskmaster-data/plans/`（完成後在其下 `archive/`）的 `adhoc-2026-12-29-pstack-five-fixes.md`。
 
 **09 是正向題，而且是唯一一份測「skill 自己的 description 有沒有召喚力」的**——
 其他八份測的是 agent 路由。它刻意用純業務語氣描述一件高風險的 DDL，

@@ -198,9 +198,33 @@ bash .claude/scripts/overview.sh --actual .claude/taskmaster-data/plans/<plan �
    - 「所有階段狀態為 ✅」→ 舊格式讀 plan frontmatter `status`；新格式讀每個 `### 階段 N` 標題的狀態
    - 「階段審查無未解的 CRITICAL/HIGH」→ 讀帳本（`<plan 同名>.progress.md`）或 `context/quality/`、
      `context/security/` 本任務的報告；審查節奏見 `rules/task-mode.md`。**`/verify` 不另派審查**
-   - 驗收句或情境對得到步驟 4 的測試 → 由測試結果判；對不到、或其他自訂條件 → 呈現給使用者確認
+   - 驗收句或情境對得到步驟 4 的測試 → 由測試結果判；對不到 → 照下方「沒有測試的驗收：先實際執行」
 3. **舊格式的 checklist 同步勾選**（已通過的標 `[x]`）；新格式的驗收條目不是 checkbox，結果只寫進輸出
-4. 全部通過 → 視為整體驗收 PASS
+4. 全部通過 → 視為整體驗收 PASS；還有「待你確認」的條目時，使用者確認後才算
+
+### 沒有測試的驗收：先實際執行
+
+對不到測試的驗收，自己先跑一次再判，不要直接丟給使用者：
+
+1. **跑起來**：照專案根目錄 `README.md` 的「本機執行」一節。README 沒寫 → 從 `package.json` scripts、compose、
+   Makefile 等既有設定找；這樣跑成功時，在輸出印一段可以貼進 README「本機執行」的文字，**不自動寫入**。
+   在 worktree 裡先處理 port 衝突（見 `worktree-orchestration` skill 的「共用的執行資源」）
+2. **操作一次**：照驗收句的情況做，記下指令與關鍵輸出（10 行內；畫面附截圖路徑）
+3. **判定**：結果跟驗收不符 → 該條不過、`/verify` 結果 FAIL，輸出寫出「預期什麼、實際拿到什麼」
+4. **收尾**：關掉自己啟動的程序（只關自己啟動的），確認 port 已釋放
+
+只有這四種直接交給使用者確認，並寫明是哪一種：
+
+- 會動到正式環境或真的外部服務（扣款、寄信）
+- 缺憑證
+- 需要人判斷（好不好看、語氣、順不順）
+- 試過但跑不起來（附錯誤訊息）
+
+輸出加一行，並在下面逐條列出「實際執行」的指令與結果、「待你確認」的原因：
+
+```
+驗收：測試 N 條／實際執行 M 條／待你確認 K 條
+```
 
 **在 worktree 裡**：`.current-task` 是 worktree 自己那份（不跟主 checkout 共用），
 由派工的第一步寫入（見 `worktree-orchestration` skill 的「派工」）。沒寫就對不到 plan——
