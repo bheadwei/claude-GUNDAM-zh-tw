@@ -90,8 +90,7 @@ severity: high | medium | low
 **`files:` 不是裝飾**——`pre-tool-use.sh` 的坑閘門靠它比對：下次任何人或 agent 要寫入
 命中的檔案，會被擋一次並看到這份紀錄。留空或寫錯 = 永遠不會被觸發，等於沒寫。
 
-寫完後檢查一件事：**這個坑能不能用 regex 或測試表達？** 能的話優先升級成機器保證
-（加測試，或在 `pre-tool-use.sh` 加規則），文件留給判斷題。
+寫完後看能不能改成檢查，做法見 `.claude/context/learned/README.md`「重複的錯改成檢查」。
 
 ## 流程
 
