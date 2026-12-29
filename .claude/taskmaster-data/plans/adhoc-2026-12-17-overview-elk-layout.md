@@ -4,7 +4,7 @@ slug: "overview-elk-layout"
 created: "2026-12-17"
 updated: "2026-12-29"
 status: "🔄 進行中"
-current_phase: 4
+current_phase: 5
 mode: "standard"
 files:
   - ".claude/scripts/overview.sh"
@@ -135,7 +135,7 @@ flowchart LR
   - 現行頁面（沒有 ELK）載入 D2 → `mods` 為 40、`edges` 為 52、`through` ≥ 1（尺量得到現況的問題）
 - **注意**：`qa-check.js` 不改：它的七項是「全部 0 才過」的人工審閱清單，線的指標另放一支，免得退路版面在人工審閱時永遠紅。D1／D2／D3 用 jq 現造，不跑 `gen-large.sh`＋`overview.sh`（Windows 上會慢到不能用）
 
-### 階段 4: 主地圖改用 ELK 排版（含退路與快取） 🔄
+### 階段 4: 主地圖改用 ELK 排版（含退路與快取） ✅
 - **依賴**：階段 2, 3
 - [ ] `index.html`：`<script src="elk.bundled.js"></script>` 放在 `data.js` 之前（classic script；頁首註解補一行「排版用 elkjs 0.12.2（EPL-2.0，授權檔 elkjs-LICENSE.md）；沒有這個檔時退回 overview.sh 的 pos 版面」）。照原型 `index-elk.html`（`tools/make-elk.js` 的三處替換）實作：`layout()` 末尾建 ELK 圖（群組當 compound node、`hierarchyHandling: INCLUDE_CHILDREN`、`edgeRouting: ORTHOGONAL`、`direction: RIGHT`、寬高沿用 `measure()`）、群組內 spacing 在**每個群組節點的 layoutOptions 各設一次**、`draw()` 的主地圖連線改畫 ELK 折線（`stroke-linejoin:round`）；拿不到 ELK 結果的線退回 `edgePath()` — 驗證：`bash .claude/hooks/tests/run-tests.sh 線不穿框`
 - [ ] 非同步：先用 `pos` 版面畫，ELK 算完再重畫。快取鍵 = 模組 id／群組／寬高＋連線 from/to＋群組順序；鍵相同直接套快取（同步、不閃）、不再呼叫 `layout()`；算到一半資料又變 → 舊結果丟掉、只套最新鍵的結果
@@ -158,12 +158,13 @@ flowchart LR
   - `check-counts.sh` 的專案圖解守門照綠（≤ 128KB、沒有外部網址、沒有 module script、token 區外沒有 hex）
 - **注意**：headless chrome 的 `--virtual-time-budget` 要夠 ELK 跑完（實測 D2 規模約 300ms 實際時間），斷言前等 `data-layout` 變成 `elk`／`fallback`，不要用固定延遲。原型裡 ELK 算完就 `fitted = false` 重縮放，會打壞既有「換 data.js 縮放不變」的測試——這就是上面「沒動過視圖才重新縮放」那條的由來。既有 chrome 測試（約 3545 行、6329 行）只複製 `index.html`，會走退路版面，照舊會過
 
-### 階段 5: 版面調校——位置穩定、群組順序、循環線、箭頭間距 ⏳
+### 階段 5: 版面調校——位置穩定、群組順序、循環線、箭頭間距 🔄
 - **依賴**：階段 4
 - [ ] 位置穩定：先用實際框高（框高隨本次改動檔數變，最多 6 列＋「還有 N 個」）。layered 的分層與同層排序只看圖的結構與輸入順序，框高只影響 y 與走線通道，預期層與順序不變；量出來不成立 → 改成「給 ELK 的高度固定取 6 列滿的高度、畫的時候用實際高度」，並把量到的位移寫進「發現與決策」
 - [ ] 群組順序：試 `elk.layered.considerModelOrder.strategy`（`NODES_AND_EDGES`／`PREFER_EDGES`）與 `considerModelOrder.components`；ELK 圖的 children 依 `d.groups` 順序、群組內依 `d.modules` 順序放入
 - [ ] 循環：同一對模組雙向的兩條線合成一條、兩端都畫箭頭（`marker-start` 用反向的箭頭 marker）；`data-from`／`data-to` 照第一條（圖例篩選的變淡判斷在約 704 行，兩端都看，對合併線一樣成立，不用改）；右側欄等讀 `D.edges` 的地方不動，合併只發生在繪製。三個以上的循環試 `elk.layered.cycleBreaking.strategy`（`GREEDY`／`DEPTH_FIRST`／`MODEL_ORDER`），挑全圖外框最小、且 edge-check 六項仍為 0 的那個
 - [ ] 整張圖太寬：階段 4 的 D4 在 1440 寬開頁只能縮到 17%，字看不見、上下大片空白。試 `elk.aspectRatio`、群組換行（`elk.layered.wrapping.strategy`）或 `direction: DOWN`，挑開頁縮放倍率最大、且 edge-check 除 `crossings` 外仍為 0 的；各選項的倍率記進「發現與決策」
+- [ ] 階段 4 審查的 4 點：地圖沒顯示時（或 Ctrl／Cmd 加 +／-）按鍵不可算「動過視圖」；補「回全圖後自動縮放」與「拖曳後重排不縮放」的測試；按著滑鼠時算完、接著拖動畫面不跳；重排期間沿用上一版座標，不先閃回舊版面（還沒有上一版時才用舊版面）
 - [ ] 箭頭擠：同一個框進很多線時試 `elk.layered.mergeEdges: true`（同側入口合成一點），或加大 `elk.spacing.edgeEdge`；挑能過下面那條驗收、全圖外框較小的
 - [ ] `run-tests.sh`「線不穿框」節：D3 案例＋穩定性案例（同一頁換兩份 data.js 比座標）＋無互連群組案例 — 驗證：`bash .claude/hooks/tests/run-tests.sh 線不穿框`
 - **預估**：3h
@@ -175,6 +176,9 @@ flowchart LR
   - a→b→c→a 三角循環 → edge-check 六項為 0，全圖外框的寬、高各不超過「同一份資料拿掉 c→a」的 1.3 倍
   - 模組 hub 有 10 條線進入 → 進入 hub 的箭頭端點兩兩距離 ≥ 12px（箭頭寬 7×1.6≈11.2px），或全部落在同一點（合併入口）
   - 同一群組、同一層的兩個模組框 → 上下間距 ≥ 36px（群組內 spacing 有生效）
+  - D2、D4 在 1440 寬開頁 → 全圖縮放倍率不低於退路（舊）版面的倍率
+  - 停在現況分頁按 +／- 或 Ctrl + - 後切到地圖 → 所有群組都在畫面內
+  - 資料變動導致重排 → 新版面算完前，模組座標維持上一版 ELK 的座標
   - D3 → edge-check 六項都是 0；D4 → `crossings` 以外五項是 0，`crossings` 不高於階段 4 完成時的數字
 - **注意**：1.3 倍、12px、36px 是規劃時的門檻；實測證明不合理要調，把新值與理由寫進「發現與決策」再改驗收，不要悄悄放寬。選項名稱已在 0.12.2 的 `elk.bundled.js` 裡確認存在，行為沒有查文件，以實測為準
 
@@ -219,3 +223,5 @@ flowchart LR
 - 2026-12-29 尺原本量不到「線疊在同一水平線」→ 加 `edgeOverlap`。現行版面基準（through／crossings／edgeOverlap）：D1 0／0／0、D2 59／59／1、D3 78／60／4、D4 79／96／9；框重疊都是 0
 - 2026-12-29 尺再加 `loose`（線端沒接在自己的框上）：線整條畫到空白處時其他項目全是 0，ELK 的座標換算錯了會漏掉
 - 2026-12-29 階段 4 的測試把 `/tmp` 寫滿（42GB）：`cc_pad` 補到 100000 bytes，index.html 超過後變成負數，`head -c` 不會停。已修，見 `context/learned/2026-12-29-head-c-negative-fills-disk.md`
+- 2026-12-29 階段 4 量測：D1–D3 六項全 0；D4 `crossings` 62（舊版面 96）、其餘 0。`index.html` 97,705 → 101,924 bytes（低於 112KB）
+- 2026-12-29 「現況分頁」節的 3 個真伺服器案例在這台 VM 失敗或卡住，與地圖無關：改動前的版本一樣卡，連只有一行字的頁面用 Chrome 158 `--headless=new --virtual-time-budget` 開 `http://127.0.0.1` 也 4 次都卡住。這 3 項看 CI

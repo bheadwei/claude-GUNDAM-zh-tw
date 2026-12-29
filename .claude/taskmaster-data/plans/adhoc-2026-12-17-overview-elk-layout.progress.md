@@ -26,3 +26,8 @@
 - 2026-12-29 15:54 派工 implementer（sonnet）｜BASE=1c684a6
 - 2026-12-29 15:56 階段 3 審查 R2 通過（規格 ✅ 品質 ✅）｜範圍=2bd95fb..1c684a6
 - 2026-12-29 16:19 implementer 被主模型停掉：既有測試 cc_pad 遇到 index.html 超過 100000 bytes 會無限寫檔，塞滿磁碟。主模型修掉（該節 41/0），再讓同一個 implementer 接著做
+- 2026-12-29 17:19 implementer DONE_WITH_CONCERNS｜commit=f160bc1..a2e26f7｜摘要=主地圖改用 ELK，含退路與快取｜測試=相關 25 節 1254 過 3 敗；3 敗是這台 Chrome 卡住，改動前也一樣
+- 2026-12-29 17:19 階段 4 審查 R1 通過（CRITICAL 0、HIGH 0、MEDIUM 2、LOW 2）｜4 點併入階段 5
+
+## 階段 5: 版面調校
+- 2026-12-29 17:19 派工 implementer（sonnet）｜BASE=a2e26f7
