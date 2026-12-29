@@ -44,7 +44,11 @@
       "Bash(chmod:*)"
     ],
     "deny": [
-      "Bash(sudo:*)"
+      "Bash(sudo:*)",
+      "Bash(rm -rf /)",
+      "Bash(rm -rf ~)",
+      "Bash(rm -fr /)",
+      "Bash(rm -fr ~)"
     ]
   },
   "statusLine": {

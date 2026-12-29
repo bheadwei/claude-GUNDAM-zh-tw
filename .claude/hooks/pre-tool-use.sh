@@ -15,8 +15,9 @@
 #      git-backup-gate（destructive 操作前 HEAD 必須有 backup/* tag 指著）
 #   6. 整套測試閘門（Bash／PowerShell，只在 worktree）—— 沒帶路徑的 pytest／vitest／jest、
 #      不帶參數的 hooks/tests/run-tests.sh 擋一次，指向 testing-standards「執行測試」（lib/full-suite-gate.sh）
-#   7. rm 權限（Bash）—— 只刪 hook 狀態檔 → allow，其他 rm → ask（lib/rm-state-gate.sh；
-#      取代 settings.json 的 `ask: Bash(rm:*)`，理由見該檔檔頭）
+#   7. 刪除範圍（Bash／PowerShell）—— 只刪 hook 狀態檔 → allow，其他 rm → ask（lib/rm-state-gate.sh；
+#      取代 settings.json 的 `ask: Bash(rm:*)`，理由見該檔檔頭）；find -delete 與 Remove-Item
+#      刪專案外 → ask，遞迴刪根目錄／家目錄 → deny（lib/delete-scope.sh）
 #   8. 輕量 log
 #
 # 逃生門（任一成立即完全不攔）：
@@ -32,7 +33,7 @@
 #   GIT_BACKUP_GATE=off  只關 backup tag 閘門
 #   BRANCH_SWITCH_GATE=off  只關分支切換閘門
 #   FULL_SUITE_GATE=off  只關整套測試閘門
-#   RM_STATE_GATE=off    只關 rm 權限判斷（rm 改走 Claude Code 原本的流程）
+#   RM_STATE_GATE        刪除要不要問：strict（預設）／project（專案內不問）／off，見 guides/WORKFLOW.md
 
 set -u
 
@@ -83,14 +84,18 @@ unset _fields
 
 log "$TOOL_NAME ${FILE_PATH:-${COMMAND:0:60}}"
 
-# rm 權限（lib/rm-state-gate.sh）。逃生門出口也要先跑它：它取代的是 settings.json 的
+# 刪除範圍（lib/rm-state-gate.sh、lib/delete-scope.sh）。逃生門出口也要先跑它：它取代的是 settings.json 的
 # ask 規則，那條規則不受 TASKMODE_GATE／.suggest-mode 影響——為了關建議注入跑
 # `/suggest-mode off`，不該順便關掉刪程式碼前的確認。它自己的開關是 RM_STATE_GATE。
 rm_gate() {
-    [ "$TOOL_NAME" = "Bash" ] && [ -n "$COMMAND" ] || return 0
+    case "$TOOL_NAME" in Bash|PowerShell) ;; *) return 0 ;; esac
+    [ -n "$COMMAND" ] || return 0
     declare -F cmd_strip_heredoc >/dev/null 2>&1 || source "$HOOK_HOME/lib/cmd-segments.sh" 2>/dev/null || true
     source "$HOOK_HOME/lib/rm-state-gate.sh" 2>/dev/null || true
-    if declare -F rm_state_gate >/dev/null 2>&1; then
+    source "$HOOK_HOME/lib/delete-scope.sh" 2>/dev/null || true
+    if declare -F delete_gates >/dev/null 2>&1; then
+        delete_gates "$TOOL_NAME" "$COMMAND" "$CWD" "$WORK_ROOT" "$MAIN_ROOT"
+    elif [ "$TOOL_NAME" = Bash ] && declare -F rm_state_gate >/dev/null 2>&1; then
         rm_state_gate "$COMMAND" "$CWD" "$WORK_ROOT" "$MAIN_ROOT"
     fi
 }

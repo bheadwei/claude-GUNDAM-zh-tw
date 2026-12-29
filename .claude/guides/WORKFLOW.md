@@ -225,7 +225,7 @@ PreToolUse 閘門攔截（.current-task-mode 不存在）
 |---|---|---|
 | Session 開始 | `session-start.sh` | **注入 `using-taskmaster`（強制委派指令）**、時間歸檔、模板偵測、log 輪替、jq 健檢、專案圖解沒產過就在背景補產 |
 | 你送出訊息 | `user-prompt-submit.sh` | 依關鍵字路由：任務模式、**該委派哪個 agent（含 `subagent_type`）**、該載入哪個 skill |
-| 我要寫檔/跑 Bash | `pre-tool-use.sh` | **任務模式閘門**、**坑閘門**、模式檔 TTL 過期清除、裸 `cd` 攔截 |
+| 我要寫檔/跑 Bash | `pre-tool-use.sh` | **任務模式閘門**、**坑閘門**、模式檔 TTL 過期清除、裸 `cd` 攔截、**刪除範圍**（專案外要問，見下方「刪除要不要問」） |
 | Agent 完成 | `post-agent-report.sh` | 把 pending handoff 注入對話，提示接下一棒；**非同步啟動的 agent 記下報告期望，交由延後稽核** |
 | 寫檔後 | `post-write.sh` | 記錄 WBS 變更歷史；**文件影響偵測**（改到 API／schema／對外介面時記進 `.doc-impact` 並提醒一次）；寫 wbs／plan／架構文件或程式碼檔時在背景重產專案圖解（程式碼檔節流 30 秒） |
 | Context 將壓縮 | `pre-compact.sh` | 自動快照 |
@@ -241,7 +241,31 @@ PreToolUse 閘門攔截（.current-task-mode 不存在）
 | `PITFALL_GATE=off` | 只關坑閘門，保留任務模式閘門 |
 | `DOC_SYNC_GATE=off` | 只關文件影響偵測與 `/verify` 的文件關卡 |
 | `REPORT_AUDIT=off` | 只關 agent 報告稽核 |
+| `RM_STATE_GATE=project`／`off` | 放寬或關掉刪除確認，見下方「刪除要不要問」 |
 | `ATTENTION_NOTIFY=off` | 關掉「需要你時的通知」（放使用者層 `~/.claude/settings.json` 的 `env`，見下方小節） |
+
+### 刪除要不要問
+
+由環境變數 `RM_STATE_GATE` 決定，管 Bash 的 `rm`、`find … -delete` 與 PowerShell 的 `Remove-Item`：
+
+| 值 | 專案內 | 專案外、`.git`、別的 worktree、看不懂 | 遞迴刪根目錄／家目錄／整個磁碟 |
+|---|---|---|---|
+| `strict`（預設，沒設定就是它） | `rm` 一律問（hook 狀態檔與 scratchpad 暫存區除外）；`find -delete`、`Remove-Item` 不問 | 問 | 拒絕 |
+| `project` | hook 不問，交給 Claude Code 原本的流程 | 問 | 拒絕 |
+| `off` | 都不管 | 都不管 | 只剩 `settings.json` 的四條規則 |
+
+`project` 是給固定用 **auto mode** 的人：專案內刪什麼由 auto mode 的審查模型判斷，它可能判斷錯，
+所以未 commit 的檔與 `.env` 沒有固定規則保護。一般模式下專案內的 `rm` 仍會照常詢問。
+
+**切換**（由使用者自己改，改完重開 session）：在設定檔最外層加 `"env": { "RM_STATE_GATE": "project" }`。
+
+| 放哪裡 | 影響 |
+|---|---|
+| `.claude/settings.local.json` | 只有這個專案、這台電腦；`update-template` 不會動它 |
+| 模板 repo 的 `.claude/settings.json` | 之後複製或更新到的專案都帶著走 |
+
+不要改在一般專案的 `.claude/settings.json`：下次 `update-template` 會整份蓋掉。想退回就刪掉那一行。
+每次詢問的原因記在 `.claude/logs/hooks.log`（搜尋 `delete gate`），可以拿來判斷該不該換檔位。
 
 ### 坑閘門：同一個坑不踩第二次
 
@@ -550,12 +574,12 @@ toast 本身的設定（`claudeAttention.skipWhenActive`、`sound`、`timeout` �
 
 ```bash
 bash .claude/hooks/tests/run-tests.sh --changed <起點>   # 依改動挑節
-bash .claude/hooks/tests/run-tests.sh                    # 整套 1041 案例
-bash .claude/scripts/check-counts.sh --tests 1041         # 文件計數一致性（數字只能取整套的結果）
+bash .claude/hooks/tests/run-tests.sh                    # 整套 2111 案例
+bash .claude/scripts/check-counts.sh --tests 2111         # 文件計數一致性（數字只能取整套的結果）
 ```
 
 CI（`.github/workflows/template-ci.yml`）會在 push 與 PR 時自動跑整套與計數檢查，
 加上 Windows/Git Bash 的回歸測試、shell 與 PowerShell 語法、copy/update-template 沙箱實跑。
 
-整套 1799 個案例，全綠才算沒破壞閘門；什麼時候跑整套、什麼時候依改動挑，唯一來源是
+整套 2111 個案例，全綠才算沒破壞閘門；什麼時候跑整套、什麼時候依改動挑，唯一來源是
 `commands/verify.md` 步驟 4。詳見 `.claude/hooks/tests/README.md`。
