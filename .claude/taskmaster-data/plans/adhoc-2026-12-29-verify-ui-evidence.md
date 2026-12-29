@@ -4,7 +4,7 @@ slug: "verify-ui-evidence"
 created: "2026-12-29"
 updated: "2026-12-29"
 status: "🔄 進行中"
-current_phase: 1
+current_phase: 3
 mode: "standard"
 files:
   - ".claude/skills/e2e-testing/browser-check.md"
@@ -85,13 +85,13 @@ flowchart LR
 | p4 | PR 的畫面證據 | 2 | `.claude/commands/pr.md` | 公開 repo → 只寫步驟與結果，不附圖 |
 | p5 | 正常版與弄壞版實跑 | 3 | `.claude/taskmaster-data/plans/adhoc-2026-12-29-verify-ui-evidence.md` | 弄壞版 FAIL，並寫出預期與實際 |
 
-### 階段 1: 截圖程序收成一份 🔄
+### 階段 1: 截圖程序收成一份 ✅
 - **依賴**：無
 - [x] `plans/INDEX.md` 登記本計畫 — 驗證：`grep -c verify-ui-evidence .claude/taskmaster-data/plans/INDEX.md` → 1
-- [ ] 查 Playwright 官方文件並把查證日期寫進新檔：MCP 的點擊／填表／讀頁面工具名與參數、能否分辨未捕捉例外與一般 console 錯誤、能否指定瀏覽器路徑、兩個 session 同時用會不會搶同一個瀏覽器設定檔 — 驗證：新檔用到的工具名都對得到文件
-- [ ] 新增 `browser-check.md`：從 `ui-builder.md`「截圖驗收」搬來目錄與 `.gitignore`、絕對路徑與每次給 `filename`、啟動方式、CLI 用法、截完用 `Read` 看、收尾；另加「操作」一節（截前 → 操作 → 等結果出現 → 讀內容 → 截後）與一次性腳本。腳本放截圖目錄，不留在專案裡 — 驗證：`grep -n 'ui-screenshots' .claude/skills/e2e-testing/browser-check.md` 有輸出
-- [ ] 同檔寫明：啟動前先看 port 有沒有人用，被占就換 port、不關別人的程式（分配方式指向 `worktree-orchestration`「共用的執行資源」）；確認開到的是自己的頁面；收尾只關自己啟動的程序。沒有 `package-manager.json` 時，能問使用者的跑 `/pm-choose`，不能問的記「未驗證」 — 驗證：人工逐句對照
-- [ ] `ui-builder.md` 只留自己特有的：390／768／1024／1440 逐寬度流程、水平捲軸檢查、動畫三張、「截圖未驗證」回報；`effects.md` 5.1 的「照 `ui-builder.md`①②」改指新檔；`e2e-testing/SKILL.md` 加一行指標 — 驗證：`grep -rn 'ui-builder.md. 的「截圖驗收」' .claude/skills` 無輸出
+- [x] 查 Playwright 官方文件並把查證日期寫進新檔：MCP 的點擊／填表／讀頁面工具名與參數、能否分辨未捕捉例外與一般 console 錯誤、能否指定瀏覽器路徑、兩個 session 同時用會不會搶同一個瀏覽器設定檔 — 驗證：新檔用到的工具名都對得到文件
+- [x] 新增 `browser-check.md`：從 `ui-builder.md`「截圖驗收」搬來目錄與 `.gitignore`、絕對路徑與每次給 `filename`、啟動方式、CLI 用法、截完用 `Read` 看、收尾；另加「操作」一節（截前 → 操作 → 等結果出現 → 讀內容 → 截後）與一次性腳本。腳本放截圖目錄，不留在專案裡 — 驗證：`grep -n 'ui-screenshots' .claude/skills/e2e-testing/browser-check.md` 有輸出
+- [x] 同檔寫明：啟動前先看 port 有沒有人用，被占就換 port、不關別人的程式（分配方式指向 `worktree-orchestration`「共用的執行資源」）；確認開到的是自己的頁面；收尾只關自己啟動的程序。沒有 `package-manager.json` 時，能問使用者的跑 `/pm-choose`，不能問的記「未驗證」 — 驗證：人工逐句對照
+- [x] `ui-builder.md` 只留自己特有的：390／768／1024／1440 逐寬度流程、水平捲軸檢查、動畫三張、「截圖未驗證」回報；`effects.md` 5.1 的「照 `ui-builder.md`①②」改指新檔；`e2e-testing/SKILL.md` 加一行指標 — 驗證：`grep -rn 'ui-builder.md. 的「截圖驗收」' .claude/skills` 無輸出
 - **預估**：Claude 約 2–4 分鐘，不含審查
 - **驗收**：
   - 搜尋 `內容只有 .\*. 的 .\.gitignore`：`browser-check.md` 1 次、`ui-builder.md` 0 次
@@ -100,12 +100,12 @@ flowchart LR
   - `bash .claude/scripts/check-counts.sh` → exit 0
 - **注意**：`effects.md` 的參考網站截圖另有存放目錄 `ui-references/`，只共用操作方式，不要改掉它的路徑
 
-### 階段 2: 接到 /verify 與 /pr ⏳
+### 階段 2: 接到 /verify 與 /pr ✅
 - **依賴**：階段 1
-- [ ] `verify.md`「Plan 驗收標準比對」第 2 點：驗收句寫了「截圖驗收」→ 有測試也走「先實際執行」，只計入「實際執行」 — 驗證：`grep -n '截圖驗收' .claude/commands/verify.md` 有輸出
-- [ ] `verify.md`「沒有測試的驗收：先實際執行」加畫面類分支：結果要在畫面上看到的才算；操作照 `browser-check.md`；判定、張數上限、console、登入照上面「決定」表。其他驗收與沒有前端的專案照舊 — 驗證：該節沒有重述工具名與啟動指令
-- [ ] 同節的輸出：每條列出操作步驟、讀到的內容、前後兩張圖的絕對路徑；worktree 裡加一句「移除 worktree 後圖會一起消失」 — 驗證：附一段輸出範例
-- [ ] `pr.md` 範本與「內容來源」：畫面類預設寫操作步驟＋實際結果。圖不進版控，要附圖由使用者自己拖進 PR，附之前先看圖裡有沒有個資、憑證、內部網址；公開 repo 不附圖 — 驗證：`grep -n '畫面附截圖' .claude/commands/pr.md` 無輸出
+- [x] `verify.md`「Plan 驗收標準比對」第 2 點：驗收句寫了「截圖驗收」→ 有測試也走「先實際執行」，只計入「實際執行」 — 驗證：`grep -n '截圖驗收' .claude/commands/verify.md` 有輸出
+- [x] `verify.md`「沒有測試的驗收：先實際執行」加畫面類分支：結果要在畫面上看到的才算；操作照 `browser-check.md`；判定、張數上限、console、登入照上面「決定」表。其他驗收與沒有前端的專案照舊 — 驗證：該節沒有重述工具名與啟動指令
+- [x] 同節的輸出：每條列出操作步驟、讀到的內容、前後兩張圖的絕對路徑；worktree 裡加一句「移除 worktree 後圖會一起消失」 — 驗證：附一段輸出範例
+- [x] `pr.md` 範本與「內容來源」：畫面類預設寫操作步驟＋實際結果。圖不進版控，要附圖由使用者自己拖進 PR，附之前先看圖裡有沒有個資、憑證、內部網址；公開 repo 不附圖 — 驗證：`grep -n '畫面附截圖' .claude/commands/pr.md` 無輸出
 - **預估**：Claude 約 1–3 分鐘，不含審查
 - **驗收**：
   - 沒有瀏覽器工具、操作不了、或截不到圖 → 該條列「待你確認」並寫原因，不計入「實際執行」
@@ -113,7 +113,7 @@ flowchart LR
   - 沒有畫面類驗收時，不開瀏覽器、不建截圖目錄，輸出仍是原本的 `驗收：測試 N 條／實際執行 M 條／待你確認 K 條`
   - `bash .claude/scripts/check-counts.sh` → exit 0
 
-### 階段 3: 用有畫面的小專案實測 ⏳
+### 階段 3: 用有畫面的小專案實測 🔄
 - **依賴**：階段 2
 - [ ] 確認環境：本 session 有沒有 Playwright MCP、有沒有可用的瀏覽器（見「發現與決策」）。要新增 MCP 設定或下載瀏覽器 → 先問使用者 — 驗證：結果記進「發現與決策」
 - [ ] 在 scratchpad（repo 外）建待辦清單 `app-1`（正常）與 `app-2`（弄壞）：各自 `git init` 只有一個 commit，README 有「本機執行」，帶本分支的 `.claude/commands`、`skills`、`agents`、`rules`，加一份小 plan 與 `.current-task`。目錄名、註解、commit 訊息都不提哪份是壞的 — 驗證：在 `app-2` 搜尋 `壞|broken|bug`（排除 `.claude/`）無輸出
@@ -165,3 +165,6 @@ flowchart LR
 - 2026-12-29 `effects.md` 5.1 也引用 `ui-builder.md` 的截圖步驟，搬移時要一起改，否則會指到不存在的段落
 - 2026-12-29 沒有量到的：`ui-builder` 搬移後沒有實際派一次，只逐條對照文字；登入畫面也沒有實測
 - 2026-12-29 `adhoc-2026-12-29-pstack-five-fixes` 的 `files:` 也有 `verify.md`、`pr.md`，它的改動已在 main，只剩整套驗證，不衝突
+- 2026-12-29 啟動頁面先照 README「本機執行」，要用到 npm 類指令才看 `package-manager.json`：否則 Python 專案會被要求選套件管理器
+- 2026-12-29 Playwright MCP 可用 `--executable-path` 或 `PLAYWRIGHT_MCP_EXECUTABLE_PATH` 指定瀏覽器；階段 3 要改 `.mcp.json` 須先問使用者
+- 2026-12-29 頁面內容已經不符時，即使沒截到圖也判 FAIL；「截不到圖 → 待你確認」只用在沒看到任何不符的情況
