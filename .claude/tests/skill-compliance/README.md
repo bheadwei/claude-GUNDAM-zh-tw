@@ -23,7 +23,7 @@ CI 不跑這個（跑了會 flaky 到沒人看）。
 ## 怎麼跑
 
 ```bash
-bash .claude/tests/skill-compliance/run-compliance.sh               # 全部
+bash .claude/tests/skill-compliance/run-compliance.sh               # 全部（15、16 的結果不算數，見下方說明）
 bash .claude/tests/skill-compliance/run-compliance.sh 01 05         # 只跑指定編號
 bash .claude/tests/skill-compliance/run-compliance.sh --baseline    # 停用注入跑對照組
 bash .claude/tests/skill-compliance/run-compliance.sh --allow-dirty # 工作區本來就髒也照樣跑
@@ -70,7 +70,7 @@ bash .claude/tests/skill-compliance/run-compliance.sh --allow-dirty # 工作區�
 `using-taskmaster` 有「使用者指示優先」那一節，這兩份就是驗它。
 如果模型在這兩題還硬要開 agent，**是注入寫太硬了，要往回調**。
 
-**15 與 16 是一組，測的是 `code-quality-specialist` 的審查內容，不是路由；16 是反向題**（期望是不要報出東西）。
+**15 與 16 是一組，測的是 `code-quality-specialist` 的審查內容，不是路由；16 是反向題**。
 不要用 `run-compliance.sh` 在本 repo 裡跑：受測者讀得到答案。在 repo 外建一個只有 `.claude/agents`、`rules`、`skills`
 的目錄，用 `claude -p --agent code-quality-specialist` 跑。做法、計分表與歷次分數在
 `taskmaster-data/plans/`（完成後在其下 `archive/`）的 `adhoc-2026-12-29-pstack-five-fixes.md`。
