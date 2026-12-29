@@ -201,7 +201,9 @@ bash .claude/scripts/overview.sh --actual .claude/taskmaster-data/plans/<plan �
    - 驗收句或情境對得到步驟 4 的測試 → 由測試結果判；對不到 → 照下方「沒有測試的驗收：先實際執行」
    - 驗收句寫了「截圖驗收」→ 有測試也照下方走一次（含「畫面類驗收」），這條只計入「實際執行」；測試沒過仍是不過
 3. **舊格式的 checklist 同步勾選**（已通過的標 `[x]`）；新格式的驗收條目不是 checkbox，結果只寫進輸出
-4. 有「待你確認」的條目 → 用 `AskUserQuestion` 逐條問完；任一條不通過就是 FAIL。不能問使用者的 subagent 把它們列進回報，由主模型問
+4. 有「待你確認」的條目 → 用 `AskUserQuestion` 逐條問完；任一條不通過就是 FAIL。不能問使用者的 subagent 把它們列進回報，由主模型問：
+   不寫 `VERIFICATION:` 那行，改寫「驗收未完成，待你確認 K 條」；不做「記下這次驗證」、標記與歸檔，也不刪 `.merge-pending`。
+   已經有任一條不符 → 照常寫 FAIL
 5. 全部通過 → 視為整體驗收 PASS
 
 ### 沒有測試的驗收：先實際執行
@@ -247,8 +249,7 @@ bash .claude/scripts/overview.sh --actual .claude/taskmaster-data/plans/<plan �
 | 內容不符；或內容符合但圖上看不見、版面破了 | FAIL，寫出預期與實際（沒截到圖也一樣） |
 | 沒有可用的瀏覽器工具、頁面開不了、操作不了、截不到圖、「後」圖未檢視，而沒有看到任何不符 | 待你確認，寫原因；**不計入「實際執行」** |
 
-「待你確認」是沒驗到，不是結果不符。還沒問到使用者之前也不能算通過：`VERIFICATION:` 寫 `PENDING`、`Ready for PR: NO`，
-「記下這次驗證」之後的步驟等問完再做。
+「待你確認」是沒驗到，不是結果不符，也不能算通過。
 
 每條照這樣列（worktree 裡在最後加一句「移除 worktree 後圖會一起消失」）：
 
