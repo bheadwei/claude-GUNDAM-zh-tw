@@ -731,14 +731,72 @@ fake mv "$NTH"'; "$REAL" "$@"; [ "$n" -ne 1 ] || kill -TERM "$PPID"'
 faked "$P" 0
 check "收到中止訊號 → 說明做到哪裡，不寫新紀錄" '[ "$RC" -ne 0 ] && anywhere "已寫入 4／6" && grep -q "^commit $V1$" "$P/.claude/template.lock"'
 
-echo "▶ 24. 寫入時開程式的次數"
+echo "▶ 24. 寫入期間使用者又存檔"
+late_mv() {  # $1=第幾次搬檔起失敗；第一次搬檔時，後面才輪到的兩個檔被存檔
+    fake mv "$NTH"'; [ "$n" -lt '"$1"' ] || { echo "mv: No space left on device" >&2; exit 1; }
+[ "$n" -ne 1 ] || { echo late >>"'"$P"'/.claude/skills/a/SKILL.md"; echo late >>"'"$P"'/.claude/rules/old.md"; }; exec "$REAL" "$@"'
+}
+restore_commands() { printf '%s\n' "$OUT" | sed -n 's/^.*\(cp -R .*\)$/\1/p'; }
+P="$T/late"; build "$P"; late_mv 99
+faked "$P" 0
+check "還沒輪到的檔被存檔 → 不覆寫、不刪，並列出" '[ "$RC" -eq 0 ] && is "$P/.claude/skills/a/SKILL.md" "a v1
+late" && is "$P/.claude/rules/old.md" "old v1
+late" && in_sec "⚠️  預覽之後" .claude/skills/a/SKILL.md && in_sec "⚠️  預覽之後" .claude/rules/old.md && is "$P/.claude/agents/both.md" "both v5"'
+P="$T/late-fail"; build "$P"; late_mv 3
+faked "$P" 0
+eval "$(restore_commands)"
+check "略過之後才寫入失敗 → 照說明還原不會蓋掉剛存的內容" '[ "$RC" -ne 0 ] && anywhere 沒有做完 && is "$P/.claude/skills/a/SKILL.md" "a v1
+late" && is "$P/.claude/rules/old.md" "old v1
+late" && is "$P/.claude/agents/both.md" "both v1"'
+P="$T/future"; build "$P"; touch -t 203801010000 "$P/.claude/agents/both.md"
+yes_run "$P" 0
+check "修改時間在未來、內容沒變的檔 → 照樣更新" '[ "$RC" -eq 0 ] && is "$P/.claude/agents/both.md" "both v5"'
+
+echo "▶ 25. 中斷記號與還原說明"
+P="$T/marker"; install "$V5" "$P"; lock "$V5" "$P"; put "$P/.claude-backups/.unfinished" "$V5"
+run "$P" 1
+check "--dry-run 不清中斷記號" '[ "$RC" -eq 0 ] && [ -f "$P/.claude-backups/.unfinished" ]'
+run "$P" 0
+check "已是最新 → 清掉中斷記號" '[ "$RC" -eq 0 ] && anywhere 已是最新 && [ ! -e "$P/.claude-backups/.unfinished" ]'
+P="$T/two-backups"; build "$P"; files "$P" >"$T/files-before"
+fake mv "$NTH"'; [ "$n" -lt 2 ] || exit 1; exec "$REAL" "$@"'
+fake_date() { printf '#!/usr/bin/env bash\necho %s\n' "$1" >"$T/fake/date"; chmod +x "$T/fake/date"; }
+fake_date 2026-01-01-000001
+faked "$P" 0
+printf '%s\n' "$V5 ../../外面" "$V5 2026-01-01-000009" "$V5 \$(boom)" >>"$P/.claude-backups/.unfinished"
+rm "$T/fake/mv"; fake_date 2026-01-01-000002
+faked "$P" 0
+check "中斷後重跑 → 兩份備份都列出，先新後舊；記號裡不合規格或不存在的不列" '[ "$RC" -eq 0 ] && [ "$(restore_commands | grep -o "2026-01-01-[0-9]*" | tr "\n" " ")" = "2026-01-01-000002 2026-01-01-000001 " ] && ! anywhere 外面 && ! anywhere boom'
+eval "$(restore_commands)"
+rm -f "$P/.claude/commands/new.md" "$P/.claude/agents/merged.md"
+check "依序執行 → 回到第一次更新前的內容" 'files "$P" >"$T/files-after" && cmp -s "$T/files-before" "$T/files-after"'
+P="$T/lock-only"; install "$V1" "$P"; lock "$V1" "$P"
+fake mv "$NTH"'; [ "$n" -lt 4 ] || exit 1; exec "$REAL" "$@"'
+faked "$P" 0; first=$RC
+yes_run "$P" 0
+check "只差版本紀錄沒寫完，重跑 → 仍印出上一份備份的還原方法" '[ "$first" -ne 0 ] && [ "$RC" -eq 0 ] && anywhere 只需要更新版本紀錄 && restore_commands | grep -qF "$(backups "$P")/old/."'
+P="$T/lock-full"; build "$P"
+fake cat 'case "$*" in *lock-next*) head -c 60 "$1"; echo "cat: No space left on device" >&2; exit 1 ;; esac; exec "$REAL" "$@"'
+faked "$P" 0
+check "版本紀錄寫到一半失敗 → 非 0，舊紀錄還在" '[ "$RC" -ne 0 ] && anywhere 沒有做完 && lock "$V1" "$T/once" && cmp -s "$P/.claude/template.lock" "$T/once/.claude/template.lock"'
+P="$T/錢 \$HOME \`x\` it's"; build "$P"; files "$P" >"$T/files-before"
+yes_run "$P" 0
+check "結尾的 --take 指令用單引號包路徑" "printf '%s\n' \"\$OUT\" | grep -F \"gd '\" | grep -qF \"it'\\\\''s'\""
+eval "$(restore_commands)"
+rm -f "$P/.claude/commands/new.md" "$P/.claude/agents/merged.md"
+check "路徑含 \$、反引號、單引號 → 還原指令照貼可用" '[ "$RC" -eq 0 ] && files "$P" >"$T/files-after" && cmp -s "$T/files-before" "$T/files-after"'
+rm "$P/.claude/agents/both.md"
+run "$P" 1
+check "你刪掉的 → 提示可以用 --take 拿回來" 'has_sec 你刪掉的 && printf "%s\n" "$OUT" | grep -A3 "^你刪掉的" | grep -q -- "--take"'
+
+echo "▶ 26. 寫入時開程式的次數"
 P="$T/count2"; install "$V5" "$P"; lock "$V5" "$P"
 : >"$T/mv.log"
 fake mv 'echo x >>"'"$T"'/mv.log"; exec "$REAL" "$@"'
 TEMPLATE="$TB" COMMIT="$VB" faked "$P" 0
 check "同一個資料夾的 25 個檔一次搬完" '[ "$RC" -eq 0 ] && [ -f "$P/.claude/rules/r24.md" ] && [ "$(wc -l <"$T/mv.log")" -eq 2 ]'
 
-echo "▶ 25. 從 gd.sh 回答確認"
+echo "▶ 27. 從 gd.sh 回答確認"
 P="$T/e2e2"; install "$V1" "$P"; lock "$V1" "$P"
 OUT="$(cd "$T" && printf 'y\n' | TMPDIR="$T/tmp" GD_REF="$VE" GD_TEMPLATE="$TPL" "$BASH" "$REPO/scripts/gd.sh" "$P" 2>&1)"; RC=$?
 check "回答 y → 更新完成" '[ "$RC" -eq 0 ] && is "$P/.claude/agents/both.md" "both v5" && grep -q "^commit $VE$" "$P/.claude/template.lock"'

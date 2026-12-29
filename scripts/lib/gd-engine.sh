@@ -9,10 +9,12 @@ set -euo pipefail
 
 die()  { echo "❌ $*" >&2; exit 1; }
 warn() { echo "⚠️  $*" >&2; }
+# 給使用者照貼的指令用
+quote() { printf "'%s'" "$(printf '%s' "$1" | LC_ALL=C sed "s/'/'\\\\''/g")"; }
 
 LOCK=.claude/template.lock
 BACKUPS=.claude-backups
-# 寫入中斷時會留著，裡面是當時要裝的版本
+# 寫入中斷時會留著，裡面是當時要裝的版本與備份位置
 UNFINISHED="$BACKUPS/.unfinished"
 TAB="$(printf '\t')"
 
@@ -124,12 +126,20 @@ read_lock() {
     [ ! -f "$GD_TMP/old-commit" ] || IFS= read -r OLD_COMMIT <"$GD_TMP/old-commit"
 }
 
-# 上次寫到一半中斷時，已經寫好的檔跟舊紀錄對不起來，要靠當時的版本認出來
+# 上次寫到一半中斷時，已經寫好的檔跟舊紀錄對不起來，要靠當時的版本認出來。
+# 每行「commit 編號、那次的備份資料夾名稱」，不可信
 read_unfinished() {
-    local file="$GD_DEST/$UNFINISHED" commit
-    : >"$GD_TMP/unfinished"
+    local file="$GD_DEST/$UNFINISHED" commit run dir
+    : >"$GD_TMP/unfinished"; : >"$GD_TMP/unfinished-runs"
     [ -f "$file" ] && [ -r "$file" ] || return 0
-    LC_ALL=C sort -u "$file" | while IFS= read -r commit; do
+    if [ "$TAKE" = 0 ] && [ ! -L "$GD_DEST/$BACKUPS" ]; then
+        while read -r commit run; do
+            case "$run" in ''|*[!0-9-]*) continue ;; esac
+            dir="$GD_DEST/$BACKUPS/$run"
+            if [ ! -L "$dir" ] && [ ! -L "$dir/old" ] && [ -d "$dir/old" ]; then printf '%s\n' "$run"; fi
+        done <"$file" | LC_ALL=C awk '{ run[NR] = $0 } END { for (i = NR; i; i--) print run[i] }' >"$GD_TMP/unfinished-runs"
+    fi
+    LC_ALL=C cut -d ' ' -f1 "$file" | LC_ALL=C sort -u | while IFS= read -r commit; do
         case "$commit" in ''|*[!0-9a-f]*) continue ;; esac
         [ ${#commit} -eq 40 ] || continue
         tpl_git ls-tree -r --full-tree "$commit" 2>/dev/null || true
@@ -380,7 +390,7 @@ print_preview() {
     echo "專案：$GD_DEST"
     echo "模板版本：$from → $(version_label "$GD_COMMIT")"
     # shellcheck disable=SC2016
-    LC_ALL=C awk -F'\t' -v full="$GD_DRY_RUN" -v extras="$(count_extras)" '
+    TAKE_COMMAND="gd $(quote "$GD_DEST") --take <檔案>" LC_ALL=C awk -F'\t' -v full="$GD_DRY_RUN" -v extras="$(count_extras)" '
         function section(cat, title, foldable,   i, n, dir, dirs, count, order) {
             if (!total[cat]) return
             print title "（" total[cat] " 個）"
@@ -407,6 +417,7 @@ print_preview() {
             section("add", "會新增", 1)
             section("mine", "你改過，保留")
             section("deleted", "你刪掉的，不補回")
+            if (total["deleted"]) print "  不是你刪的（例如被 .gitignore 排除，換電腦後不見）→ 拿回來：" ENVIRON["TAKE_COMMAND"]
             section("kept", "模板已移除但你改過，保留")
             if (n_held) {
                 print "不動，請自己確認（" total["blocked"] " 個）"
@@ -441,6 +452,11 @@ build_lock() {
         ' take="$TAKE" src=lock "$GD_TMP/lock" src=skipped "$GD_TMP/skipped" src=plan "$GD_TMP/plan.tsv" \
             | LC_ALL=C sort -t "$TAB" -k1,1 | LC_ALL=C awk -F'\t' '{ print $2 "  " $1 }'
     } >"$GD_TMP/lock-next"
+}
+
+# 留著的話，之後刻意改回那一版的檔會被當成沒改過
+clear_unfinished() {
+    if [ "$TAKE" = 0 ] && [ ! -L "$GD_DEST/$BACKUPS" ]; then rm -f "$GD_DEST/$UNFINISHED"; fi
 }
 
 lock_writable() {
@@ -515,6 +531,28 @@ untouched() {
     safe_dir "$PARENT" || return 1
     if [ "$1" = add ]; then [ ! -e "$2" ] && [ ! -L "$2" ]
     else [ -f "$2" ] && [ ! -L "$2" ] && [ -r "$2" ]; fi
+}
+
+# 最後一次比對內容之後才存的檔，修改時間會比 STAMP 新。
+# 有些環境的 -nt 只比到秒，所以等到新建的檔確實比 STAMP 新才開始比對
+stamp_now() {
+    local i=0
+    mkdir -p "$RUN/stage"
+    STAMP="$RUN/stage/.stamp"
+    : >"$STAMP"
+    while [ $i -lt 60 ]; do
+        : >"$RUN/stage/.now"
+        if [ "$RUN/stage/.now" -nt "$STAMP" ]; then return 0; fi
+        sleep 0.05
+        i=$((i + 1))
+    done
+}
+
+saved_since_stamp() {
+    [ "$1" -nt "$STAMP" ] || return 1
+    # 修改時間可能本來就在未來，所以再比一次內容
+    [ "$(project_git hash-object --no-filters -- "$1")" \
+        != "$(LC_ALL=C awk -F'\t' -v p="$1" '$2 == p { print $3 }' "$GD_TMP/todo")" ]
 }
 
 # 停在確認那一步時專案可能又改了：跟預覽時不同的移出 todo，記到 skipped
@@ -607,7 +645,7 @@ write_files() {
             move_batch "$last" ${batch[@]+"${batch[@]}"}
             batch=(); last="$dir"
         fi
-        if untouched "$cat" "$p"; then batch+=("$RUN/stage/$p"); else printf '%s\n' "$p" >>"$GD_TMP/skipped"; fi
+        if untouched "$cat" "$p" && { [ "$cat" = add ] || ! saved_since_stamp "$p"; }; then batch+=("$RUN/stage/$p"); else printf '%s\n' "$p" >>"$GD_TMP/skipped"; fi
     done <"$GD_TMP/by-dir"
     move_batch "$last" ${batch[@]+"${batch[@]}"}
 }
@@ -615,7 +653,7 @@ write_files() {
 remove_batch() {
     local p files=()
     for p in "$@"; do
-        if untouched delete "$p"; then files+=("$p"); else printf '%s\n' "$p" >>"$GD_TMP/skipped"; fi
+        if untouched delete "$p" && ! saved_since_stamp "$p"; then files+=("$p"); else printf '%s\n' "$p" >>"$GD_TMP/skipped"; fi
     done
     [ ${#files[@]} -eq 0 ] || rm -f -- "${files[@]}"
 }
@@ -648,13 +686,31 @@ write_lock() {
     mkdir -p .claude
     rm -f "$LOCK.tmp"
     # noclobber：不會跟著符號連結寫出去
-    (set -C; cat "$GD_TMP/lock-next" >"$LOCK.tmp")
+    # bash 3.2 不會因為 ( ) 失敗就停下
+    (set -C; cat "$GD_TMP/lock-next" >"$LOCK.tmp") || die "寫入版本紀錄失敗：$GD_DEST/$LOCK"
     mv -f "$LOCK.tmp" "$LOCK"
 }
 
+# 沒動到的檔留在備份裡，照說明還原時會蓋掉使用者剛改的內容
+drop_skipped_backups() {
+    [ -n "$RUN" ] || return 0
+    LC_ALL=C cat "$GD_TMP/skipped" "$EXTRAS/skipped" \
+        | LC_ALL=C awk -v dir="$RUN/old/" '{ print dir $0 }' >"$GD_TMP/not-backed-up"
+    in_batches "$GD_TMP/not-backed-up" rm -f --
+}
+
 print_restore() {
-    if [ ! -d "$RUN/old" ]; then echo "還原：原有的檔都沒有改到，不需要還原"; return; fi
-    echo "還原：cp -R \"$GD_DEST/$RUN/old/.\" \"$GD_DEST/\""
+    local run dest
+    dest="$(quote "$GD_DEST/")"
+    if [ -n "$RUN" ] && [ -d "$RUN/old" ]; then echo "還原：cp -R $(quote "$GD_DEST/$RUN/old/.") $dest"
+    elif [ -s "$GD_TMP/unfinished-runs" ]; then echo "還原：這次沒有改到原有的檔"
+    else echo "還原：原有的檔都沒有改到，不需要還原"; return; fi
+    if [ -s "$GD_TMP/unfinished-runs" ]; then
+        echo "      上次寫到一半中斷過。要回到更早的內容，再依序執行："
+        while IFS= read -r run; do
+            echo "      cp -R $(quote "$GD_DEST/$BACKUPS/$run/old/.") $dest"
+        done <"$GD_TMP/unfinished-runs"
+    fi
     [ "$HAS_LOCK" = 1 ] || [ ! -e "$LOCK" ] || echo "      再刪掉這次才建立的 $GD_DEST/$LOCK"
     if cat "$GD_TMP/todo" "$EXTRAS/done" | grep "^add$TAB" >/dev/null; then echo "      這次新增的檔不會因此移除"; fi
     print_renamed
@@ -681,7 +737,7 @@ finish() {
     local rc=$?
     set +e
     if [ "$rc" != 0 ] && [ "$PHASE" = prepare ]; then echo "❌ 還沒開始寫入，專案沒有任何變更" >&2; fi
-    if [ "$rc" != 0 ] && [ "$PHASE" = write ]; then print_partial >&2; fi
+    if [ "$rc" != 0 ] && [ "$PHASE" = write ]; then drop_skipped_backups; print_partial >&2; fi
     if [ -n "$RUN" ]; then
         if [ "$PHASE" = prepare ]; then rm -rf "$RUN"; else rm -rf "$RUN/stage"; rmdir "$RUN" 2>/dev/null; fi
     fi
@@ -710,8 +766,9 @@ apply_plan() {
         recheck
         check_writable
         prepare_files
+        stamp_now
         recheck
-        if [ "$TAKE" = 0 ]; then echo "$GD_COMMIT" >>"$UNFINISHED"; fi
+        if [ "$TAKE" = 0 ]; then echo "$GD_COMMIT ${RUN##*/}" >>"$UNFINISHED"; fi
         PHASE=write
         write_files
         delete_files
@@ -720,12 +777,8 @@ apply_plan() {
     fi
     PHASE=write
     write_lock
-    if [ "$TAKE" = 0 ] && [ ! -L "$BACKUPS" ]; then rm -f "$UNFINISHED"; fi
-    if [ -n "$RUN" ] && [ -s "$GD_TMP/skipped" ]; then
-        # 沒動到的檔留在備份裡，照說明還原時會蓋掉使用者剛改的內容
-        LC_ALL=C awk -v dir="$RUN/old/" '{ print dir $0 }' "$GD_TMP/skipped" >"$GD_TMP/not-backed-up"
-        in_batches "$GD_TMP/not-backed-up" rm -f --
-    fi
+    clear_unfinished
+    drop_skipped_backups
     PHASE=done
 }
 
@@ -747,10 +800,10 @@ print_result() {
         echo "⚠️  預覽之後又變動過，這次沒有動："
         LC_ALL=C sort -u "$GD_TMP/skipped" | LC_ALL=C sed 's/^/  /'
     fi
-    [ -n "$RUN" ] || return 0
-    if [ -d "$RUN/new" ]; then
+    [ -n "$RUN" ] || [ -s "$GD_TMP/unfinished-runs" ] || return 0
+    if [ -n "$RUN" ] && [ -d "$RUN/new" ]; then
         echo "兩邊都改的 $(count_plan conflict) 個檔保留你的，新版在 $GD_DEST/$RUN/new/"
-        echo "  要改用模板版：gd \"$GD_DEST\" --take <檔案>"
+        echo "  要改用模板版：gd $(quote "$GD_DEST") --take <檔案>"
     fi
     print_restore
     echo "接下來：重開 Claude Code session 才會用到新版，再到專案執行 /task-status"
@@ -784,6 +837,7 @@ if [ "$GD_DRY_RUN" = 1 ]; then
     exit 0
 fi
 if [ "$CHANGES$LOCK_OUTDATED" = 00 ]; then
+    clear_unfinished
     echo "✅ 已是最新"
     exit 0
 fi

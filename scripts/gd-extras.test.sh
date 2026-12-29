@@ -271,6 +271,13 @@ for at in 1 2 3 4 5; do
     check "第 $at 次搬檔起都失敗 → 說做到哪裡，重跑的結果與一次跑完相同" '[ "$first" -ne 0 ] && printf "%s" "$said" | grep -q 沒有做完 && [ "$RC" -eq 0 ] && files "$P" >"$T/files-again" && cmp -s "$T/files-once" "$T/files-again"'
 done
 
+P="$T/late"; broken "$P"
+printf '#!/usr/bin/env bash\n[ -e "%s" ] || { : >"%s"; echo late >>"%s"; echo late >>"%s"; }\nexec "%s" "$@"\n' \
+    "$T/late-done" "$T/late-done" "$P/.gitignore" "$P/docs/sub.md" "$(command -v mv)" >"$T/fake/mv"
+PATH="$T/fake:$PATH" yes_run "$P" 0
+check "寫入期間才存檔 → 不蓋掉、列出，docs/ 整組不做" '[ "$RC" -eq 0 ] && is "$P/.gitignore" "dist/
+late" && grep -q late "$P/docs/sub.md" && [ -f "$P/$A" ] && [ ! -e "$P/$A2" ] && anywhere "預覽之後又變動過"'
+
 echo "▶ 8. 符號連結與權限"
 if ln -s x "$T/probe" 2>/dev/null && [ -L "$T/probe" ]; then
     P="$T/links"; project "$P"; mkdir "$T/外面"
