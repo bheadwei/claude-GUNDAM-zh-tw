@@ -2,6 +2,8 @@
 # svg-diagram.sh — 找一個 Python 3.7 以上來跑 svg_diagram.py（只用標準庫，不裝套件）
 #
 #   bash .claude/skills/doc-diagrams/scripts/svg-diagram.sh lint <svg>…
+#   bash .claude/skills/doc-diagrams/scripts/svg-diagram.sh stamp <md> <svg>
+#   bash .claude/skills/doc-diagrams/scripts/svg-diagram.sh drift [<md 或目錄>…]
 #
 # exit code 同 svg_diagram.py（0 沒問題、1 有問題、2 用法錯誤），另加 3＝找不到 Python。
 # 環境變數 SVG_DIAGRAM_PYTHON：指定直譯器，指定了就只試它。

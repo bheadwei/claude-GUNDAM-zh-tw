@@ -56,6 +56,13 @@ graph TD
    - 腳本不比對 mermaid：節點與邊有沒有漏畫，還是要對著 mermaid 數一遍
    - 有轉 PNG 的工具（`rsvg-convert`、headless Chromium）就再轉一張用 Read 看
 5. **改 md** 成雙軌寫法，請使用者看圖
+6. **蓋章**，記下這張 SVG 是照哪一版 mermaid 畫的（`/verify` 靠它提醒過期）。重畫後要再蓋一次：
+
+   ```bash
+   bash .claude/skills/doc-diagrams/scripts/svg-diagram.sh stamp docs/<文件>.md docs/diagrams/<檔名>.svg
+   ```
+
+   圖還沒跟上 mermaid 時不要蓋，那會把過期的圖標成一致
 
 ## 維護
 
@@ -78,5 +85,5 @@ graph TD
 
 - `rules.md` — 版面、SVG 技術、結構約定、人工檢查清單
 - `example.svg` — 合格的完整範例
-- `scripts/svg-diagram.sh` — 幾何檢查（只用 Python 標準庫）
+- `scripts/svg-diagram.sh` — `lint` 幾何檢查、`stamp`／`drift` 比對 mermaid 有沒有改過（只用 Python 標準庫）
 - `.claude/skills/project-docs/SKILL.md` — 這份內容該寫進哪份文件

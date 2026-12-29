@@ -1,12 +1,18 @@
-"""檢查照 rules.md 結構約定手寫的 SVG。
+"""檢查照 rules.md 結構約定手寫的 SVG，以及它跟 mermaid 正本有沒有漂移。
 
-用法：svg_diagram.py lint <svg>…
-每個問題一行「<代碼> <元素 id> <說明>」。exit 0 沒問題、1 有問題、2 用法錯誤或讀不到檔。
+用法：
+  svg_diagram.py lint <svg>…             每個問題一行「<代碼> <元素 id> <說明>」
+  svg_diagram.py stamp <md> <svg>        把 md 裡對應 mermaid 的 hash 寫進 SVG
+  svg_diagram.py drift [<md 或目錄>…]    比對 hash，預設掃 docs/；沒有任何配對就不印
+exit 0 沒問題、1 有問題、2 用法錯誤或讀不到檔。
 """
+import hashlib
+import os
 import re
 import sys
 import unicodedata
 from itertools import combinations
+from urllib.parse import unquote
 from xml.parsers import expat
 
 SVG_ROOT = "http://www.w3.org/2000/svg|svg"
@@ -18,6 +24,12 @@ GRID = 4
 FORBIDDEN = ("script", "style", "foreignObject")
 STRUCTURE_CLASSES = ("node", "group", "edge", "label")
 PATH_TOKEN = re.compile(r"[MLHV]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+
+HEADING = re.compile(r"\s{0,3}#{1,6}\s")
+FENCE = re.compile(r"\s*(`{3,}|~{3,})\s*(\w*)")
+SVG_IMAGE = re.compile(r"!\[[^\]]*\]\(\s*<?([^)>\s]+\.svg)>?[^)]*\)", re.IGNORECASE)
+SVG_OPEN_TAG = re.compile(r"""<svg\b(?:[^>"']|"[^"]*"|'[^']*')*>""")
+STAMP = re.compile(r"<!-- mermaid-sha256: ([0-9a-f]*) -->")
 
 
 class Element:
@@ -332,15 +344,122 @@ def lint(root):
                 yield "E-LABEL-OVERLAP", label.name, f"{other.name} 標籤壓到這個元素"
 
 
+class Mermaid:
+    def __init__(self, line):
+        self.line = line
+        self.lines = []
+
+    @property
+    def digest(self):
+        stripped = (line.strip() for line in self.lines)
+        kept = [line for line in stripped if line and not line.startswith("%%")]
+        return hashlib.sha256("\n".join(kept).encode("utf-8")).hexdigest()[:16]
+
+
+def svg_links(markdown_path, text):
+    """回傳 [(SVG 路徑, 該圖片之後、下一個標題之前的第一個 Mermaid 或 None)]。"""
+    folder = os.path.dirname(markdown_path)
+    links = []
+    waiting = []
+    fence = mermaid = None
+    for number_, line in enumerate(text.splitlines(), 1):
+        marker = FENCE.match(line)
+        if fence:
+            if marker and marker.group(1).startswith(fence) and not marker.group(2):
+                fence = mermaid = None
+            elif mermaid:
+                mermaid.lines.append(line)
+        elif marker:
+            fence = marker.group(1)
+            if marker.group(2) == "mermaid":
+                mermaid = Mermaid(number_)
+                for link in waiting:
+                    link[1] = mermaid
+                waiting = []
+        elif HEADING.match(line):
+            waiting = []
+        else:
+            for target in SVG_IMAGE.findall(line):
+                if "://" not in target:
+                    path = os.path.normpath(os.path.join(folder, unquote(target)))
+                    waiting.append([path.replace(os.sep, "/"), None])
+                    links.append(waiting[-1])
+    return links
+
+
+def read_text(path):
+    with open(path, encoding="utf-8", newline="") as handle:
+        return handle.read()
+
+
+def command_stamp(markdown_path, svg_path):
+    svg = read_text(svg_path)
+    wanted = os.path.realpath(svg_path)
+    linked = [mermaid for path, mermaid in svg_links(markdown_path, read_text(markdown_path))
+              if os.path.realpath(path) == wanted]
+    if not linked:
+        print(f"找不到圖片連結：{markdown_path} 裡沒有指到 {svg_path} 的圖片", file=sys.stderr)
+        return 2
+    if linked[0] is None:
+        print(f"找不到 mermaid：{markdown_path} 的圖片連結之後、下一個標題之前沒有 mermaid 區塊", file=sys.stderr)
+        return 2
+    open_tag = SVG_OPEN_TAG.search(svg)
+    if open_tag is None:
+        print(f"{svg_path} 沒有 <svg> 開標籤", file=sys.stderr)
+        return 2
+    comment = f"<!-- mermaid-sha256: {linked[0].digest} -->"
+    if STAMP.search(svg):
+        svg = STAMP.sub(comment, svg, count=1)
+    else:
+        svg = f"{svg[:open_tag.end()]}\n  {comment}{svg[open_tag.end():]}"
+    with open(svg_path, "w", encoding="utf-8", newline="") as handle:
+        handle.write(svg)
+    print(f"已蓋章 {svg_path}")
+    return 0
+
+
+def markdown_files(path):
+    if not os.path.isdir(path):
+        return [path]
+    return sorted(os.path.join(folder, name).replace(os.sep, "/")
+                  for folder, _, names in os.walk(path)
+                  for name in names if name.endswith(".md"))
+
+
+def drift_problem(markdown_path, svg_path, mermaid):
+    if not os.path.isfile(svg_path):
+        return f"MISSING {svg_path} ← {markdown_path} 連到這張圖，但檔案不存在"
+    stamp = STAMP.search(read_text(svg_path))
+    if stamp is None:
+        return f"UNSTAMPED {svg_path} ← 沒有 hash 註解，確認圖跟 mermaid 一致後跑 stamp"
+    if stamp.group(1) != mermaid.digest:
+        return f"DRIFT {svg_path} ← {markdown_path} 第 {mermaid.line} 行的 mermaid 已改，重畫後再 stamp"
+    return None
+
+
+def command_drift(paths):
+    if not paths:
+        paths = ["docs"] if os.path.isdir("docs") else []
+    pairs = [(markdown_path, svg_path, mermaid)
+             for path in paths
+             for markdown_path in markdown_files(path)
+             for svg_path, mermaid in svg_links(markdown_path, read_text(markdown_path))
+             if mermaid is not None]
+    problems = [problem for pair in pairs for problem in [drift_problem(*pair)] if problem]
+    for problem in problems:
+        print(problem)
+    if problems:
+        return 1
+    if pairs:
+        print(f"圖解版本一致：{len(pairs)} 張")
+    return 0
+
+
 def command_lint(paths):
     problems = 0
     for path in paths:
-        try:
-            with open(path, "rb") as handle:
-                data = handle.read()
-        except OSError as error:
-            print(f"讀不到 {path}：{error.strerror}", file=sys.stderr)
-            return 2
+        with open(path, "rb") as handle:
+            data = handle.read()
         try:
             found = list(lint(parse(data)))
         except expat.ExpatError as error:
@@ -360,10 +479,22 @@ def command_lint(paths):
 def main(argv):
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", newline="\n")
-    if len(argv) < 2 or argv[0] != "lint":
-        print("用法：svg-diagram.sh lint <svg>…", file=sys.stderr)
+    command, arguments = argv[0] if argv else "", argv[1:]
+    try:
+        if command == "lint" and arguments:
+            return command_lint(arguments)
+        if command == "stamp" and len(arguments) == 2:
+            return command_stamp(*arguments)
+        if command == "drift":
+            return command_drift(arguments)
+    except OSError as error:
+        print(f"讀不到 {error.filename}：{error.strerror}", file=sys.stderr)
         return 2
-    return command_lint(argv[1:])
+    except UnicodeDecodeError as error:
+        print(f"不是 UTF-8 文字檔：{error}", file=sys.stderr)
+        return 2
+    print("用法：svg-diagram.sh lint <svg>… ｜ stamp <md> <svg> ｜ drift [<md 或目錄>…]", file=sys.stderr)
+    return 2
 
 
 if __name__ == "__main__":

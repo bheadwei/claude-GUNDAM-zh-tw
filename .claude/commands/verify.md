@@ -346,8 +346,8 @@ commit。本輪 ≤4 個合併最多 2 步。**先在 `ROUND_BASE` 跑一次那�
 > 這一節**不依賴** `.current-task`，理由同上方合併關卡：沒有進行中任務時（合完分支直接
 > `/verify`、ad-hoc 修改）清單一樣會累積，放在「任務完成銜接」底下就永遠不會被問到。
 
-四項，**順序固定**。第 1、2 項不另外問，兩項做完印一段摘要：PRD 套回了哪幾條（`ADDED／MODIFIED／REMOVED` ＋編號）
-與 `git diff --stat -- docs/prd.md docs/architecture.md`。第 3 項只印，第 4 項清單非空時問一題。
+五項，**順序固定**。第 1、2 項不另外問，兩項做完印一段摘要：PRD 套回了哪幾條（`ADDED／MODIFIED／REMOVED` ＋編號）
+與 `git diff --stat -- docs/prd.md docs/architecture.md`。第 3、5 項只印，第 4 項清單非空時問一題。
 
 「本任務的 plan」＝`.current-task` 對應的 plan（找法同「Plan 驗收標準比對」）；最後一個合併時是本輪每一份已合併任務的 plan
 （找法同「最後一個合併」第 1 點），每一份各做第 1、3 項。
@@ -437,6 +437,20 @@ fi
 > 建置/型別/lint/測試，從不問文件。這道關卡是唯一會強迫做這個決定的地方。
 >
 > 逃生門：環境變數 `DOC_SYNC_GATE=off`（連偵測一起關）。
+
+### 5. 圖解版本
+
+關係圖另附的 SVG（`doc-diagrams` skill）跟 mermaid 正本還是不是同一版。放在第 4 項之後，因為那一項可能會改到 mermaid。
+
+```bash
+bash .claude/skills/doc-diagrams/scripts/svg-diagram.sh drift
+```
+
+- 沒有輸出（專案沒有這種圖）→ 什麼都不印
+- exit 0、1 → 原樣印出。有 `DRIFT`／`UNSTAMPED`／`MISSING` 時加一行「要重畫就說『把架構圖重畫』」
+- exit 3 → 印一行「略過圖解版本檢查（找不到 Python）」
+
+這一項**不問問題、不擋完成、不改任何檔**。
 
 ## 任務完成銜接
 

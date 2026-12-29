@@ -30,6 +30,34 @@ lint_is() {
     run_case "$1" "$2" "${3:-2}" "$rc" env ${PY:+"SVG_DIAGRAM_PYTHON=$PY"} bash "$WRAP" lint "$FIX/$1.svg"
 }
 
+# 一個 stamp 過的小專案，漂移案例各自複製一份再改
+SVG=docs/diagrams/architecture-containers.svg
+make_project() {
+    mkdir -p "$TMP/base/docs/diagrams"
+    cp "$FIX/ok-text-fits.svg" "$TMP/base/$SVG"
+    printf '%s\n' '# 架構' '' '## 容器圖' '' '![容器圖](diagrams/architecture-containers.svg)' '' '<details>' '' \
+        '```mermaid' 'graph TD' '    a -->|請款| b' '```' '' '</details>' '' '## 其他' > "$TMP/base/docs/architecture.md"
+    (cd "$TMP/base" && in_project stamp docs/architecture.md "$SVG")
+}
+
+in_project() { env ${PY:+"SVG_DIAGRAM_PYTHON=$PY"} bash "$WRAP" "$@"; }
+
+# in_copy <改動指令（在專案根目錄執行）> <svg-diagram.sh 的參數…>
+in_copy() {
+    local dir change=$1
+    shift
+    dir=$(mktemp -d "$TMP/p-XXXXXX") && cp -r "$TMP/base/docs" "$dir" && cd "$dir" || return 99
+    eval "$change" && in_project "$@"
+}
+
+# stamp 兩次後印：SVG 裡的 hash 註解行數、它是否緊接在 <svg> 開標籤的下一行、lint 結果
+stamp_twice() {
+    in_copy : stamp docs/architecture.md "$SVG" || return
+    grep -cE '^ *<!-- mermaid-sha256: [0-9a-f]{16} -->$' "$SVG"
+    sed -n 2p "$SVG" | grep -c 'mermaid-sha256'
+    in_project lint "$SVG"
+}
+
 report() {
     local id rc got line words fail=0
     wait
@@ -98,5 +126,30 @@ lint_is bad-transform-label "E-TRANSFORM l-a-b"
 lint_is bad-transform-outer "E-TRANSFORM e-a-b"
 lint_is bad-no-xmlns "E-XML" 1
 lint_is bad-encoding "E-XML" 1
+
+MD=docs/architecture.md
+make_project
+run_case "stamp 兩次只有一行、緊接 <svg>、仍合格" "已蓋章 $SVG;1;1;OK 0 個問題" 0 0 stamp_twice
+run_case "mermaid 沒改" "圖解版本一致：1 張" 0 0 in_copy : drift
+run_case "指定單一 md" "圖解版本一致：1 張" 0 0 in_copy : drift "$MD"
+run_case "改一條邊的標籤" "DRIFT $SVG ← $MD 第 9 行的 mermaid 已改，重畫後再 stamp" 0 1 \
+    in_copy "sed -i 's/請款/退款/' $MD" drift
+run_case "只加 init 與改縮排不算" "圖解版本一致：1 張" 0 0 \
+    in_copy "sed -i -e 's/^graph TD/%%{init: {\"layout\": \"elk\"}}%%\ngraph TD/' -e 's/^    a/  a/' $MD" drift
+run_case "只改成 CRLF 不算" "圖解版本一致：1 張" 0 0 in_copy "sed -i 's/\$/\r/' $MD" drift
+run_case "沒有 hash" "UNSTAMPED $SVG" 2 1 in_copy "sed -i /mermaid-sha256/d $SVG" drift
+run_case "SVG 不存在" "MISSING $SVG" 2 1 in_copy "rm $SVG" drift
+run_case "連結後到下一個標題前沒有 mermaid" "" 0 0 \
+    in_copy "sed -i 's/^<details>/## 另一節/' $MD" drift
+run_case "沒有 docs/" "" 0 0 in_copy "rm -r docs" drift
+run_case "指定的 md 不存在" "讀不到" 1 2 in_copy : drift docs/nope.md
+run_case "兩張圖片配同一塊 mermaid" "UNSTAMPED docs/diagrams/b.svg" 2 1 \
+    in_copy "cp $FIX/ok-text-fits.svg docs/diagrams/b.svg; sed -i 's/^<details>/![b](diagrams\/b.svg)\n\n<details>/' $MD" drift
+run_case "程式碼區塊裡的連結與標題不算" "圖解版本一致：1 張" 0 0 \
+    in_copy "sed -i 's/^<details>/\`\`\`md\n# x\n![n](n.svg)\n\`\`\`\n<details>/' $MD" drift
+run_case "stamp 找不到連結" "找不到圖片連結：$MD 裡沒有指到 $SVG 的圖片" 0 2 \
+    in_copy "sed -i '/!\[/d' $MD" stamp "$MD" "$SVG"
+run_case "stamp 找不到 mermaid" "找不到 mermaid：$MD 的圖片連結之後、下一個標題之前沒有 mermaid 區塊" 0 2 \
+    in_copy "sed -i 's/^<details>/## 另一節/' $MD" stamp "$MD" "$SVG"
 
 report
