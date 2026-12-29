@@ -197,7 +197,9 @@ flowchart LR
   - 路徑含中文與空格 → 正常；中途失敗或按 Ctrl-C → 暫存目錄不殘留
 - **注意**：模板可能是只抓了最近幾筆歷史的 clone，先補抓完整歷史；補不到就提示「無法辨認舊版，會多保留一些檔」
 
-### 階段 2: 逐檔判斷與預覽 ⏳
+**測試檔分開**：`gd.test.sh` 只測入口；階段 2～4 的 engine 測試放 `scripts/gd-engine.test.sh`（下面各階段寫到 `gd.test.sh` 的 engine 案例都改放這裡），CI 的 `gd*.test.sh` 會自動跑到。
+
+### 階段 2: 逐檔判斷與預覽 🔄
 - **依賴**：階段 1
 - [ ] `scripts/lib/gd-engine.sh`：受管範圍、讀版本紀錄、查歷史、依共同規格第 5 點分類、印預覽。這個階段一律不寫檔
 - [ ] 查歷史用一次 `git log --raw` 取出全部「路徑＋內容編號」，要包含合併時才產生的版本；分類用 `awk` 一次做完，不逐檔開程式
@@ -254,7 +256,7 @@ flowchart LR
   - 既有的 `settings.local.json` → 內容不變
   - 根目錄留著沒改過的舊版 `scripts/update-template.sh` 與 `.mcp.json.linux.example` → 清掉；改過的或自己寫的 `scripts/deploy.sh` → 保留
 
-### 階段 5: 每台電腦安裝一次 ⏳
+### 階段 5: 每台電腦安裝一次 🔄
 - **依賴**：階段 1
 - [ ] 先查官方文件與 `claude mcp add --help`、`claude mcp get --help`，確認參數、同名時的行為、Windows 要不要 `cmd /c`，記進「發現與決策」
 - [ ] `scripts/lib/gd-setup.sh`：先列出會做的每一件事與完整指令，問過才執行；兩部分分開問
