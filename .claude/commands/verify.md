@@ -199,6 +199,7 @@ bash .claude/scripts/overview.sh --actual .claude/taskmaster-data/plans/<plan �
    - 「階段審查無未解的 CRITICAL/HIGH」→ 讀帳本（`<plan 同名>.progress.md`）或 `context/quality/`、
      `context/security/` 本任務的報告；審查節奏見 `rules/task-mode.md`。**`/verify` 不另派審查**
    - 驗收句或情境對得到步驟 4 的測試 → 由測試結果判；對不到 → 照下方「沒有測試的驗收：先實際執行」
+   - 驗收句寫了「截圖驗收」→ 有測試也照下方走一次（含「畫面類驗收」），這條只計入「實際執行」；測試沒過仍是不過
 3. **舊格式的 checklist 同步勾選**（已通過的標 `[x]`）；新格式的驗收條目不是 checkbox，結果只寫進輸出
 4. 有「待你確認」的條目 → 用 `AskUserQuestion` 逐條問完；任一條不通過就是 FAIL。不能問使用者的 subagent 把它們列進回報，由主模型問
 5. 全部通過 → 視為整體驗收 PASS
@@ -217,7 +218,7 @@ bash .claude/scripts/overview.sh --actual .claude/taskmaster-data/plans/<plan �
 1. **跑起來**：照專案根目錄 `README.md` 的「本機執行」一節。README 沒寫 → 從 `package.json` scripts、compose、
    Makefile 等既有設定找；這樣跑成功時，在輸出印一段可以貼進 README「本機執行」的文字，**不自動寫入**。
    在 worktree 裡先處理 port 衝突（見 `worktree-orchestration` skill 的「共用的執行資源」）
-2. **操作一次**：照驗收句的情況做，記下指令與關鍵輸出（10 行內；畫面附截圖路徑）
+2. **操作一次**：照驗收句的情況做，記下指令與關鍵輸出（10 行內）；畫面類改照下方「畫面類驗收」
 3. **判定**：結果跟驗收不符 → 該條不過、`/verify` 結果 FAIL，輸出寫出「預期什麼、實際拿到什麼」
 4. **收尾**：關掉自己啟動的程序（只關自己啟動的），確認 port 已釋放
 
@@ -230,6 +231,34 @@ bash .claude/scripts/overview.sh --actual .claude/taskmaster-data/plans/<plan �
 **在 worktree 裡**：`.current-task` 是 worktree 自己那份（不跟主 checkout 共用），
 由派工的第一步寫入（見 `worktree-orchestration` skill 的「派工」）。沒寫就對不到 plan——
 這時在輸出寫明「無 `.current-task`，未比對 plan 驗收」，不要靜默跳過。
+
+#### 畫面類驗收
+
+結果要在畫面上看到才算數的驗收（含寫了「截圖驗收」的）才走這裡；沒有這種條目就不開瀏覽器、不建截圖目錄。
+自己操作，不另派 agent。怎麼啟動、操作、截圖、收尾照 `.claude/skills/e2e-testing/browser-check.md`（唯一來源，**先讀**）。
+
+- **張數**：每條存操作前、後各 1 張，只截可視範圍；每次 `/verify` 最多打開 6 張，先看「後」。沒打開的照樣存檔，標「圖未檢視」
+- **登入與資料**：只用 README、種子資料寫明的測試帳號與本機資料，不從 `.env` 找真帳號；沒有就是缺憑證
+- **console**：操作期間新出現的未捕捉例外 → 該條不過；其他錯誤（favicon 404、預期中的 400 等）只列出
+
+| 看到什麼 | 判定 |
+|---|---|
+| 頁面內容（文字、網址、狀態）符合，圖上也真的看得見、版面沒破 | 通過 |
+| 內容不符；或內容符合但圖上看不見、版面破了 | FAIL，寫出預期與實際（沒截到圖也一樣） |
+| 沒有可用的瀏覽器工具、頁面開不了、操作不了、截不到圖、「後」圖未檢視，而沒有看到任何不符 | 待你確認，寫原因；**不計入「實際執行」** |
+
+「待你確認」是沒驗到，不是結果不符。還沒問到使用者之前也不能算通過：`VERIFICATION:` 寫 `PENDING`、`Ready for PR: NO`，
+「記下這次驗證」之後的步驟等問完再做。
+
+每條照這樣列（worktree 裡在最後加一句「移除 worktree 後圖會一起消失」）：
+
+```
+U1 新增「買牛奶」後，清單出現「買牛奶」 — 通過
+  操作：開首頁 → 輸入「買牛奶」→ 按「新增」
+  讀到：清單 1 項「買牛奶」
+  前：<截圖目錄絕對路徑>/u1-before.png
+  後：<截圖目錄絕對路徑>/u1-after.png
+```
 
 **相關規範：** `plan-format` skill
 
