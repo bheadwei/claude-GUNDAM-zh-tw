@@ -3,7 +3,7 @@ wbs_task: "none"
 slug: "template-one-command"
 created: "2026-12-29"
 updated: "2026-12-29"
-status: "⏳ 未開始"
+status: "🔄 進行中"
 current_phase: 1
 mode: "standard"
 files:
@@ -55,7 +55,7 @@ files:
 
 **可平行**：階段 2、5（依賴都是階段 1，檔案不重疊；各用一個 worktree）
 
-**開工條件**：等 `feat/overview-elk-layout` 合併後，本分支先併入最新 main。兩邊都改 `run-tests.sh`、`check-counts.sh`、`hooks/tests/README.md`、`session-start.sh`、`overview.sh`。
+**開工條件**：階段 1～5 可先做，跟 `feat/overview-elk-layout` 只有 `INDEX.md` 重疊。階段 6 要等它合併進 main、本分支併入最新 main 後才開始，因為兩邊都改 `run-tests.sh`、`check-counts.sh`、`hooks/tests/README.md`、`session-start.sh`、`overview.sh`（使用者 2026-12-29 同意）。
 **與 `adhoc-2026-12-29-lint-starter.md` 的先後**：建議本計畫先做。兩份都改 `INDEX.md`、`run-tests.sh`、`verify.md`、`template-ci.yml`、`README.md`，不能同時開工；那份提到的 `update-template` 開工時改成 `gd`。
 
 **共同限制**：每階段只跑該階段列的測試，審查者不跑測試，hook 整套只在階段 8 跑一次。Windows 與 macOS 的行為只能靠 CI 驗；推上 GitHub、開 PR 前先問使用者。測試一律用假模板與假專案，不碰真實專案、真實的家目錄與真實的 Claude 設定。
@@ -167,9 +167,22 @@ flowchart LR
 | 省略路徑，而目前在專案的子資料夾 | 停下，印出專案根目錄與要打的指令；明確給路徑則照做 |
 | 不能問的環境沒帶 `--yes` | 只印預覽，以非 0 結束 |
 
-### 階段 1: 取得最新版與路徑檢查 ⏳
+**8. 三支腳本之間的介面**（階段 2、5 平行開發的依據，要改先改這裡）：
+
+| 項目 | 約定 |
+|---|---|
+| 模板位置 | 環境變數 `GD_TEMPLATE`（安裝好的啟動檔會帶）→ `gd.sh` 自己所在的 repo → 目前資料夾所在的 repo；一律換算成主目錄，並確認它是模板 repo |
+| 版本 | 環境變數 `GD_REF`（測試用，指定就不抓取），否則 `origin/main` |
+| `gd.sh` 呼叫 engine | `bash <暫存>/scripts/lib/gd-engine.sh`，環境變數：`GD_TEMPLATE`、`GD_COMMIT`（完整 commit）、`GD_SRC`（解開的模板內容）、`GD_DEST`（目標絕對路徑，可能還不存在）、`GD_TMP`（可寫的暫存目錄，由 `gd.sh` 清）、`GD_DRY_RUN`、`GD_YES`、`GD_SHALLOW`（都是 0 或 1）；參數只有 `--take <檔案>`，可重複 |
+| `gd.sh` 呼叫 setup | `bash <暫存>/scripts/lib/gd-setup.sh`，環境變數：`GD_TEMPLATE`、`GD_TMP`；參數是 `--setup` 以外的其餘參數（目前只有 `--name <別名>`） |
+| 互動 | 兩支都從標準輸入讀回答，結束碼由 `gd.sh` 原樣傳回；子程式不自己刪 `GD_TMP` |
+| 已安裝的判斷 | 啟動檔 `~/.local/bin/<名稱>` 內含固定字串 `gd-launcher-v1`。`gd.sh` 在更新成功後找不到含這個字串的檔，就提醒一行 |
+| `D:\…` 路徑 | 由 `gd.sh` 轉換，engine 與 setup 只會收到 POSIX 路徑 |
+
+### 階段 1: 取得最新版與路徑檢查 🔄
 - **依賴**：無
 - [ ] `scripts/gd.sh`：解析參數、路徑檢查、抓最新版、解到暫存、執行裡面的 `gd-engine.sh`；`--setup` 轉給 `scripts/lib/gd-setup.sh`。抓取時關掉 git 的帳密詢問，連線太慢就放棄
+- [ ] 這台電腦還沒跑過 `--setup` → `gd <專案路徑>` 結尾提醒一行，不擋更新；`D:\…` 路徑轉換也在這裡做（共同規格第 8 點）
 - [ ] 語法限 bash 3.2：不用 `mapfile`、關聯陣列、`${x,,}`；空陣列照既有腳本的寫法展開
 - [ ] `scripts/gd.test.sh`：建假模板 repo（含一個假的 origin）與假專案。測試用環境變數 `GD_REF` 指定版本並略過抓取，不列進用法說明 — 驗證：`bash scripts/gd.test.sh`
 - [ ] `template-ci.yml` 加 job，在 Ubuntu、Windows（Git Bash）、macOS（`/bin/bash` 3.2）跑 `scripts/gd*.test.sh`
@@ -180,6 +193,7 @@ flowchart LR
   - origin 連不到、帶 `--offline --dry-run` → 用本機已有的版本印出預覽
   - 目標是假家目錄、`/`、模板本身、模板底下的 worktree → 四種都拒絕，非 0 結束
   - 在 `專案/src` 只打 `gd` → 停下並印出專案根目錄，`src/` 底下沒有多出 `.claude/`
+  - engine 收到的環境變數與參數、setup 收到的參數，與共同規格第 8 點一致；engine 以非 0 結束 → `gd.sh` 回同一個結束碼
   - 路徑含中文與空格 → 正常；中途失敗或按 Ctrl-C → 暫存目錄不殘留
 - **注意**：模板可能是只抓了最近幾筆歷史的 clone，先補抓完整歷史；補不到就提示「無法辨認舊版，會多保留一些檔」
 
@@ -251,7 +265,6 @@ flowchart LR
 - [ ] 金鑰（`context7` 選填、`firecrawl` 要不要必填先查文件）：可以直接輸入（畫面不顯示）、略過，或由使用者指定一份既有的 `.mcp.json` 搬過來。只有使用者指定時才讀那份檔，只取這三個名稱的設定，不印內容、不改原檔。含金鑰的設定用 `claude mcp add-json --scope user <名稱> -` 從標準輸入傳，金鑰不進命令列參數，也就不會出現在程序清單
 - [ ] 金鑰只存在 Claude Code 的使用者設定，不寫進模板資料夾或專案。重跑 `--setup` 時，已有的項目可選「保留」（預設）或「更換金鑰」，只顯示有沒有設定、不顯示內容；設定檔別人也讀得到時提醒收緊權限
 - [ ] 檢查 Playwright 找不找得到瀏覽器；找不到就說明並印出安裝指令，使用者同意才執行
-- [ ] 這台電腦還沒跑過 `--setup` → `gd <專案路徑>` 結尾提醒一行，不擋更新
 - [ ] `scripts/gd-setup.test.sh`：用假家目錄與假的 `claude` 指令 — 驗證：`bash scripts/gd-setup.test.sh`
 - **預估**：撰寫約 1 分鐘；測試來回沒有依據
 - **驗收**：
