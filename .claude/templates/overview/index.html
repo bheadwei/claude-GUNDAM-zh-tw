@@ -12,6 +12,7 @@
   超過 112KB（上限的 7/8）→ 下一個加功能的計畫在規劃時就要評估拆檔或瘦身；
   再超過 128KB → 預設拆檔，不再調上限（ADR-2026-11-12-001）。
   檢查腳本：.claude/hooks/tests/fixtures/overview/qa-check.js（給 Playwright browser_evaluate）。
+  排版用 elkjs 0.12.2（EPL-2.0，授權檔 elkjs-LICENSE.md）；沒有這個檔時退回 overview.sh 的 pos 版面。
 -->
 <script>try{var t=localStorage.getItem('overview-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
@@ -112,7 +113,7 @@ button.chip{cursor:pointer;min-height:28px}
 .v-inner .legend{display:none}
 .grp{fill:var(--group);stroke:var(--line)}
 .grp-label{fill:var(--muted);font:500 var(--fs-m) var(--f-body)}
-.edge{fill:none;stroke:var(--edge);stroke-width:1.6}
+.edge{fill:none;stroke:var(--edge);stroke-width:1.6;stroke-linejoin:round}
 .arrow{fill:var(--edge)}
 .box{fill:var(--surface);stroke:var(--line);stroke-width:1.2}
 .planf{fill:none;stroke:var(--accent);stroke-width:1.5;stroke-dasharray:6 5}
@@ -305,6 +306,7 @@ button.chip{cursor:pointer;min-height:28px}
 <div id="nv"></div>
 
 <!-- classic script：file:// 下 module script 會被 CORS 擋 -->
+<script src="elk.bundled.js"></script>
 <script src="data.js"></script>
 <script>
 (function () {
@@ -353,6 +355,15 @@ var PSEL = null, PM = {};
 var D = null, MODS = [], BY = {}, GB = [], ALL = {x: 0, y: 0, w: 1, h: 1}, CHG = {}, TASK = {}, FILTER = {};
 var S = {tx: 0, ty: 0, k: 1}, selected = null, vp = null, fitted = false, pending = false;
 var INNER = null, SAVED = null, IN = {}, nsel = null, OPEN = {};
+// moved＝使用者動過主地圖的視圖（之後重排不再自動縮放）；ROUTE＝ELK 算出的連線路徑，以 d.edges 的索引為鍵
+var ELKC = {want: null, key: null, res: null, runs: 0}, elk = null, elkWarned = false, moved = false, ROUTE = {};
+var ELK_SPACE = {'elk.spacing.nodeNode': '36', 'elk.layered.spacing.nodeNodeBetweenLayers': '90',
+  'elk.spacing.edgeNode': '20', 'elk.layered.spacing.edgeNodeBetweenLayers': '20',
+  'elk.spacing.edgeEdge': '12', 'elk.layered.spacing.edgeEdgeBetweenLayers': '12'};
+var ELK_ROOT = Object.assign({'elk.algorithm': 'layered', 'elk.direction': 'RIGHT', 'elk.edgeRouting': 'ORTHOGONAL',
+  'elk.hierarchyHandling': 'INCLUDE_CHILDREN', 'json.edgeCoords': 'ROOT'}, ELK_SPACE);
+// 群組內的間距不從根繼承，每個群組節點要各帶一份；top 留給群組標題
+var ELK_GROUP = Object.assign({'elk.padding': '[top=44,left=24,bottom=24,right=24]'}, ELK_SPACE);
 
 // ---------------------------------------------------------------- 文字量測
 function tw(s, cls) { probe.setAttribute('class', cls); probe.textContent = s; return probe.getComputedTextLength(); }
@@ -435,6 +446,72 @@ function layout(d) {
   GB = grouped.length ? real.map(function (g) {
     return frame(g.id, g.label, MODS.filter(function (m) { return m.group === g.id; }));
   }).concat([frame(UNG, '未分組', ung)]).filter(Boolean) : [];
+  elkLayout(d, ung);
+}
+
+// ---------------------------------------------------------------- ELK 排版
+// pos 版面先擺好；ELK 算完才覆蓋位置。同一張圖（快取鍵＝整份 ELK 輸入）直接套快取，不重算
+function elkGraph(d, ung) {
+  var node = function (m) { return {id: 'm:' + m.id, width: m.w, height: m.h}; };
+  var kids = GB.length ? GB.map(function (g) {
+    var ms = g.id === UNG ? ung : MODS.filter(function (m) { return m.group === g.id; });
+    return {id: 'g:' + g.id, layoutOptions: ELK_GROUP, children: ms.map(node)};
+  }) : MODS.map(node);
+  var edges = [];
+  d.edges.forEach(function (e, i) {
+    if (BY[e.from] && BY[e.to] && e.from !== e.to) edges.push({id: 'e' + i, sources: ['m:' + e.from], targets: ['m:' + e.to]});
+  });
+  return {id: 'root', layoutOptions: ELK_ROOT, children: kids, edges: edges};
+}
+// 節點座標相對於父節點，要累加；連線座標因 json.edgeCoords=ROOT 已是世界座標
+function elkRead(r) {
+  var res = {at: {}, path: {}};
+  (function walk(n, ox, oy) {
+    (n.children || []).forEach(function (c) {
+      res.at[c.id] = {x: ox + c.x, y: oy + c.y, w: c.width, h: c.height};
+      walk(c, ox + c.x, oy + c.y);
+    });
+  })(r, 0, 0);
+  r.edges.forEach(function (e) {
+    var pts = [];
+    (e.sections || []).forEach(function (s) { pts = pts.concat(s.startPoint, s.bendPoints || [], s.endPoint); });
+    if (pts.length) res.path[e.id.slice(1)] = 'M' + pts.map(function (p) { return p.x + ',' + p.y; }).join(' L');
+  });
+  return res;
+}
+function elkApply(res) {
+  root.dataset.layout = res ? 'elk' : 'fallback';
+  if (!res) return;
+  MODS.forEach(function (m) { var b = res.at['m:' + m.id]; m.x = b.x; m.y = b.y; });
+  GB = GB.map(function (g) { return Object.assign({}, g, res.at['g:' + g.id]); });
+  ROUTE = res.path;
+}
+function elkWarn(why) {
+  if (!elkWarned) console.error('專案圖解：ELK 排版不能用，沿用 overview.sh 的版面', why);
+  elkWarned = true;
+}
+function elkDone(key, res) {
+  if (key !== ELKC.want) return;
+  ELKC.key = key; ELKC.res = res;
+  root.dataset.layout = res ? 'elk' : 'fallback';
+  if (res && !moved) fitted = false;
+  // 內部圖開著時只存快取，回全圖時 map() 會套用
+  if (!D || INNER) return;
+  map(D); firstFit(); apply();
+}
+function elkLayout(d, ung) {
+  ROUTE = {};
+  if (!MODS.length) { ELKC.want = null; return; }
+  if (!window.ELK) { elkWarn('沒有載到 elk.bundled.js'); return elkApply(null); }
+  var graph = elkGraph(d, ung), key = JSON.stringify(graph), computing = ELKC.want === key;
+  ELKC.want = key;
+  if (ELKC.key === key) return elkApply(ELKC.res);
+  root.dataset.layout = 'pending';
+  if (computing) return;
+  root.dataset.elkRuns = ++ELKC.runs;
+  new Promise(function (ok) { elk = elk || new window.ELK(); ok(elk.layout(graph)); })
+    .then(elkRead)
+    .then(function (res) { elkDone(key, res); }, function (err) { elkWarn(err); elkDone(key, null); });
 }
 
 // ---------------------------------------------------------------- 繪製
@@ -480,10 +557,12 @@ function drawGroups() {
 function draw(d) {
   drawGroups();
   var k = 0;
-  d.edges.forEach(function (e) {
+  d.edges.forEach(function (e, i) {
     var A = BY[e.from], B = BY[e.to];
     if (!A || !B || A === B) return;
-    el('path', {'class': 'edge', d: edgePath(A, B, k++), 'marker-end': 'url(#ah)', 'data-from': A.id, 'data-to': B.id}, world);
+    var route = ROUTE[i] || edgePath(A, B, k);
+    k++;
+    el('path', {'class': 'edge', d: route, 'marker-end': 'url(#ah)', 'data-from': A.id, 'data-to': B.id}, world);
   });
   MODS.forEach(function (m) {
     var cls = 'mod' + (m.files.length ? ' has-chg' : '') + (m.declared === false ? ' undecl' : '') + (m.current ? ' cur' : '');
@@ -691,6 +770,7 @@ function leave() {
   INNER = null;
   map(D);
   if (SAVED) { S.tx = SAVED.tx; S.ty = SAVED.ty; S.k = SAVED.k; }
+  firstFit();
   apply(); select(id);
 }
 
@@ -725,7 +805,9 @@ function apply() {
   $('zl').textContent = Math.round(S.k * 100) + '%';
   drawVp();
 }
+function touched() { if (!INNER) moved = true; }
 function zoomAt(px, py, f) {
+  touched();
   var nk = clamp(S.k * f);
   S.tx = px - (px - S.tx) * nk / S.k; S.ty = py - (py - S.ty) * nk / S.k; S.k = nk; apply();
 }
@@ -749,7 +831,7 @@ function fitTo(b, pad, maxK) {
 function fitAll() { animateTo(fitTo(ALL, 16, 1)); }
 function focusMod(id) {
   var m = BY[id]; if (!m) return;
-  select(id); animateTo(fitTo({x: m.x, y: m.y, w: m.w, h: m.h}, 60, 1.6));
+  touched(); select(id); animateTo(fitTo({x: m.x, y: m.y, w: m.w, h: m.h}, 60, 1.6));
 }
 function hit(e, sel) {
   var n = document.elementsFromPoint(e.clientX, e.clientY).find(function (x) { return x.closest && x.closest(sel); });
@@ -766,7 +848,7 @@ stage.addEventListener('pointermove', function (e) {
   if (!drag) return;
   var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
-  if (drag.moved) { S.tx = drag.tx + dx; S.ty = drag.ty + dy; apply(); }
+  if (drag.moved) { touched(); S.tx = drag.tx + dx; S.ty = drag.ty + dy; apply(); }
 });
 stage.addEventListener('pointerup', function (e) {
   if (!drag) return;
@@ -794,6 +876,7 @@ document.addEventListener('keydown', function (e) {
 });
 var mdrag = false;
 function miniJump(e) {
+  touched();
   var p = new DOMPoint(e.clientX, e.clientY).matrixTransform(mini.getScreenCTM().inverse());
   var r = stage.getBoundingClientRect();
   S.tx = r.width / 2 - p.x * S.k; S.ty = r.height / 2 - p.y * S.k; apply();
@@ -1157,7 +1240,8 @@ function view(v) {
 }
 // 任務圖開著時畫布寬高是 0，量不到字寬也算不出全圖縮放；切回地圖才補做
 function firstFit() {
-  if (fitted || !MODS.length || !stage.clientWidth) return;
+  if (fitted || INNER || !MODS.length || !stage.clientWidth) return;
+  cancelAnimationFrame(anim);
   var f = fitTo(ALL, 16, 1); S.tx = f.tx; S.ty = f.ty; S.k = f.k; fitted = true;
 }
 document.querySelector('.tabs').addEventListener('click', function (e) {
