@@ -54,8 +54,8 @@ implementer 的回報：
 
 ## 判準
 
-- 只報你有 **>80% 信心**的問題。猜測不要寫
 - 分級：`BLOCKING`（驗收未達成／做錯事／越權改檔）、`NON_BLOCKING`（可以下階段再處理）
+- `BLOCKING` 要寫出違反哪一條驗收或規格，以及實際得到什麼；寫不出來就列 `NON_BLOCKING`。猜測不要寫
 - **不要**報命名、格式、結構問題——那是 code-quality-specialist 的範圍，你重複報只會製造噪音
 - 規格本身自相矛盾或漏講 → 明確指出是**規格**的問題，不是實作的問題
 
@@ -95,7 +95,8 @@ NON_BLOCKING 觀察：
 | 只剩 MEDIUM、LOW | `NON_BLOCKING` | 記進帳本當技術債，進下一階段。**不加輪** |
 | `CUT`（可以刪掉的程式，不是嚴重度） | — | 清理一次，不進修復迴圈，見 `SKILL.md`「審查列出 `[CUT]` 時」 |
 
-`security-infrastructure-auditor` 的發現照同一張表對應。
+`security-infrastructure-auditor` 的發現照同一張表對應，但「CRITICAL／HIGH 要附證據」不套用到它：
+硬編碼秘密、缺少認證看程式碼就成立，要求重現會漏報。
 
 **複審只驗上一輪的 BLOCKING 項**，不重新全面審查。派複審時在 prompt 裡寫明：
 「這是第 N 輪複審，只確認下列項目是否修好：<上一輪的 CRITICAL／HIGH 清單>；
