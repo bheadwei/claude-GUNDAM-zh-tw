@@ -257,7 +257,12 @@ find_arch() {
 }
 
 TPL="$SCRIPT_DIR/../templates/overview/index.html"
+ELK="$SCRIPT_DIR/../templates/overview/elk.bundled.js"
 copy_page() {
+    # 內容相同不 touch：session-start 只看輸出的這個檔存不存在
+    if [ -f "$ELK" ] && ! cmp -s "$ELK" "$OUT/elk.bundled.js"; then
+        cp -f "$ELK" "$OUT/.elk.tmp-$$" && mv -f "$OUT/.elk.tmp-$$" "$OUT/elk.bundled.js"
+    fi
     [ -f "$TPL" ] || return 0
     if ! cmp -s "$TPL" "$OUT/index.html"; then
         cp -f "$TPL" "$OUT/.index.tmp-$$" && mv -f "$OUT/.index.tmp-$$" "$OUT/index.html"

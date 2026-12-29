@@ -500,6 +500,15 @@ fi
 # 再超過 128KB → 預設拆檔，不再調上限（ADR-2026-11-12-001）。112KB 只寫在這裡，不加第二道檢查
 OVTPL=.claude/templates/overview/index.html
 if [ -f "$OVSH" ]; then
+    # 排版函式庫：elkjs 0.12.2，EPL-2.0（上游為 `EPL-2.0 OR GPL-3.0-or-later`，取 EPL-2.0）；檔案不可修改。
+    # 128KB 上限不涵蓋它
+    for f in .claude/templates/overview/elk.bundled.js .claude/templates/overview/elkjs-LICENSE.md; do
+        CHECKED=$((CHECKED + 1))
+        if [ ! -f "$f" ]; then
+            FAIL=$((FAIL + 1))
+            printf '  %s 缺專案圖解的排版函式庫或授權檔：%s\n' "$(red '✗')" "$f"
+        fi
+    done
     CHECKED=$((CHECKED + 1))
     if [ ! -f "$OVTPL" ]; then
         FAIL=$((FAIL + 1))

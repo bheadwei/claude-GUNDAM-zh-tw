@@ -1419,6 +1419,11 @@ fi
 [ -f "$NEWPROJ/app/.claude/scripts/check-counts.sh" ] && ok "新專案有 .claude/scripts/check-counts.sh（排除沒誤傷 .claude/scripts/）" \
     || ng "新專案有 .claude/scripts/check-counts.sh（排除沒誤傷 .claude/scripts/）" "存在" "不存在"
 [ ! -e "$NEWPROJ/app/CLAUDE_TEMPLATE.md" ] && ok "新專案沒有 CLAUDE_TEMPLATE.md（哨兵已廢除）"     || ng "新專案沒有 CLAUDE_TEMPLATE.md（哨兵已廢除）" "不存在" "存在"
+for f in elk.bundled.js elkjs-LICENSE.md; do
+    cmp -s "$HOOK_DIR/../templates/overview/$f" "$NEWPROJ/app/.claude/templates/overview/$f" \
+        && ok "新專案有 .claude/templates/overview/$f（與模板相同）" \
+        || ng "新專案有 .claude/templates/overview/$f（與模板相同）" "cmp 相同" "不同或不存在"
+done
 # 換成一定過期的來源資料：真實的 _sources.json 哪天全部剛同步過，下面的反向測試就會變成空跑
 printf '{"sources":[{"id":"voltagent","repo":"VoltAgent/awesome-design-md","last_synced":null}]}\n' \
     > "$NEWPROJ/app/.claude/ui/_sources.json" 2>/dev/null
@@ -3576,6 +3581,7 @@ section "overview.sh — 專案地圖"
 OV_SRC="$HOOK_DIR/../scripts/overview.sh"
 OV_SCAN="$HOOK_DIR/../scripts/overview-scan.sh"
 OV_TPL="$HOOK_DIR/../templates/overview/index.html"
+OV_ELK="$HOOK_DIR/../templates/overview/elk.bundled.js"
 OVD="$SANDBOX/.claude/taskmaster-data"
 OVO="$OVD/overview"
 
@@ -3604,6 +3610,7 @@ ov_reset() {
     cp "$OV_SRC" "$SANDBOX/.claude/scripts/overview.sh"
     cp "$OV_SCAN" "$SANDBOX/.claude/scripts/overview-scan.sh"
     cp "$OV_TPL" "$SANDBOX/.claude/templates/overview/index.html"
+    cp "$OV_ELK" "$SANDBOX/.claude/templates/overview/elk.bundled.js"
 }
 ov()      { bash "$SANDBOX/.claude/scripts/overview.sh" "$SANDBOX" >/dev/null 2>&1; }
 ov_data() { sed -n 's/^window\.OVERVIEW = //; s/;$//p' "$OVO/data.js" 2>/dev/null; }
@@ -3739,6 +3746,19 @@ touch -d '2000-01-01' "$OVO/index.html"; touch -d '2010-01-01' "$SANDBOX/.claude
 expect_contains "--print-path 印出 file:// 路徑" "taskmaster-data/overview/index.html" \
     "$(bash "$SANDBOX/.claude/scripts/overview.sh" --print-path "$SANDBOX" 2>/dev/null)"
 
+OVT="$SANDBOX/.claude/templates/overview"
+cmp -s "$OVT/elk.bundled.js" "$OVO/elk.bundled.js" && ok "overview/elk.bundled.js 與範本相同" \
+    || ng "overview/elk.bundled.js 與範本相同" "cmp 相同" "不同或不存在"
+touch -d '2000-01-01' "$OVO/elk.bundled.js"; ov
+expect_eq "ELK 範本沒變 → 再跑一次不動、不 touch（mtime 仍是 2000-01-01）" 2000-01-01 "$(date -r "$OVO/elk.bundled.js" +%F 2>/dev/null)"
+echo "// v2" >> "$OVT/elk.bundled.js"; ov
+cmp -s "$OVT/elk.bundled.js" "$OVO/elk.bundled.js" && ok "ELK 範本改了 → 下一次被覆蓋成新版" \
+    || ng "ELK 範本改了 → 下一次被覆蓋成新版" "cmp 相同" "不同或不存在"
+rm -f "$OVT/elk.bundled.js" "$OVO/elk.bundled.js" "$OVO/index.html" "$OVO/data.js"
+ov; rc=$?
+expect_eq "範本目錄沒有 elk.bundled.js → exit 0、照常產出 index.html 與 data.js、輸出沒有 elk" "0 1 1 0" \
+    "$rc $([ -f "$OVO/index.html" ] && echo 1 || echo 0) $([ -f "$OVO/data.js" ] && echo 1 || echo 0) $([ -e "$OVO/elk.bundled.js" ] && echo 1 || echo 0)"
+cp "$OV_ELK" "$OVT/elk.bundled.js"; ov
 # data.js 內容沒變就不重寫（畫面輪詢靠它判斷要不要重畫）；易變欄位 generatedAt、scan.ms、scan.cached 不算內容
 ov_wbs "1.1|api|✅ 11-01"; ov
 touch -d '2000-01-01' "$OVO/data.js"; cp "$OVO/data.js" "$OVO/ov-js1.keep"
@@ -4306,6 +4326,14 @@ expect_eq "畫面原檔比現有的新（update-template 帶來新版畫面）�
 rm -f "$OVO/data.js"
 run session-start.sh '{}' OVERVIEW_SYNC=1 OVERVIEW=off >/dev/null
 [ ! -e "$OVO/data.js" ] && ok "OVERVIEW=off → 開 session 不補產" || ng "OVERVIEW=off → 開 session 不補產" "沒有 data.js" "有"
+ov; rm -f "$OVO/elk.bundled.js"; echo sentinel > "$OVO/data.js"
+touch -d '2000-01-01' "$SANDBOX/.claude/templates/overview/index.html"
+run session-start.sh '{}' OVERVIEW_SYNC=1 >/dev/null
+expect_eq "範本有 elk、輸出沒有（畫面原檔不比輸出新）→ 開 session 重產並補上" "2 1" \
+    "$(ovq '.schema') $([ -f "$OVO/elk.bundled.js" ] && echo 1 || echo 0)"
+rm -f "$OVO/elk.bundled.js" "$SANDBOX/.claude/templates/overview/elk.bundled.js"; echo sentinel > "$OVO/data.js"
+run session-start.sh '{}' OVERVIEW_SYNC=1 >/dev/null
+expect_eq "範本與輸出都沒有 elk → 開 session 不重產" sentinel "$(cat "$OVO/data.js" 2>/dev/null)"
 
 # =========================================================================
 section "overview fixture — 測試資料產生器"
@@ -5561,6 +5589,7 @@ if [ -f "$CC_SRC" ] && [ -f "$CC_DS" ] && [ -d "$HOOK_DIR/../skills/project-docs
     printf -- '- project-docs\n- node-package-manager\n- api-design\n- plan-format\n' > "$CC/.claude/skills/INDEX.md"
     cp "$HOOK_DIR/../templates/overview/index.html" "$CC/.claude/templates/overview/"
     cp "$HOOK_DIR/../templates/wbs.template.md" "$CC/.claude/templates/"
+    cp "$HOOK_DIR/../templates/overview/elk.bundled.js" "$HOOK_DIR/../templates/overview/elkjs-LICENSE.md" "$CC/.claude/templates/overview/"
     CC_NOTES=.claude/skills/project-docs/module-notes.md
     CC_T05=.claude/skills/project-docs/templates/architecture-and-design.md
     cc_run() {
@@ -5595,6 +5624,14 @@ if [ -f "$CC_SRC" ] && [ -f "$CC_DS" ] && [ -d "$HOOK_DIR/../skills/project-docs
     cc_case "架構文件範本的「## 5. 資料流」改成「## 5. 跨服務流程」" "$CC_T05" 's/^## 5\. 資料流/## 5. 跨服務流程/' OVERVIEW_FLOW_SECTION
     cc_case "overview.sh 的 OVERVIEW_FLOW_SECTION 改成 \"流程\"" .claude/scripts/overview.sh \
         's/^OVERVIEW_FLOW_SECTION="資料流"/OVERVIEW_FLOW_SECTION="流程"/' OVERVIEW_FLOW_SECTION
+    for f in elk.bundled.js elkjs-LICENSE.md; do
+        ccf=.claude/templates/overview/$f
+        mv "$CC/$ccf" "$CC_BAK/f"; cc_run
+        [ "$CC_RC" = 1 ] && printf '%s\n' "$CC_OUT" | grep '✗' | grep -qF -- "$ccf" \
+            && ok "範本目錄缺 $f → check-counts 失敗並指出路徑" \
+            || ng "範本目錄缺 $f → check-counts 失敗並指出路徑" "exit 1、✗ 行含 $ccf" "exit $CC_RC：$(printf '%s\n' "$CC_OUT" | grep '✗' | head -3 | tr '\n' ' ')"
+        mv "$CC_BAK/f" "$CC/$ccf"
+    done
     # 畫面大小上限 128KB（ADR-2026-11-12-001）：補空白到指定 bytes（在假模板的複本上，不碰真範本）
     cc_pad() { cp "$CC/.claude/templates/overview/index.html" "$CC_BAK/idx"; printf '\n<!--' >> "$CC/.claude/templates/overview/index.html"
         head -c $(( $1 - $(wc -c < "$CC/.claude/templates/overview/index.html") - 3 )) /dev/zero | tr '\0' ' ' >> "$CC/.claude/templates/overview/index.html"
