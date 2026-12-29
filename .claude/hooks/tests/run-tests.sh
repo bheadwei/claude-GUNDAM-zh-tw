@@ -5633,11 +5633,16 @@ if [ -f "$CC_SRC" ] && [ -f "$CC_DS" ] && [ -d "$HOOK_DIR/../skills/project-docs
         mv "$CC_BAK/f" "$CC/$ccf"
     done
     # 畫面大小上限 128KB（ADR-2026-11-12-001）：補空白到指定 bytes（在假模板的複本上，不碰真範本）
-    cc_pad() { cp "$CC/.claude/templates/overview/index.html" "$CC_BAK/idx"; printf '\n<!--' >> "$CC/.claude/templates/overview/index.html"
-        head -c $(( $1 - $(wc -c < "$CC/.claude/templates/overview/index.html") - 3 )) /dev/zero | tr '\0' ' ' >> "$CC/.claude/templates/overview/index.html"
-        printf -- '-->' >> "$CC/.claude/templates/overview/index.html"; }
-    cc_pad 100000; cc_run
-    expect_eq "範本補到 100000 bytes → check-counts 的畫面大小守門通過" "exit 0" "exit $CC_RC"
+    cc_pad() {
+        local idx="$CC/.claude/templates/overview/index.html" n
+        cp "$idx" "$CC_BAK/idx"
+        n=$(( $1 - $(wc -c < "$idx") - 8 ))
+        # head -c 收到負數會一直讀 /dev/zero，把磁碟寫滿
+        [ "$n" -ge 0 ] || { ng "cc_pad $1" "範本小於 $1 bytes" "已經超過"; return; }
+        { printf '\n<!--'; printf '%*s' "$n" ''; printf -- '-->'; } >> "$idx"
+    }
+    cc_pad 120000; cc_run
+    expect_eq "範本補到 120000 bytes → check-counts 的畫面大小守門通過" "exit 0" "exit $CC_RC"
     cp "$CC_BAK/idx" "$CC/.claude/templates/overview/index.html"
     cc_pad 131072; cc_run
     expect_eq "範本剛好 131072 bytes → 通過" "exit 0" "exit $CC_RC"
