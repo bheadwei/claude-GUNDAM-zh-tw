@@ -4,7 +4,7 @@ slug: "boundary-gate"
 created: "2026-12-28"
 updated: "2026-12-29"
 status: "🔄 進行中"
-current_phase: 1
+current_phase: 3
 mode: "critical"
 files:
   - ".claude/hooks/lib/delete-scope.sh"
@@ -86,12 +86,12 @@ flowchart LR
 | p5 | 兩層變數、純文字的 rm | 2 | `.claude/hooks/lib/rm-state-gate.sh` | `project` 下 `grep -n 'rm -rf' a.sh` → 不表態；`bash -c 'rm x'` → ask |
 | p6 | 文件、案例數、切換說明 | 3 | `.claude/hooks/README.md`, `.claude/guides/WORKFLOW.md`, `.claude/hooks/tests/README.md`, `.claude/context/decisions/KNOWN-GAPS.md`, `README.md` | `check-counts.sh --tests <CI Ubuntu 的數字>` 通過 |
 
-### 階段 1: 收緊專案外的刪除（strict 與 project 都生效） 🔄
+### 階段 1: 收緊專案外的刪除（strict 與 project 都生效） ✅
 - **依賴**：無
-- [ ] 新增 `lib/delete-scope.sh`：一次收全部目標、只開一次 `readlink`（Windows 再一次 `cygpath`），比對**實際位置**；任何一步失敗 → 當成判斷不了
-- [ ] 相對路徑要從「原本的 cwd」與「每個 cd 到的目錄」算都在專案內才算數（cd 可能失敗、可能在子 shell）
-- [ ] `find -delete` 與 PowerShell `Remove-Item`（含別名、`Get-ChildItem | Remove-Item`）：專案外或判斷不了 → ask，專案內不表態，不會回 allow
-- [ ] 遞迴刪根目錄、家目錄、磁碟根 → deny；`settings.json` 加四條沒有萬用字元的 deny 當保底（hook 失效時）
+- [x] 新增 `lib/delete-scope.sh`：一次收全部目標、只開一次 `readlink`（Windows 再一次 `cygpath`），比對**實際位置**；任何一步失敗 → 當成判斷不了
+- [x] 相對路徑要從「原本的 cwd」與「每個 cd 到的目錄」算都在專案內才算數（cd 可能失敗、可能在子 shell）
+- [x] `find -delete` 與 PowerShell `Remove-Item`（含別名、`Get-ChildItem | Remove-Item`）：專案外或判斷不了 → ask，專案內不表態，不會回 allow
+- [x] 遞迴刪根目錄、家目錄、磁碟根 → deny；`settings.json` 加四條沒有萬用字元的 deny 當保底（hook 失效時）
 - **驗收**：
   - `find /tmp/foo -name '*.log' -delete`、`find $D -delete`、`find -L src -name x -delete` → ask
   - `find . -name '*.pyc' -delete`、`find src -name '*.log' -delete` → 不表態；`find . -delete`、`find . -type f -delete` → ask
@@ -104,12 +104,12 @@ flowchart LR
   - 專案內 symlink 指到專案外：刪連結底下的檔 → 專案外；worktree 裡刪主 checkout 的檔 → 專案外；主 checkout 刪 `.claude/worktrees/w1/…` → 不算專案內
   - `settings.json` 的 deny 含上述四條，而且沒有任何 `Bash(rm` 開頭又含 `*` 的規則
 
-### 階段 2: `project` 檔位 🔄
+### 階段 2: `project` 檔位 ✅
 - **依賴**：階段 1
-- [ ] `rm_state_gate`：目標不是狀態檔／scratchpad 時，`project` 改交給位置判斷；全部在專案內 → 不表態，否則 ask 並寫出是哪個路徑、為什麼
-- [ ] 尾端萬用字元（`dist/*`）看它所在的目錄；`N=…; W=$N/x` 這種兩層變數可代入；一條超過 20 個目標 → ask
-- [ ] 指令只是文字提到 rm（`grep`、`echo`、`git commit -m`，含引號結束字的 heredoc 訊息）→ 不表態
-- [ ] 被問的原因寫進 `logs/hooks.log`，之後調檔位時有依據
+- [x] `rm_state_gate`：目標不是狀態檔／scratchpad 時，`project` 改交給位置判斷；全部在專案內 → 不表態，否則 ask 並寫出是哪個路徑、為什麼
+- [x] 尾端萬用字元（`dist/*`）看它所在的目錄；`N=…; W=$N/x` 這種兩層變數可代入；一條超過 20 個目標 → ask
+- [x] 指令只是文字提到 rm（`grep`、`echo`、`git commit -m`，含引號結束字的 heredoc 訊息）→ 不表態
+- [x] 被問的原因寫進 `logs/hooks.log`，之後調檔位時有依據
 - **驗收**：
   - 原本 rm 權限節的案例期望值一條都不改，全部通過
   - `RM_STATE_GATE` 未設、`on`、`strict`、`Project`、`xyz`：`rm src/a.py` → ask
@@ -122,11 +122,11 @@ flowchart LR
   - 狀態檔與 scratchpad 在 `project` 下仍是 allow；與專案檔一起刪 → 不表態
 - **注意**：rm 權限節開頭要 `unset RM_STATE_GATE`，否則使用者把檔位寫進設定後，在 Claude Code 裡跑測試會整片變紅
 
-### 階段 3: 文件、整套測試、切換說明 ⏳
+### 階段 3: 文件、整套測試、切換說明 🔄
 - **依賴**：階段 1, 2
-- [ ] `hooks/README.md`、`guides/WORKFLOW.md`（切換說明的唯一來源）、兩支腳本的檔頭、`KNOWN-GAPS.md` 記仍然漏的刪除方式
+- [x] `hooks/README.md`、`guides/WORKFLOW.md`（切換說明的唯一來源）、兩支腳本的檔頭、`KNOWN-GAPS.md` 記仍然漏的刪除方式
 - [ ] 整套測試只在這裡跑一次（背景）；案例數以 CI Ubuntu 為準更新
-- [ ] 模板的 `settings.json` 不設 `RM_STATE_GATE`；切換由使用者自己做，AI 不代改
+- [x] 模板的 `settings.json` 不設 `RM_STATE_GATE`；切換由使用者自己做，AI 不代改
 - **驗收**：
   - `copy-template.sh` 建出的新專案有 `delete-scope.sh`，`settings.json` 的 deny 含四條
   - 新專案沒設 `RM_STATE_GATE` 時 `rm src/a.py` → ask
@@ -165,4 +165,7 @@ flowchart LR
 - 2026-12-28 **`project` 只不表態、不回 allow**：allow 是整條指令一起放行，而且會跳過 auto mode 審查
 - 2026-12-28 **`Bash(rm -rf /*)` 不照抄進 `settings.json`**：規則裡的 `*` 比對任意字元，`rm -rf /tmp/…`、`rm -rf /d/專案/dist` 都會中，而 deny 蓋過 hook。改由 hook 逐一比對
 - 2026-12-29 **階段 1、2 已實作、測試通過，但安全審查有 4 個 HIGH 未修**，所以還不算完成。待辦見 `adhoc-2026-12-28-boundary-gate.progress.md`
+- 2026-12-29 **4 個 HIGH 與複審新報的 N1–N12 都修完**：複審兩輪，最後一輪只剩很少見的變形，記進 `KNOWN-GAPS.md`。Linux VM 整套 2030／0；新專案驗收三條通過
+- 2026-12-29 **還沒驗到的**：Windows（UNC、junction、8.3 短檔名、耗時）、bash 4.0–4.3（空陣列在 `set -u` 下會中斷，已改寫法但沒有舊版可測）、mawk／BSD awk。Windows 要靠 CI，跑過才算完成
+- 2026-12-29 **刪除節的測試目錄會讓專案地圖節失敗**：`dsp/`、`dso/` 沒清掉，被當成模組。只跑相關節看不出來，整套才會發現
 - 2026-12-28 各階段不要用 `--changed`：`hooks/lib/*` 與 `settings.json` 在對應表裡都是「整套」
