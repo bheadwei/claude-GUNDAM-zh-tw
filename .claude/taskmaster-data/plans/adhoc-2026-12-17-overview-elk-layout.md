@@ -163,6 +163,7 @@ flowchart LR
 - [ ] 位置穩定：先用實際框高（框高隨本次改動檔數變，最多 6 列＋「還有 N 個」）。layered 的分層與同層排序只看圖的結構與輸入順序，框高只影響 y 與走線通道，預期層與順序不變；量出來不成立 → 改成「給 ELK 的高度固定取 6 列滿的高度、畫的時候用實際高度」，並把量到的位移寫進「發現與決策」
 - [ ] 群組順序：試 `elk.layered.considerModelOrder.strategy`（`NODES_AND_EDGES`／`PREFER_EDGES`）與 `considerModelOrder.components`；ELK 圖的 children 依 `d.groups` 順序、群組內依 `d.modules` 順序放入
 - [ ] 循環：同一對模組雙向的兩條線合成一條、兩端都畫箭頭（`marker-start` 用反向的箭頭 marker）；`data-from`／`data-to` 照第一條（圖例篩選的變淡判斷在約 704 行，兩端都看，對合併線一樣成立，不用改）；右側欄等讀 `D.edges` 的地方不動，合併只發生在繪製。三個以上的循環試 `elk.layered.cycleBreaking.strategy`（`GREEDY`／`DEPTH_FIRST`／`MODEL_ORDER`），挑全圖外框最小、且 edge-check 六項仍為 0 的那個
+- [ ] 整張圖太寬：階段 4 的 D4 在 1440 寬開頁只能縮到 17%，字看不見、上下大片空白。試 `elk.aspectRatio`、群組換行（`elk.layered.wrapping.strategy`）或 `direction: DOWN`，挑開頁縮放倍率最大、且 edge-check 除 `crossings` 外仍為 0 的；各選項的倍率記進「發現與決策」
 - [ ] 箭頭擠：同一個框進很多線時試 `elk.layered.mergeEdges: true`（同側入口合成一點），或加大 `elk.spacing.edgeEdge`；挑能過下面那條驗收、全圖外框較小的
 - [ ] `run-tests.sh`「線不穿框」節：D3 案例＋穩定性案例（同一頁換兩份 data.js 比座標）＋無互連群組案例 — 驗證：`bash .claude/hooks/tests/run-tests.sh 線不穿框`
 - **預估**：3h
@@ -217,3 +218,4 @@ flowchart LR
 - 2026-12-29 ELK 分群排版不保證交叉 0（兩群各 7 個模組的單調圖就排出 7 個），穿框與框重疊則都是 0。D2 是挑過、排得到 0 的圖 → 另加 D4（固定公式、看到 ELK 結果前就定案、不挑），交叉只要求少於現行版面
 - 2026-12-29 尺原本量不到「線疊在同一水平線」→ 加 `edgeOverlap`。現行版面基準（through／crossings／edgeOverlap）：D1 0／0／0、D2 59／59／1、D3 78／60／4、D4 79／96／9；框重疊都是 0
 - 2026-12-29 尺再加 `loose`（線端沒接在自己的框上）：線整條畫到空白處時其他項目全是 0，ELK 的座標換算錯了會漏掉
+- 2026-12-29 階段 4 的測試把 `/tmp` 寫滿（42GB）：`cc_pad` 補到 100000 bytes，index.html 超過後變成負數，`head -c` 不會停。已修，見 `context/learned/2026-12-29-head-c-negative-fills-disk.md`
