@@ -364,19 +364,26 @@ var ELK_SPACE = {'elk.spacing.nodeNode': '36',
   'elk.spacing.edgeEdge': '12',
   'elk.layered.spacing.edgeEdgeBetweenLayers': '8'};
 // 這組是實測挑的：不折行的 40 模組全圖只剩 14% 看不清楚。改任何一項都要重跑「線不穿框」，多數組合會穿框、換掉群組順序或讓框一變高就重新分層
+// thoroughness 30 是「線不穿框」各案例全過的最小值（29 以下不折行的備用版面或小圖會出現交叉），再高只是讓主執行緒停更久
 var ELK_ROOT = Object.assign({'elk.algorithm': 'layered',
   'elk.direction': 'RIGHT',
   'elk.edgeRouting': 'ORTHOGONAL',
   'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
   'json.edgeCoords': 'ROOT',
   'elk.layered.wrapping.strategy': 'MULTI_EDGE',
-  'elk.aspectRatio': '2',
+  'elk.aspectRatio': '2.5',
   'elk.layered.wrapping.correctionFactor': '0.5',
   'elk.layered.wrapping.additionalEdgeSpacing': '0',
-  'elk.layered.layering.strategy': 'STRETCH_WIDTH',
-  'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
-  'elk.layered.thoroughness': '100',
-  'elk.layered.compaction.postCompaction.strategy': 'LEFT_RIGHT_CONSTRAINT_LOCKING'}, ELK_SPACE);
+  'elk.layered.layering.strategy': 'LONGEST_PATH',
+  'elk.layered.considerModelOrder.strategy': 'PREFER_EDGES',
+  'elk.layered.thoroughness': '30',
+  'elk.layered.cycleBreaking.strategy': 'MODEL_ORDER',
+  'elk.layered.wrapping.multiEdge.improveCuts': 'false',
+  'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
+  'elk.layered.considerModelOrder.components': 'MODEL_ORDER',
+  'elk.layered.nodePlacement.bk.fixedAlignment': 'BALANCED',
+  'elk.layered.wrapping.validify.strategy': 'LOOK_BACK',
+  'elk.layered.wrapping.multiEdge.distancePenalty': '6'}, ELK_SPACE);
 // 群組內的間距不從根繼承，每個群組節點要各帶一份；top 留給群組標題
 var ELK_GROUP = Object.assign({'elk.padding': '[top=44,left=14,bottom=24,right=14]'}, ELK_SPACE);
 
@@ -420,6 +427,14 @@ function measure(m) {
   m.w = W;
   m.h = m.head + m.rows * ROW + FOOT;
 }
+function frame(id, label, ms) {
+  if (!ms.length) return null;
+  var x = Math.min.apply(null, ms.map(function (m) { return m.x; })) - 24;
+  var y = Math.min.apply(null, ms.map(function (m) { return m.y; })) - 44;
+  return {id: id, label: label, x: x, y: y,
+    w: Math.max.apply(null, ms.map(function (m) { return m.x + m.w; })) + 24 - x,
+    h: Math.max.apply(null, ms.map(function (m) { return m.y + m.h; })) + 24 - y};
+}
 function layout(d) {
   MODS = d.modules.slice(); BY = {}; CHG = {}; TASK = {};
   d.tasks.forEach(function (t) { TASK[t.id] = t; });
@@ -452,14 +467,6 @@ function layout(d) {
     cols[c].sort(function (a, b) { return a.row - b.row; })
       .forEach(function (m) { m.y = y; y += m.h + GAPY; });
   });
-  function frame(id, label, ms) {
-    if (!ms.length) return null;
-    var x = Math.min.apply(null, ms.map(function (m) { return m.x; })) - 24;
-    var y = Math.min.apply(null, ms.map(function (m) { return m.y; })) - 44;
-    return {id: id, label: label, x: x, y: y,
-      w: Math.max.apply(null, ms.map(function (m) { return m.x + m.w; })) + 24 - x,
-      h: Math.max.apply(null, ms.map(function (m) { return m.y + m.h; })) + 24 - y};
-  }
   GB = grouped.length ? real.map(function (g) {
     return frame(g.id, g.label, MODS.filter(function (m) { return m.group === g.id; }));
   }).concat([frame(UNG, '未分組', ung)]).filter(Boolean) : [];
@@ -505,6 +512,26 @@ function elkPlace(res) {
   GB = GB.map(function (g) { return Object.assign({}, g, res.at['g:' + g.id]); });
   ROUTE = res.path;
 }
+// 上一版沒有的模組先排在舊圖右邊；沒有舊框的群組只在成員全是新模組時畫框，免得框到別的模組上
+function elkHold(res) {
+  var right = 0, y = 0, fresh = {};
+  Object.keys(res.at).forEach(function (k) { right = Math.max(right, res.at[k].x + res.at[k].w); });
+  // 照群組排序：兩個新群組的成員交錯時，畫出來的框會互相壓到
+  MODS.slice().sort(function (a, b) { return String(a.group).localeCompare(String(b.group)); }).forEach(function (m) {
+    var b = res.at['m:' + m.id];
+    // 框高也沿用舊值：新的高度配舊座標，變高的框會壓到下面的框
+    if (b) { m.x = b.x; m.y = b.y; m.h = b.h; return; }
+    fresh[m.id] = true; m.x = right + GAPX; m.y = y; y += m.h + GAPY + 68;
+  });
+  GB = GB.map(function (g) {
+    if (res.at['g:' + g.id]) return Object.assign({}, g, res.at['g:' + g.id]);
+    var ms = MODS.filter(function (m) {
+      return g.id === UNG ? !GB.some(function (x) { return x.id !== UNG && x.id === m.group; }) : m.group === g.id;
+    });
+    return ms.length && ms.every(function (m) { return fresh[m.id]; }) ? frame(g.id, g.label, ms) : null;
+  }).filter(Boolean);
+  ROUTE = res.path;
+}
 function elkWarn(why) {
   if (!elkWarned) console.error('專案圖解：ELK 排版不能用，沿用 overview.sh 的版面', why);
   elkWarned = true;
@@ -513,7 +540,8 @@ function elkDone(key, res) {
   if (key !== ELKC.want) return;
   ELKC.key = key; ELKC.res = res;
   root.dataset.layout = res ? 'elk' : 'fallback';
-  if (res && !moved) fitted = false;
+  // 失敗時畫的是 pos 版面，沿用上一版的縮放會有框落在畫面外
+  if (!moved) fitted = false;
   // 內部圖開著時只存快取，回全圖時 map() 會套用
   if (!D || INNER) return;
   map(D); firstFit(); apply();
@@ -526,9 +554,8 @@ function elkLayout(d, ung) {
   ELKC.want = key;
   if (ELKC.key === key) return elkApply(ELKC.res);
   root.dataset.layout = 'pending';
-  // 重排要零點幾秒：框都還在上一版裡就先沿用舊座標，畫面不必跳回 pos 版面再跳回來
-  var old = ELKC.res, known = function (p) { return function (n) { return old.at[p + n.id]; }; };
-  if (old && MODS.every(known('m:')) && GB.every(known('g:'))) elkPlace(old);
+  // 重排期間沿用上一版，畫面不必跳回 pos 版面再跳回來
+  if (ELKC.res) elkHold(ELKC.res);
   if (computing) return;
   root.dataset.elkRuns = ++ELKC.runs;
   // 折行排版在少數圖上會丟例外（亂數圖約千分之一），改用不折行的再算一次

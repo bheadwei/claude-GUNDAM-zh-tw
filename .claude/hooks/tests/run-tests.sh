@@ -7126,7 +7126,7 @@ el_data() {
            | {id: .value, name: .value, group: $gid, pos: {col: ($gn * 2 + (.key / 4 | floor)), row: (.key % 4)}, status: "todo", tasks: [], paths: []}],
          edges: $d.e} | '"${4:-.}" | sed 's/^/window.OVERVIEW = /; s/$/;/' > "$2/${3:-data.js}"
 }
-# el_page <目錄> <elk|noelk|reject|nowrap|slow> <情境 js>：範本複本塞進量線腳本與情境。
+# el_page <目錄> <elk|noelk|reject|reject2|nowrap|slow> <情境 js>：範本複本塞進量線腳本與情境。
 # 情境裡可用 until(條件, 接著做)、ready()（地圖畫好且排版有結果）、swap（下一次輪詢改讀的檔）、done(結果)（寫進 <pre id="result">）。
 # noelk：目錄裡不放 elk.bundled.js；nowrap：折行排版一律失敗；reject／slow：在它之後換掉 window.ELK（slow 的第一次 layout() 晚 7 秒、之後晚 2 秒）
 el_page() {
@@ -7144,6 +7144,14 @@ var WrapELK = window.ELK;
 window.ELK = function () {
   var real = new WrapELK();
   this.layout = function (g) { return g.layoutOptions['elk.layered.wrapping.strategy'] === 'MULTI_EDGE' ? Promise.reject(new Error("測試用的折行失敗")) : real.layout(g); };
+};
+EOJS
+        ;;
+        reject2) cat <<'EOJS'
+var LaterELK = window.ELK, laterCalls = 0;
+window.ELK = function () {
+  var real = new LaterELK();
+  this.layout = function (g) { return laterCalls++ ? Promise.reject(new Error("測試用的失敗")) : real.layout(g); };
 };
 EOJS
         ;;
@@ -7378,17 +7386,26 @@ if [ -n "$EL_CHROME" ] && [ -x "$EL_CHROME" ]; then
     el_data D1 "$EL/d1x"; EL_RES=$(el_run "$EL/d1x")
     expect_eq "D1（web→api→db）→ 群組框左緣 x 由小到大是 web、api、db" "web api db" "$(elr '.x | map(split(":")) | sort_by(.[1] | tonumber) | map(.[0]) | join(" ")')"
 
-    # 階段 5：位置穩定
-    el_tall='.changes = [range(6) as $i | {module: "m03", file: "src/m03/f\($i).js", summary: "改", added: 1, removed: 0}]'
-    el_page "$EL/stable" elk 'until(ready, function () {
-  var before = ranks(), h = mods().filter(function (m) { return m.id === "m03"; })[0].h;
+    # 階段 5：位置穩定。8 個檔＝框的最大高度（6 列＋「還有 N 個」）
+    el_stable='until(ready, function () {
+  var tall = function () { return mods().filter(function (m) { return m.id === TALL; })[0].h; };
+  var before = ranks(), h = tall();
   swap = "data2.js";
   until(function () { return $("title").textContent.slice(-1) === "b" && ready(); }, function () {
-    done({taller: mods().filter(function (m) { return m.id === "m03"; })[0].h > h, same: before === ranks(), six: six(edgeCheck())});
+    done({taller: tall() > h, same: before === ranks(), six: six(edgeCheck())});
   });
 });'
-    el_data D2 "$EL/stable" data.js '.changes = []'; el_data D2 "$EL/stable" data2.js "$el_same | $el_tall"; EL_RES=$(el_run "$EL/stable")
-    expect_eq "D2 一個模組改動檔 0→6（框變高）→ 層與同層上下順序不變、六項仍 0" "elk 2 true true 0 0 0 0 0 0" "$(elr '"\(.layout) \(.runs) \(.taller) \(.same) \(.six)"')"
+    for el_case in "D2 m03 6" "D3 m00 6" "D3 m07 8" "D3 m22 6" "D4 m00 8"; do
+        read -r el_set el_mod el_n <<<"$el_case"
+        # D4 不保證交叉 0，只量其他五項
+        el_want="0 0 0 0 0 0"; el_js="$el_stable"
+        [ "$el_set" = D4 ] && el_want="0 0 0 0 0" && el_js=${el_stable/'six: six(edgeCheck())'/'six: [edgeCheck()].map(function (r) { return [r.through, r.edgeOverlap, r.loose, r.modOverlap, r.groupOverlap].join(" "); })[0]'}
+        el_tall=".changes = [range($el_n) as \$i | {module: \"$el_mod\", file: \"src/f\\(\$i).js\", summary: \"改\", added: 1, removed: 0}]"
+        el_page "$EL/stable" elk "$el_js"
+        sed -i "s/^var swap = null,/var TALL = \"$el_mod\", swap = null,/" "$EL/stable/index.html"
+        el_data "$el_set" "$EL/stable" data.js '.changes = []'; el_data "$el_set" "$EL/stable" data2.js "$el_same | $el_tall"; EL_RES=$(el_run "$EL/stable")
+        expect_eq "$el_set 的 $el_mod 改動檔 0→$el_n（框變高）→ 層與同層上下順序不變、六項仍合格" "elk 2 true true $el_want" "$(elr '"\(.layout) \(.runs) \(.taller) \(.same) \(.six)"')"
+    done
 
     el_page "$EL/order" elk 'until(ready, function () {
   var gs = groupBoxes().sort(function (a, b) { return Math.abs(a.y - b.y) < 40 ? a.x - b.x : a.y - b.y; });
@@ -7455,14 +7472,14 @@ if [ -n "$EL_CHROME" ] && [ -x "$EL_CHROME" ]; then
 
     for el_op in drag focus; do
         el_page "$EL/$el_op" elk 'until(ready, function () {
-  var c = mid("#stage"), fit = scale();
+  var c = mid("#stage"), fit = scale(), x0 = pan().x;
   if (OP === "drag") { ptr("pointerdown", c[0], c[1]); ptr("pointermove", c[0] + 80, c[1] + 40); ptr("pointerup", c[0] + 80, c[1] + 40); }
   else { var m = mid("#world .mod[data-id=m00]"); $("stage").dispatchEvent(new MouseEvent("dblclick", {clientX: m[0], clientY: m[1], bubbles: true})); }
   setTimeout(function () {
-    var tf = $("world").getAttribute("transform");
+    var tf = $("world").getAttribute("transform"), acted = pan().x;
     swap = "data2.js";
     until(function () { return all("#world .mod").length === 41 && ready(); }, function () {
-      done({acted: OP === "drag" ? pan().x !== 0 : scale() > fit, kept: $("world").getAttribute("transform") === tf});
+      done({acted: OP === "drag" ? Math.abs(acted - x0 - 80) < 1 : scale() > fit, kept: $("world").getAttribute("transform") === tf});
     });
   }, 800);
 });'
@@ -7484,17 +7501,37 @@ if [ -n "$EL_CHROME" ] && [ -x "$EL_CHROME" ]; then
     el_data D2 "$EL/hold"; EL_RES=$(el_run "$EL/hold")
     expect_eq "按住滑鼠時 ELK 算完、接著拖 100px → 只平移 100px，畫面不跳" "100 0 true" "$(elr '"\(.dx) \(.dy) \(.sameK)"')"
 
-    el_page "$EL/keep" slow 'until(function () { return html.dataset.layout === "elk"; }, function () {
-  var at = function () { return JSON.stringify(mods().map(function (m) { return [m.id, m.x, m.y]; })); };
-  var before = at(), d = paths(), o = {};
+    # 第一次算好之後資料多了模組／群組：重算期間舊模組不動
+    el_grow='until(function () { return html.dataset.layout === "elk"; }, function () {
+  var at = function () { var o = {}; mods().forEach(function (m) { o[m.id] = m.x + "," + m.y; }); return o; };
+  var before = at();
   swap = "data2.js";
   until(function () { return $("title").textContent.slice(-1) === "b"; }, function () {
-    o.pending = html.dataset.layout; o.same = at() === before; o.sameD = JSON.stringify(paths()) === JSON.stringify(d);
-    done(o);
+    var now = at(), r = edgeCheck();
+    done({pending: html.dataset.layout, added: all("#world .mod").length, edges: r.edges, overlap: r.modOverlap,
+      same: Object.keys(before).every(function (id) { return before[id] === now[id]; })});
   });
 });'
-    el_data D2 "$EL/keep" data.js '.changes = []'; el_data D2 "$EL/keep" data2.js "$el_same | $el_tall"; EL_RES=$(el_run "$EL/keep")
-    expect_eq "框變高、重排期間 → 沿用上一版座標與連線，不跳回退路版面" "pending true true" "$(elr '"\(.pending) \(.same) \(.sameD)"')"
+    el_page "$EL/keep" slow "$el_grow"
+    el_data D2 "$EL/keep" data.js '.changes = []'; el_data D2 "$EL/keep" data2.js "$el_same | .changes = [range(6) as \$i | {module: \"m00\", file: \"src/f\\(\$i).js\", summary: \"改\", added: 1, removed: 0}]"; EL_RES=$(el_run "$EL/keep")
+    expect_eq "框變高、重算期間 → 沿用上一版座標，框不互相重疊" "pending 40 0 true" "$(elr '"\(.pending) \(.added) \(.overlap) \(.same)"')"
+    el_group='.groups += [{id: "g6", label: "g6"}] | .modules += [{id: "n0", name: "n0", group: "g6", status: "todo", tasks: [], paths: []}, {id: "n1", name: "n1", group: "g6", status: "todo", tasks: [], paths: []}] | .edges += [{from: "n0", to: "n1"}, {from: "m00", to: "n0"}]'
+    el_page "$EL/grow" slow "$el_grow"
+    el_data D2 "$EL/grow"; el_data D2 "$EL/grow" data2.js "$el_new"; EL_RES=$(el_run "$EL/grow")
+    expect_eq "多一個模組、重算期間 → 舊模組座標不變、新模組已出現且不疊到別的框" "pending 41 53 0 true" "$(elr '"\(.pending) \(.added) \(.edges) \(.overlap) \(.same)"')"
+    el_data D2 "$EL/grow" data2.js "$el_group | $el_same"; EL_RES=$(el_run "$EL/grow")
+    expect_eq "多一個群組、重算期間 → 舊模組座標不變、新模組已出現且不疊到別的框" "pending 42 54 0 true" "$(elr '"\(.pending) \(.added) \(.edges) \(.overlap) \(.same)"')"
+
+    el_page "$EL/later" reject2 'until(function () { return html.dataset.layout === "elk"; }, function () {
+  swap = "data2.js";
+  until(function () { return html.dataset.layout === "fallback"; }, function () {
+    var b = mid("#world .mod[data-id=m40]");
+    ptr("pointerdown", b[0], b[1]); ptr("pointerup", b[0], b[1]);
+    done({sel: all("#world .mod.sel").map(function (e) { return e.dataset.id; }).join()});
+  });
+});'
+    el_data D2 "$EL/later"; el_data D2 "$EL/later" data2.js "$el_new"; EL_RES=$(el_run "$EL/later")
+    expect_eq "有上一版版面、這次 ELK reject → 走退路畫出新模組，點得到" "fallback 41 m40 0" "$(elr '"\(.layout) \(.modCount) \(.sel) \(.errs)"')"
 else
     printf '  \033[90mℹ\033[0m 沒有 chrome，略過地圖排版的畫面測試（不計入通過數）\n'
 fi
