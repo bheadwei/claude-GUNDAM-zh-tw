@@ -20,7 +20,7 @@
 | adhoc-2026-12-17-b | 架構文件的圖：mermaid 正本＋手寫 SVG（`adhoc-2026-12-17-doc-diagram-svg.md`，分支 `claude/doc-diagram-svg-f0b0e7`） | - | ✅ 完成（4/4 階段） | 2026-12-29 |
 | adhoc-2026-12-28 | 刪除只防專案外：`RM_STATE_GATE` 加 `project` 檔位（`adhoc-2026-12-28-boundary-gate.md`，分支 `feat/project-boundary-gate`） | - | 🔄 階段 3/3，等 CI 的 Windows 測試 | 2026-12-29 |
 | adhoc-2026-12-29 | pstack 五項修正：可刪程式清理一次、嚴重問題附證據、重複的錯改成檢查、先實際執行再問人、測試兩問（`adhoc-2026-12-29-pstack-five-fixes.md`，分支 `feat/pstack-five-fixes`、`chore/integrate-doc-diagram`） | - | 🔄 階段 5/5 完成，等整套驗證 | 2026-12-29 |
-| adhoc-2026-12-29-b | `/verify` 畫面類驗收開瀏覽器操作並截圖（`adhoc-2026-12-29-verify-ui-evidence.md`，分支 `feat/verify-ui-evidence`） | - | 🔄 階段 3/3 | 2026-12-29 |
+| adhoc-2026-12-29-b | `/verify` 畫面類驗收開瀏覽器操作並截圖（`adhoc-2026-12-29-verify-ui-evidence.md`，分支 `feat/verify-ui-evidence`） | - | 🔄 階段 3/3 完成，待合併 | 2026-12-29 |
 | adhoc-2026-12-29-c | 禁用規則起始包：垃圾寫法與多餘註解由機器擋下（`adhoc-2026-12-29-lint-starter.md`，等前兩條線合併後開工） | - | ⏳ 未開始（0/6 階段） | 2026-12-29 |
 
 > 11-05 的 a、b 兩份交錯執行，順序表在兩份 plan 的「平行開發」／「兩份計畫的順序」小節。

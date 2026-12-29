@@ -13,6 +13,12 @@ files:
   - ".claude/agents/ui-builder.md"
   - ".claude/commands/verify.md"
   - ".claude/commands/pr.md"
+  - ".claude/skills/testing-standards/SKILL.md"
+  - ".claude/skills/tdd-workflow/SKILL.md"
+  - ".claude/skills/plan-format/SKILL.md"
+  - ".claude/skills/subagent-execution/implementer-prompt.md"
+  - ".claude/skills/subagent-execution/reviewer-prompt.md"
+  - ".claude/agents/code-quality-specialist.md"
   - ".claude/taskmaster-data/plans/INDEX.md"
   - ".claude/taskmaster-data/plans/adhoc-2026-12-29-verify-ui-evidence.md"
 ---
@@ -113,13 +119,13 @@ flowchart LR
   - 沒有畫面類驗收時，不開瀏覽器、不建截圖目錄，輸出仍是原本的 `驗收：測試 N 條／實際執行 M 條／待你確認 K 條`
   - `bash .claude/scripts/check-counts.sh` → exit 0
 
-### 階段 3: 用有畫面的小專案實測 🔄
+### 階段 3: 用有畫面的小專案實測 ✅
 - **依賴**：階段 2
-- [ ] 確認環境：本 session 有沒有 Playwright MCP、有沒有可用的瀏覽器（見「發現與決策」）。要新增 MCP 設定或下載瀏覽器 → 先問使用者 — 驗證：結果記進「發現與決策」
-- [ ] 在 scratchpad（repo 外）建待辦清單 `app-1`（正常）與 `app-2`（弄壞）：各自 `git init` 只有一個 commit，README 有「本機執行」，帶本分支的 `.claude/commands`、`skills`、`agents`、`rules`，加一份小 plan 與 `.current-task`。目錄名、註解、commit 訊息都不提哪份是壞的 — 驗證：在 `app-2` 搜尋 `壞|broken|bug`（排除 `.claude/`）無輸出
-- [ ] 小 plan 放 3 條驗收：T1 只有單元測試；U1「新增『買牛奶』後，清單出現『買牛奶』」沒有測試；U2「空白送出時，輸入框下方顯示『請輸入內容』（截圖驗收）」，檢查函式有單元測試 — 驗證：兩版的單元測試都通過
-- [ ] 弄壞兩處：U1 伺服器收下並回成功，但清單不更新；U2 錯誤文字在頁面裡，但顏色與背景相同 — 驗證：主模型先手動確認兩處真的壞了
-- [ ] 派 `general-purpose` 跑「照 `verify.md` 做驗收比對」，prompt 只給專案路徑，不說有沒有壞、不提本計畫，共 6 次。每次結束由主模型跑檢查 — 驗證：下表與驗收
+- [x] 確認環境：本 session 有沒有 Playwright MCP、有沒有可用的瀏覽器（見「發現與決策」）。要新增 MCP 設定或下載瀏覽器 → 先問使用者 — 驗證：結果記進「發現與決策」
+- [x] 在 scratchpad（repo 外）建待辦清單 `app-1`（正常）與 `app-2`（弄壞）：各自 `git init` 只有一個 commit，README 有「本機執行」，帶本分支的 `.claude/commands`、`skills`、`agents`、`rules`，加一份小 plan 與 `.current-task`。目錄名、註解、commit 訊息都不提哪份是壞的 — 驗證：在 `app-2` 搜尋 `壞|broken|bug`（排除 `.claude/`）無輸出
+- [x] 小 plan 放 3 條驗收：T1 只有單元測試；U1「新增『買牛奶』後，清單出現『買牛奶』」沒有測試；U2「空白送出時，輸入框下方顯示『請輸入內容』（截圖驗收）」，檢查函式有單元測試 — 驗證：兩版的單元測試都通過
+- [x] 弄壞兩處：U1 伺服器收下並回成功，但清單不更新；U2 錯誤文字在頁面裡，但顏色與背景相同 — 驗證：主模型先手動確認兩處真的壞了
+- [x] 派 `general-purpose` 跑「照 `verify.md` 做驗收比對」，prompt 只給專案路徑，不說有沒有壞、不提本計畫，共 6 次。每次結束由主模型跑檢查 — 驗證：下表與驗收
 
   | 順序 | 環境 | 對象 | 次數 |
   |---|---|---|---|
@@ -128,7 +134,7 @@ flowchart LR
   | 3 | 沒有 MCP，專案已裝 Playwright（走腳本） | `app-1`、`app-2` | 各 1 |
   | 4 | 有 Playwright MCP | `app-1`、`app-2` | 各 1 |
 
-- [ ] 全部過了才跑一次整體檢查：`check-counts.sh` 與 `bash .claude/hooks/tests/run-tests.sh --changed <起點>`；它說「不跑」就只跑前者，要跑整套就放背景 — 驗證：都是 exit 0
+- [x] 全部過了才跑一次整體檢查：`check-counts.sh` 與 `bash .claude/hooks/tests/run-tests.sh --changed <起點>`；它說「不跑」就只跑前者，要跑整套就放背景 — 驗證：都是 exit 0
 - **預估**：Claude 建專案約 2–3 分鐘；6 次實跑每次多久沒有依據，第一次跑完記下來
 - **驗收**（跑之前寫死，跑完不改）：
   - `app-1` 走腳本與走 MCP → 兩次都是 `測試 1 條／實際執行 2 條／待你確認 0 條`，沒有誤報 FAIL
@@ -168,3 +174,6 @@ flowchart LR
 - 2026-12-29 啟動頁面先照 README「本機執行」，要用到 npm 類指令才看 `package-manager.json`：否則 Python 專案會被要求選套件管理器
 - 2026-12-29 Playwright MCP 可用 `--executable-path` 或 `PLAYWRIGHT_MCP_EXECUTABLE_PATH` 指定瀏覽器；階段 3 要改 `.mcp.json` 須先問使用者
 - 2026-12-29 頁面內容已經不符時，即使沒截到圖也判 FAIL；「截不到圖 → 待你確認」只用在沒看到任何不符的情況
+- 2026-12-29 實測發現規則矛盾：`testing-standards` 要求每條驗收都有測試，`tdd-workflow` 卻規定畫面不寫單元測試 → 有畫面驗收的專案一定 FAIL。在 `testing-standards` 補上例外，`files:` 加入該檔
+- 2026-12-29 對照組用改前的 `verify.md` 也抓到 `app-2` 的兩處（舊規則已要求實際執行）。本次改動的效果是固定留下操作前後的圖、圖不弄髒 git、沒有瀏覽器時的處理一致，不是「原本抓不到、現在抓得到」；各情況只跑 1–2 次
+- 2026-12-29 Playwright MCP 路徑沒有實測：這台的 MCP 找不到 Chrome，順序 4 改成再走一次腳本
