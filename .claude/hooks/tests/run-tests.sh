@@ -5155,19 +5155,24 @@ fi
 section "copy-template.sh — 沒有 rsync 時不刪目標原有的檔"
 # =========================================================================
 # 備援方案曾經先 cp 進目標、再對目標依排除清單刪除，目標自己的 .env、.git/、CLAUDE.md 會一起不見。
-# 有裝 rsync 的機器改用只放 wrapper 的 PATH（不含 rsync），一樣走到備援方案。
+# 有裝 rsync 的機器把含 rsync 的目錄移出 PATH、缺的指令用 wrapper 補，一樣走到備援方案。
+# 其他目錄要留著：Claude Code 在 PATH 前面放了自己的 rm，它會再往後找真的 rm，
+# wrapper 指回它就互相呼叫到被中止（exit 126）
 CF_SRC="$HOOK_DIR/../../scripts/copy-template.sh"
 CF_LIB="$HOOK_DIR/../../scripts/lib/vscode-live-server.sh"
 if [ -f "$CF_SRC" ] && [ -f "$CF_LIB" ]; then
     CF="$SANDBOX/複製 備援"; rm -rf "$CF"; mkdir -p "$CF/bin" "$CF/tmp [1]" "$CF/tpl/scripts/lib"
     CF_PATH="$PATH"
     if command -v rsync >/dev/null 2>&1; then
-        for t in cat find cp rm mkdir mktemp dirname ls sed tr head mv awk jq; do
-            command -v "$t" >/dev/null 2>&1 || continue
-            printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v "$t")" > "$CF/bin/$t"
+        CF_PATH=""; IFS=: read -r -a cf_dirs <<< "$PATH"
+        for d in "${cf_dirs[@]}"; do
+            [ -x "$d/rsync" ] || { CF_PATH+="$d:"; continue; }
+            for t in cat find cp rm mkdir mktemp dirname ls sed tr head mv awk jq; do
+                [ -x "$d/$t" ] && [ ! -e "$CF/bin/$t" ] && printf '#!/bin/sh\nexec "%s" "$@"\n' "$d/$t" > "$CF/bin/$t"
+            done
         done
         chmod +x "$CF/bin"/*
-        CF_PATH="$CF/bin"
+        CF_PATH+="$CF/bin"
     fi
     # 排除清單的每一種寫法都有代表：任意層級的目錄與檔名、萬用字元、含路徑、錨定根目錄
     CF_KEEP=(.env .env.local .mcp.json CLAUDE.md .git/config .vscode/launch.json .idea/a.xml node_modules/a.js src/node_modules/b.js
