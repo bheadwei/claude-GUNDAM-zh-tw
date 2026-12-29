@@ -85,7 +85,7 @@ M4（`git worktree remove --force`、`npx rimraf`）不在計畫範圍，記進 
 |---|---|---|
 | `claude/fix-ci-windows-failures-0f878c` | 完成（15d20de），已 push | 開 PR 或手動啟動 CI，確認 Windows 真的變綠 |
 | `claude/doc-diagram-svg-f0b0e7` | 完成（d4e55e4），已 push；最後一批審查修正只跑測試、沒再審 | 確認 GitHub 上的顯示與新的 CI 檢查 |
-| `claude/pstack-integration-plan-e01675` | 只有研究筆記（26230a6），**沒有 push**，VM 上看不到 | 使用者決定 A–E 收哪幾項，才寫計畫 |
+| `claude/pstack-integration-plan-e01675` | 只有研究筆記（26230a6），已 push：該分支的 `.claude/context/planning/research-2026-12-28-pstack.md` | 使用者決定 A–E 收哪幾項，才寫計畫 |
 
 - **建議合併順序**：CI 修復先，其他再跟上。每次合併後案例數都要重算
 - **會衝突的檔**（2026-12-29 用 `git merge-tree` 兩兩試合併）：CI 修復＋架構圖 → `README.md`；架構圖＋本分支 → `plans/INDEX.md`；CI 修復＋本分支沒有衝突。解衝突派 `conflict-resolver`
