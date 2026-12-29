@@ -81,6 +81,32 @@ jobs:
           find .claude/hooks scripts -name '*.sh' -print0 \
             | xargs -0 shellcheck -S warning || true
 
+  gd:
+    name: gd 指令測試（${{ matrix.os }}）
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            bash: bash
+          - os: windows-latest
+            bash: bash
+          # macOS 內建的 3.2，不用 PATH 上較新的 bash
+          - os: macos-latest
+            bash: /bin/bash
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 跑 scripts/gd*.test.sh
+        shell: bash
+        run: |
+          fail=0
+          for t in scripts/gd*.test.sh; do
+            ${{ matrix.bash }} "$t" || fail=1
+          done
+          exit "$fail"
+
   powershell:
     name: PowerShell 語法
     runs-on: windows-latest
