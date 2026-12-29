@@ -370,6 +370,8 @@ $(cat "$GD_TMP/refused")"
 
 version_label() { tpl_git log -1 --date=short --format='%h（%cd）' "$1" 2>/dev/null || printf '%s' "${1:0:7}"; }
 
+count_extras() { awk 'END { print NR }' "$EXTRAS/todo"; }
+
 print_preview() {
     local from
     if [ -n "$OLD_COMMIT" ]; then from="$(version_label "$OLD_COMMIT")"
@@ -378,7 +380,7 @@ print_preview() {
     echo "專案：$GD_DEST"
     echo "模板版本：$from → $(version_label "$GD_COMMIT")"
     # shellcheck disable=SC2016
-    LC_ALL=C awk -F'\t' -v full="$GD_DRY_RUN" '
+    LC_ALL=C awk -F'\t' -v full="$GD_DRY_RUN" -v extras="$(count_extras)" '
         function section(cat, title, foldable,   i, n, dir, dirs, count, order) {
             if (!total[cat]) return
             print title "（" total[cat] " 個）"
@@ -411,7 +413,7 @@ print_preview() {
                 for (i = 1; i <= n_held; i++) print "  " held_order[i] (held[held_order[i]] > 1 ? "，影響 " held[held_order[i]] " 個檔" : "")
             }
             if (total["own"]) print "你自己的檔：" total["own"] " 個，不動"
-            if (!(total["conflict"] + total["delete"] + total["update"] + total["add"])) print "沒有要變更的檔"
+            if (!(total["conflict"] + total["delete"] + total["update"] + total["add"] + extras)) print "沒有要變更的檔"
         }
     ' "$GD_TMP/plan.tsv"
 }
@@ -578,6 +580,7 @@ prepare_files() {
     [ "$WRITE_LOCK$HAS_LOCK" != 11 ] || echo "$LOCK" >>"$GD_TMP/to-back-up"
     copy_files "$GD_TMP/to-write" "$GD_SRC" "$RUN/stage"
     copy_files "$GD_TMP/conflicts" "$GD_SRC" "$RUN/new"
+    prepare_extras
     copy_files "$GD_TMP/to-back-up" . "$RUN/old"
     while IFS="$TAB" read -r cat p rest; do
         if [ "$cat" = update ] && [ -x "$p" ] && [ ! -x "$RUN/stage/$p" ]; then printf '%s\n' "$RUN/stage/$p"; fi
@@ -653,7 +656,8 @@ print_restore() {
     if [ ! -d "$RUN/old" ]; then echo "還原：原有的檔都沒有改到，不需要還原"; return; fi
     echo "還原：cp -R \"$GD_DEST/$RUN/old/.\" \"$GD_DEST/\""
     [ "$HAS_LOCK" = 1 ] || [ ! -e "$LOCK" ] || echo "      再刪掉這次才建立的 $GD_DEST/$LOCK"
-    if grep -q "^add$TAB" "$GD_TMP/todo"; then echo "      這次新增的檔不會因此移除"; fi
+    if cat "$GD_TMP/todo" "$EXTRAS/done" | grep "^add$TAB" >/dev/null; then echo "      這次新增的檔不會因此移除"; fi
+    print_renamed
 }
 
 print_partial() {
@@ -711,6 +715,8 @@ apply_plan() {
         PHASE=write
         write_files
         delete_files
+        write_extras
+        cat "$EXTRAS/skipped" >>"$GD_TMP/skipped"
     fi
     PHASE=write
     write_lock
@@ -735,8 +741,8 @@ print_result() {
     LC_ALL=C awk -F'\t' '
         src == "skipped" { skipped[$0]; next }
         !($2 in skipped) { n[$1]++ }
-        END { print "✅ 完成：新增 " n["add"] + 0 "、更新 " n["update"] + 0 "、刪除 " n["delete"] + 0 " 個檔" }
-    ' src=skipped "$GD_TMP/skipped" src=plan "$GD_TMP/plan.tsv"
+        END { print "✅ 完成：新增 " n["add"] + 0 "、更新 " n["update"] + 0 "、刪除 " n["delete"] + 0 (n["rename"] ? "、改名 " n["rename"] : "") " 個檔" }
+    ' src=skipped "$GD_TMP/skipped" src=plan "$GD_TMP/plan.tsv" src=extras "$EXTRAS/done"
     if [ -s "$GD_TMP/skipped" ]; then
         echo "⚠️  預覽之後又變動過，這次沒有動："
         LC_ALL=C sort -u "$GD_TMP/skipped" | LC_ALL=C sed 's/^/  /'
@@ -750,6 +756,9 @@ print_result() {
     echo "接下來：重開 Claude Code session 才會用到新版，再到專案執行 /task-status"
 }
 
+# 從自己旁邊載入，兩支才會是同一個版本
+. "${BASH_SOURCE[0]%/*}/gd-extras.sh"
+
 scope_rules >"$GD_TMP/rules"
 read_template
 read_lock
@@ -760,12 +769,14 @@ if need_history; then read_history; fi
 hash_project
 classify
 if [ "$TAKE" = 1 ]; then select_take; fi
+plan_extras
 print_preview
+print_extras
 warn_lock
 : >"$GD_TMP/skipped"
 build_lock
 plan_lock
-CHANGES="$(count_plan "add update delete conflict")"
+CHANGES=$(($(count_plan "add update delete conflict") + $(count_extras)))
 if [ "$CHANGES$LOCK_OUTDATED" = 01 ]; then echo "只需要更新版本紀錄 $LOCK"; fi
 
 if [ "$GD_DRY_RUN" = 1 ]; then

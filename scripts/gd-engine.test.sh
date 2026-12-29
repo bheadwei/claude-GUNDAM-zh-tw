@@ -66,6 +66,7 @@ for f in CLAUDE.md README.md LICENSE tools/x.md scripts/gd.sh scripts/update-tem
     .mcp.json.linux.example .gitignore .gitattributes .worktreeinclude; do
     put "$TPL/$f" "$f v1"
 done
+put "$TPL/.gitignore" ".mcp.json"
 V1="$(commit v1)"
 put "$C/agents/planner.md" "planner v2"
 V2="$(commit v2)"
@@ -92,6 +93,8 @@ V5="$(commit v5)"
 SCOPE_RE='^([.]claude/(agents|commands|rules|skills|hooks|ui)/|[.]claude/(settings[.]json|README[.]md|logs/[.]gitignore|context/README[.]md|context/quality/(_TEMPLATE[.]md|[.]gitkeep))$|[.]gitattributes$|[.]gitignore$|[.]worktreeinclude$)'
 install() {  # $1=版本，$2=目標；只放模板會裝的檔
     mkdir -p "$2"
+    # 根目錄的補充另有 gd-extras.test.sh，這裡讓它沒有事要做
+    put "$2/.vscode/settings.json" '{"liveServer.settings.ignoreFiles": [".claude/taskmaster-data/overview/**"]}'
     git -C "$TPL" archive --format=tar "$1" | tar -xf - -C "$2"
     (cd "$2" && rm -rf .claude/hooks/tests .claude/tests .claude/taskmaster-data .claude/qa-history \
         .claude/coordination .claude/context/quality/2026* CLAUDE.md README.md LICENSE tools scripts .mcp.json.linux.example)
@@ -429,7 +432,7 @@ check "全部都在紀錄裡 → 不查歷史" '[ "$RC" -eq 0 ] && [ "$(raws)" =
 echo "▶ 13. 從 gd.sh 走完整條路"
 mkdir -p "$TPL/scripts/lib"
 cp "$REPO/scripts/gd.sh" "$TPL/scripts/gd.sh"
-cp "$ENGINE" "$TPL/scripts/lib/gd-engine.sh"
+cp "$ENGINE" "$REPO/scripts/lib/gd-extras.sh" "$REPO/scripts/lib/vscode-live-server.sh" "$TPL/scripts/lib/"
 VE="$(commit engine)"
 P="$T/e2e"; install "$V1" "$P"; lock "$V1" "$P"
 before="$(snap "$P")"
