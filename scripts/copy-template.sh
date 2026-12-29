@@ -133,23 +133,27 @@ if command -v rsync >/dev/null 2>&1; then
     done
     rsync "${RSYNC_ARGS[@]}" "$SRC/" "$DEST/"
 else
-    # Fallback: 用 cp + find 移除
+    # Fallback: 在暫存區套完排除清單才複製進目標。不可以對目標依清單刪除：
+    # 分不出哪些是剛複製的、哪些是目標原有的（.env、.git/、CLAUDE.md 都在清單裡）
     echo "⚠️  rsync 未安裝，使用 cp 備援方案（較慢）"
-    cp -r "$SRC/." "$DEST/"
+    STAGE=$(mktemp -d)
+    trap 'rm -rf "${STAGE:?}"' EXIT
+    cp -r "$SRC/." "$STAGE/"
 
     for pattern in "${EXCLUDES[@]}"; do
         p="${pattern%/}"                    # 去掉結尾斜線：find -path 比對的路徑不帶結尾 /
         if [[ "$p" == /* ]]; then
             # 開頭 / = 只錨定根目錄（與 rsync 語意一致）
-            rm -rf "${DEST:?}$p"
+            rm -rf "${STAGE:?}$p"
         elif [[ "$p" == */* ]]; then
-            # 含路徑的樣式：比對 DEST 下的相對路徑
-            find "$DEST" -path "$DEST/$p" -prune -exec rm -rf {} + 2>/dev/null || true
+            # 含路徑的樣式：先進 STAGE 再比對相對路徑，-path 才不會把暫存路徑裡的 [ ] * 當萬用字元
+            (cd "$STAGE" && find . -path "./$p" -prune -exec rm -rf {} +)
         else
             # 純檔名 / 目錄名：任意層級比對
-            find "$DEST" -name "$p" -prune -exec rm -rf {} + 2>/dev/null || true
+            find "$STAGE" -name "$p" -prune -exec rm -rf {} +
         fi
     done
+    cp -r "$STAGE/." "$DEST/"
 fi
 
 # ============================================================================

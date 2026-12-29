@@ -99,6 +99,11 @@ class Handler(SimpleHTTPRequestHandler):
         threading.Thread(target=self.server.shutdown, daemon=True).start()
 
 
+class Server(ThreadingHTTPServer):
+    # Windows 的 SO_REUSEADDR 允許兩個程式綁同一個 port，綁定不會失敗、也就不會換下一個
+    allow_reuse_address = os.name != "nt"
+
+
 def bind(handler, base, preferred=None):
     last = None
     ports = list(range(base, base + PORT_TRIES))
@@ -106,7 +111,7 @@ def bind(handler, base, preferred=None):
         ports.insert(0, preferred)
     for port in ports:
         try:
-            return ThreadingHTTPServer(("127.0.0.1", port), handler)
+            return Server(("127.0.0.1", port), handler)
         except OSError as e:
             last = e
     sys.stderr.write("從 %d 起的 %d 個 port 都不能用（%s）\n" % (base, PORT_TRIES, last))
