@@ -83,7 +83,7 @@ model: sonnet
 ### 測試缺口（依風險分級，不是自動 HIGH）
 
 - 有風險的行為路徑（金額、權限、資料寫入、錯誤處理）**完全沒有**測試 -- HIGH，並建 handoff
-- plan 驗收條件列了、卻找不到對應測試的行為 -- HIGH，並建 handoff
+- plan 驗收條件列了、卻找不到對應測試的行為（畫面類例外見 `testing-standards`） -- HIGH，並建 handoff
 - 其他路徑測得比較薄、覆蓋率略低於門檻 -- MEDIUM，寫在報告裡，**不建 handoff**
 - 樣板、設定、無分支的轉接函式沒有測試 -- 不報
 

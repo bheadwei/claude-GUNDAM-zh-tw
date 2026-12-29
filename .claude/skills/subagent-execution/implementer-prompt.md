@@ -33,7 +33,7 @@
 步驟（照 plan 原文，不要自行改寫）：
 <把 plan 該階段的 checklist 原文貼進來>
 
-**驗收條件**（沒全達到就不算 DONE；每一條都要有對應的測試）：
+**驗收條件**（沒全達到就不算 DONE；每一條都要有對應的測試，畫面類例外見 `testing-standards`）：
 <把 plan 該階段的「驗收」欄貼進來>
 - 當前任務模式：<standard / critical>。覆蓋率門檻依此模式，見 `testing-standards`（只算你這次改到的檔）
 

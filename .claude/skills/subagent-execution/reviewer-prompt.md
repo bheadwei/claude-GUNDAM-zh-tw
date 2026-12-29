@@ -31,7 +31,7 @@
 驗收條件（plan 原文）：
 <貼驗收欄>
 - 任務模式：<standard / critical>（覆蓋率門檻見 `testing-standards`，只算這個階段改到的檔）
-- 每一條驗收條件都要有對應的測試——這比覆蓋率數字重要
+- 每一條驗收條件都要有對應的測試（畫面類例外見 `testing-standards`）——這比覆蓋率數字重要
 
 授權檔案範圍（plan 的 files:）：
 <貼 files: 清單>
