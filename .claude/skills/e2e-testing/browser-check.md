@@ -13,11 +13,12 @@
 
 ## 2. 啟動頁面
 
-- 有 dev server → 先讀 `.claude/taskmaster-data/package-manager.json`，用它的「啟動開發」指令
-  （對照表在 `.claude/skills/node-package-manager/SKILL.md`）背景啟動，從輸出取網址
+- 有 dev server → 照 README「本機執行」的指令背景啟動，從輸出取網址。README 沒寫、而專案有 `package.json` →
+  讀 `.claude/taskmaster-data/package-manager.json`，用它的「啟動開發」指令
+  （對照表在 `.claude/skills/node-package-manager/SKILL.md`）
 - 純靜態 HTML → Playwright MCP 預設**擋 `file://`**，要先起一個靜態伺服器
   （同一張對照表的「執行 CLI（臨時）」那一欄）
-- `package-manager.json` 不存在 → **不要自己挑套件管理器**。能問使用者的跑 `/pm-choose`；
+- 要用到對照表、但 `package-manager.json` 不存在 → **不要自己挑套件管理器**。能問使用者的跑 `/pm-choose`；
   不能問的不要跑，記「未驗證：專案沒選套件管理器，需先跑 `/pm-choose`」
 - 啟動前先看 port 有沒有人用（`curl -s -o /dev/null -w '%{http_code}' http://localhost:<port>`，`000` 才是沒人）。
   被占就換 port，**不關別人的程式**；多條線的分配方式見 `worktree-orchestration`「共用的執行資源」
@@ -84,7 +85,10 @@ const dir = __dirname
     const seen = [uncaught.length, errors.length]
     await page.locator('<輸入框>').fill('<值>')
     await page.locator('<按鈕>').click()
-    await page.locator('<結果>').waitFor().catch(e => console.log('沒等到結果：', e.message))
+    const result = page.locator('<結果>')
+    await result.waitFor()
+      .then(() => result.scrollIntoViewIfNeeded())
+      .catch(e => console.log('沒等到結果：', e.message))
     console.log(await page.locator('body').innerText(), page.url())
     await page.screenshot({ path: `${dir}/<名稱>-after.png` })
     console.log({ uncaught: uncaught.slice(seen[0]), errors: errors.slice(seen[1]) })
@@ -95,7 +99,7 @@ const dir = __dirname
 ```
 
 只有 Puppeteer 時改這幾處：`require('puppeteer')` 的 `puppeteer.launch()`；
-等結果用 `page.waitForSelector('<結果>', { visible: true })`；
+等結果用 `page.waitForSelector('<結果>', { visible: true })`，捲動用拿到的元素呼叫 `scrollIntoView()`；
 讀內容用 `page.evaluate(() => document.body.innerText)`。
 
 ## 4. 操作
@@ -103,12 +107,15 @@ const dir = __dirname
 1. **截前**：開到起點頁，截一張；記下目前已有的 console 錯誤
 2. **操作**：照要驗的情況點擊、輸入
 3. **等結果出現**：等特定文字或元素，不用固定秒數。等不到也往下做，那就是結果
-4. **讀內容**：讀出文字、網址、狀態，不從圖上猜字
-5. **截後**：再截一張，比對 console 多了哪些錯誤（MCP 用 `all: true` 前後各讀一次，換頁才不會漏）
+4. **讀內容**：讀出文字、網址、狀態，不從圖上猜字。等的東西操作前就在頁面上 → 改比對操作前後的內容差異
+5. **截後**：先把結果捲進視窗，再截一張，比對 console 多了哪些錯誤（MCP 用 `all: true` 前後各讀一次，換頁才不會漏）
 
 前後兩張只截可視範圍。截完用 `Read` 打開看。
 
+找不到要點擊或輸入的元素 → 先看頁面內容，選擇器寫錯就改了重跑；頁面上真的沒有那個元素，才算結果不符。
+頁面開不了 → 記「未驗證」並寫原因，不算通過。
+
 ## 5. 收尾
 
-關掉**自己啟動的** dev server／靜態伺服器與瀏覽器（`browser_close`）。跑一次 `git status --short`，
+關掉**自己啟動的** dev server／靜態伺服器與瀏覽器（`browser_close`），確認 port 已釋放。跑一次 `git status --short`，
 出現 `.playwright-mcp/` 或其他你沒預期的檔案 → 不要刪、不要改 `.gitignore`，寫進回報。

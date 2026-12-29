@@ -183,7 +183,7 @@ src/components/
 
 **要截哪些寬度、哪些只查捲軸，以 `ui-style-compliance` 階段 3 的「斷點規則」為準（唯一來源）。**
 目錄、啟動頁面、工具用法、收尾照 `.claude/skills/e2e-testing/browser-check.md`（唯一來源，**先讀**）。
-下面只寫本 agent 的逐寬度流程。你問不了使用者：沒有 `package-manager.json` 就記未驗證，不要跑 `/pm-choose`。
+下面只寫本 agent 的逐寬度流程。你問不了使用者，照它「不能問」的走法；它說「寫進回報」的都寫進疑慮。
 
 **① 用 Playwright MCP（首選）**
 
@@ -208,11 +208,11 @@ src/components/
    檔名 `<頁面>-<寬度>.png`），**截完用 `Read` 打開自己看**，對照 anti-ai.md 標「看截圖」的項目與版面有沒有破
 4. 有進場或捲動連動動畫的段落：在 1440 另外截 3 張（段落頂端剛進視窗、段落置中、段落底端快離開），
    用 `browser_evaluate` 執行 `window.scrollTo` 移動位置，檔名 `<頁面>-1440-<段落>-<1|2|3>.png`
-5. 全部寬度做完後 `browser_console_messages`（`level: "error"`）讀錯誤數
+5. 全部寬度做完後 `browser_console_messages`（`level: "error"`、`all: true`）讀錯誤數
 
-**② 退路：沒有 Playwright MCP 時**
+**② 退路：沒有 Playwright MCP，或它開不了頁、存不了圖時**
 
-用 `browser-check.md` 的 CLI，390、1440 各截一張整頁（`--full-page`，檔名 `<頁面>-<寬度>.png`），截完一樣用 `Read` 看。
+用 `browser-check.md` 的 CLI，390×844、1440×900 各截一張整頁（`--full-page`，檔名 `<頁面>-<寬度>.png`），截完一樣用 `Read` 看。
 水平捲軸改看圖寬：`--full-page` 的圖會把溢出的部分一起截進來，
 所以**圖寬大於設定的寬度＝有水平捲軸**。768、1024 也各截一張（不用看圖，只量寬度）。圖寬從 PNG 檔頭讀：
 
