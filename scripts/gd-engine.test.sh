@@ -11,15 +11,20 @@ set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENGINE="$REPO/scripts/lib/gd-engine.sh"
 
-PASS=0; FAIL=0
-T="$(cd "$(mktemp -d)" && pwd -P)"
+PASS=0; FAIL=0; SKIP=0
+# mktemp 失敗時 cd "" 會留在目前資料夾，結束時的 rm -rf 就刪到它
+D="$(mktemp -d)" && [ -n "$D" ] || exit 1
+T="$(cd "$D" && pwd -P)" || exit 1
 trap 'chmod -R u+rwx "$T" 2>/dev/null; rm -rf "$T"' EXIT
 
 ok()    { PASS=$((PASS + 1)); printf '  ✓ %s\n' "$1"; }
 bad()   { FAIL=$((FAIL + 1)); printf '  ✗ %s\n' "$1"; printf 'rc=%s\n%s\n' "${RC:-}" "${OUT:-}" | head -40 | sed 's/^/      /'; }
-skip()  { PASS=$((PASS + 1)); printf '  - 略過：%s\n' "$1"; }
+skip()  { SKIP=$((SKIP + 1)); printf '  - 略過：%s\n' "$1"; }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 
+# 從 git hook 觸發時會帶 GIT_DIR，它蓋過 git -C，會寫進真的 repo
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 export HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid
 export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
@@ -371,5 +376,5 @@ OUT="$(cd "$T" && TMPDIR="$T/tmp" GD_REF="$VE" GD_TEMPLATE="$TPL" "$BASH" "$REPO
 check "gd <專案> --dry-run → 印出預覽、exit 0、專案不變" '[ "$RC" -eq 0 ] && in_sec 會更新 .claude/agents/both.md && ! anywhere scripts/lib && [ "$(snap "$P")" = "$before" ]'
 
 echo
-echo "通過 $PASS／失敗 $FAIL"
+echo "通過 $PASS／失敗 $FAIL／略過 $SKIP"
 [ "$FAIL" -eq 0 ]

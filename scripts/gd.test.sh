@@ -13,7 +13,9 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SCRIPT="$REPO/scripts/gd.sh"
 
 PASS=0; FAIL=0; SKIP=0
-T="$(cd "$(mktemp -d)" && pwd -P)"
+# mktemp 失敗時 cd "" 會留在目前資料夾，結束時的 rm -rf 就刪到它
+D="$(mktemp -d)" && [ -n "$D" ] || exit 1
+T="$(cd "$D" && pwd -P)" || exit 1
 trap 'rm -rf "$T"' EXIT
 
 ok()    { PASS=$((PASS + 1)); printf '  ✓ %s\n' "$1"; }
