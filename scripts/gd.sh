@@ -19,6 +19,8 @@ EOF
 }
 
 die() { echo "❌ $*" >&2; exit 1; }
+# 給使用者照貼的指令用
+quote() { printf "'%s'" "$(printf '%s' "$1" | LC_ALL=C sed "s/'/'\\\\''/g")"; }
 
 SETUP=0; DRY_RUN=0; YES=0; OFFLINE=0; SHALLOW=0
 DEST_ARG=""
@@ -159,7 +161,7 @@ if [ "$SETUP" = 0 ]; then
         while ! is_home "$d"; do
             if [ -e "$d/.git" ] || [ -d "$d/.claude" ]; then
                 [ "$d" = "$DEST" ] || die "目前在專案的子資料夾。專案根目錄是 $d
-   要更新它請打：gd \"$d\""
+   要更新它請打：gd $(quote "$d")"
                 break
             fi
             [ "$d" != / ] || break
@@ -257,6 +259,6 @@ launcher_installed() {
 }
 
 if [ "$rc" = 0 ] && [ "$SETUP$DRY_RUN" = 00 ] && ! launcher_installed; then
-    echo "提示：這台電腦還沒安裝 gd 指令，執行 (cd \"$TEMPLATE\" && bash <(git show origin/main:scripts/gd.sh) --setup)"
+    echo "提示：這台電腦還沒安裝 gd 指令，執行 (cd $(quote "$TEMPLATE") && bash <(git show origin/main:scripts/gd.sh) --setup)"
 fi
 exit "$rc"

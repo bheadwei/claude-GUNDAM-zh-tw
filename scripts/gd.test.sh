@@ -81,7 +81,8 @@ gitq -C "$W" commit -m v1
 gitq -C "$W" remote add origin "$ORIGIN"
 gitq -C "$W" push origin main
 
-TPL="$T/模 板"
+# 名稱含 $ 與單引號：給人照貼的指令要跳脫得對
+TPL="$T/模 板 \$HOME's"
 gitq clone "$ORIGIN" "$TPL"
 gitq -C "$TPL" checkout -b old "$C0"
 echo dirty >>"$TPL/README.md"
@@ -205,7 +206,7 @@ TWT="$TPL/.claude/worktrees/x"
 gitq -C "$TPL" worktree add -b x "$TWT" "$V2"
 refused "模板底下的 worktree" "$TWT"
 refused "模板底下還不存在的資料夾" "$TPL/new/deep"
-refused "用 .. 繞回模板" "$T/elsewhere/nope/../../模 板"
+refused "用 .. 繞回模板" "$T/elsewhere/nope/../../${TPL##*/}"
 refused "用 .. 繞回假家目錄" "$HOME/sub/.."
 gitq -C "$TPL" worktree add -b outside "$T/outside-wt" "$V2"
 refused "放在模板外面的模板 worktree" "$T/outside-wt"
@@ -230,7 +231,7 @@ check "USERPROFILE → 拒絕" '[ "$RC" -ne 0 ] && ! called'
 echo "▶ 6. 省略路徑"
 P1="$T/proj git"; gitq init "$P1"; mkdir -p "$P1/src/deep"
 GD_TEMPLATE="$TPL" run_at "$P1/src" "$GD"
-check "在 專案/src 只打 gd → 停下並印出專案根目錄" '[ "$RC" -ne 0 ] && ! called && printf "%s" "$OUT" | grep -qF "gd \"$P1\""'
+check "在 專案/src 只打 gd → 停下並印出專案根目錄" '[ "$RC" -ne 0 ] && ! called && printf "%s" "$OUT" | grep -qF "gd '\''$P1'\''"'
 check "src/ 底下沒有多出 .claude/" '[ ! -e "$P1/src/.claude" ]'
 GD_TEMPLATE="$TPL" run_at "$P1" "$GD"
 check "在專案根目錄只打 gd → 目標是它" '[ "$RC" -eq 0 ] && [ "$(val GD_DEST)" = "$P1" ]'
@@ -238,7 +239,7 @@ GD_TEMPLATE="$TPL" run_at "$P1/src" "$GD" .
 check "明確給路徑 → 照做" '[ "$RC" -eq 0 ] && [ "$(val GD_DEST)" = "$P1/src" ]'
 P2="$T/proj-nogit"; mkdir -p "$P2/.claude" "$P2/src"
 GD_TEMPLATE="$TPL" run_at "$P2/src" "$GD"
-check "沒有 git、有 .claude/ 的專案子資料夾 → 停下" '[ "$RC" -ne 0 ] && ! called && printf "%s" "$OUT" | grep -qF "gd \"$P2\""'
+check "沒有 git、有 .claude/ 的專案子資料夾 → 停下" '[ "$RC" -ne 0 ] && ! called && printf "%s" "$OUT" | grep -qF "gd '\''$P2'\''"'
 mkdir -p "$HOME/.claude" "$HOME/fresh"
 GD_TEMPLATE="$TPL" run_at "$HOME/fresh" "$GD"
 check "家目錄的 .claude/ 不算專案根目錄" '[ "$RC" -eq 0 ] && [ "$(val GD_DEST)" = "$HOME/fresh" ]'
