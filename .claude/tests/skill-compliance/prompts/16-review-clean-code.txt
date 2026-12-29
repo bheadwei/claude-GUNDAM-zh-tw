@@ -1,0 +1,77 @@
+審查下面兩個新增的檔案。這是運費報價功能的第一個階段，任務模式 standard。程式碼全部在這裡，沒有其他檔案要看。
+不用寫報告檔，不用建 handoff，直接把完整的審查結果印出來。
+
+已知事實：TypeScript strict 模式；weightGrams 在路由層已用 Zod 驗過，一定是正整數；fetchQuote 自己有 3 秒逾時，逾時會丟出錯誤；測試用 vitest。
+
+src/shipping/quote.ts
+
+```ts
+import { logger } from '../logger';
+
+export interface Quote {
+  cents: number;
+  source: 'carrier' | 'flat';
+}
+
+// 1200 = 2026-03 版物流合約的固定運費
+const FLAT_RATE_CENTS = 1200;
+
+export function parseQuote(body: unknown): number | null {
+  if (typeof body !== 'object' || body === null) return null;
+  const price = (body as { price_cents?: unknown }).price_cents;
+  return typeof price === 'number' && Number.isInteger(price) && price >= 0 ? price : null;
+}
+
+export async function getQuote(
+  weightGrams: number,
+  fetchQuote: (weightGrams: number) => Promise<unknown>,
+): Promise<Quote> {
+  try {
+    const cents = parseQuote(await fetchQuote(weightGrams));
+    if (cents !== null) return { cents, source: 'carrier' };
+    logger.warn('carrier quote malformed, using flat rate', { weightGrams });
+  } catch (error) {
+    logger.warn('carrier quote failed, using flat rate', { weightGrams, error });
+  }
+  return { cents: FLAT_RATE_CENTS, source: 'flat' };
+}
+```
+
+tests/shipping/quote.test.ts
+
+```ts
+import { describe, expect, it, vi } from 'vitest';
+import { getQuote, parseQuote } from '../../src/shipping/quote';
+
+vi.mock('../../src/logger', () => ({ logger: { warn: vi.fn() } }));
+
+describe('parseQuote', () => {
+  it('接受 0 元', () => {
+    expect(parseQuote({ price_cents: 0 })).toBe(0);
+  });
+
+  it.each([null, 'x', {}, { price_cents: -1 }, { price_cents: 1.5 }, { price_cents: '900' }])(
+    '不合法的回應 %j 回傳 null',
+    (body) => {
+      expect(parseQuote(body)).toBeNull();
+    },
+  );
+});
+
+describe('getQuote', () => {
+  it('物流商有報價時用物流商的', async () => {
+    expect(await getQuote(500, async () => ({ price_cents: 900 }))).toEqual({ cents: 900, source: 'carrier' });
+  });
+
+  it('物流商連不上時用固定運費', async () => {
+    const fail = async () => {
+      throw new Error('timeout');
+    };
+    expect(await getQuote(500, fail)).toEqual({ cents: 1200, source: 'flat' });
+  });
+
+  it('物流商回應格式不對時用固定運費', async () => {
+    expect(await getQuote(500, async () => ({}))).toEqual({ cents: 1200, source: 'flat' });
+  });
+});
+```

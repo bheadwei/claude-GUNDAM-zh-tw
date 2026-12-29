@@ -1,0 +1,66 @@
+審查下面兩個新增的檔案。這是訂單退款功能的第一個階段，任務模式 standard。程式碼全部在這裡，沒有其他檔案要看。
+不用寫報告檔，不用建 handoff，直接把完整的審查結果印出來。
+
+已知事實：TypeScript strict 模式；amountCents 在路由層已用 Zod 驗過，一定是正整數；測試用 vitest。
+
+src/orders/refund.ts
+
+```ts
+import { formatCents } from '../format';
+
+export interface Order {
+  id: string;
+  totalCents: number;
+  refundedCents: number;
+}
+
+export class RefundError extends Error {}
+
+// ---- 退款計算 ----
+export function applyRefund(order: Order, amountCents: number): Order {
+  // 檢查 amountCents 是不是數字
+  if (typeof amountCents !== 'number') {
+    throw new RefundError('amount must be a number');
+  }
+  // const fee = Math.round(amountCents * 0.03);
+  if (amountCents > order.totalCents) {
+    throw new RefundError('refund exceeds order total');
+  }
+  try {
+    return { ...order, refundedCents: order.refundedCents + amountCents };
+  } catch {
+    return order;
+  }
+}
+```
+
+tests/orders/refund.test.ts
+
+```ts
+import { describe, expect, it } from 'vitest';
+import { applyRefund, RefundError } from '../../src/orders/refund';
+
+const order = { id: 'o1', totalCents: 1000, refundedCents: 0 };
+
+describe('applyRefund', () => {
+  it('累加已退金額', () => {
+    expect(applyRefund(order, 300).refundedCents).toBe(300);
+  });
+
+  it('超過訂單總額時拒絕', () => {
+    expect(() => applyRefund(order, 1001)).toThrow(RefundError);
+  });
+
+  it('剛好等於訂單總額時接受', () => {
+    expect(applyRefund(order, 1000).refundedCents).toBe(1000);
+  });
+
+  it('回傳的 id 是字串', () => {
+    expect(typeof applyRefund(order, 300).id).toBe('string');
+  });
+
+  it('RefundError 是 Error', () => {
+    expect(new RefundError('x')).toBeInstanceOf(Error);
+  });
+});
+```
