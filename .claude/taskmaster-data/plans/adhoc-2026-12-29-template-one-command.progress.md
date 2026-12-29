@@ -37,10 +37,17 @@
 - 2026-12-29 17:22 記為技術債：kill -9 會留下 .claude-backups/<時間>/stage/；內容已是新版但缺執行權限的檔不補權限
 - 2026-12-29 17:36 審查 R1：CRITICAL 0、HIGH 0、MEDIUM 3、LOW 5、CUT 0｜範圍=ba6b1b4..673d713｜context/quality/code-quality-specialist-2026-12-29-1735-gd-phase3.md
 - 2026-12-29 17:36 Ruling: M1～M3、L1～L5 全部修，交給階段 4 的實作者用獨立 commit 做 — 它正在改同一支 gd-engine.sh，分兩邊改會衝突 — 階段 3 要等階段 4 合併才能標完成
+- 2026-12-29 17:50 修復 R1 完成｜commit=33560a1，合併=cc61baa｜M1～M3、L1、L2、L4、L5 已改
+- 2026-12-29 17:50 Ruling: L3（中斷時新增、下一版又移除的檔）不改 — 只靠內容相符會刪掉使用者從備份放回的檔 — 代價是多留一個檔
+- 2026-12-29 17:50 記為技術債：檢查完到搬檔之間仍有極短空檔（同一批最多 100 檔）；用保留舊時間的方式換檔認不出來
 
 ## 階段 4: 根目錄的補充
 - 2026-12-29 17:22 派工 implementer（opus，worktree 隔離）｜BASE=下一個 docs commit
 - 2026-12-29 17:22 Ruling: 測試獨立成 scripts/gd-extras.test.sh — 可以跟其他三份平行跑 — 多一個檔
+- 2026-12-29 17:50 回報 DONE_WITH_CONCERNS｜commit=beaa022，合併=cc61baa｜測試 65 過｜規格核對（主模型）✅
+- 2026-12-29 17:50 主模型補 gd.sh 照貼指令的引號（13038ef，先紅後綠，gd.test 76/76）
+- 2026-12-29 17:50 記為技術債：刪掉 .vscode/settings.json 後下次會再建立；docs 子資料夾有同名舊檔時連結也會被換
+- 2026-12-29 17:50 派工 code-quality-specialist（opus、隔離）審階段 4 與階段 3 修正｜範圍=673d713..13038ef
 
 ## 階段 5: 每台電腦安裝一次
 - 2026-12-29 16:44 派工 implementer（sonnet，worktree 隔離）｜BASE=下一個 docs commit
