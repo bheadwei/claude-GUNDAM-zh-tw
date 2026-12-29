@@ -35,7 +35,7 @@ git config --global commit.gpgsign false
 gitq() { git -c init.defaultBranch=main "$@" >/dev/null 2>&1; }
 put() { mkdir -p "$(dirname "$1")"; printf '%s\n' "$2" >"$1"; }
 
-# ── 假模板：v1 → v2 → v3 → v4（合併，另有只在合併時產生的內容）→ v5 ──
+# 假模板：v1 → v2 → v3 → v4（合併，另有只在合併時產生的內容）→ v5
 TPL="$T/模 板"
 C="$TPL/.claude"
 gitq init "$TPL"
@@ -312,6 +312,44 @@ if [ -e "$P/.claude/commands/new.md" ]; then
 else
     skip "這個檔案系統分大小寫"
 fi
+
+P="$T/put-back"; install "$V5" "$P"; lock "$V5" "$P"
+put "$P/.claude/rules/old.md" "old v1"
+put "$P/.claude/hooks/tests/run-tests.sh" "tests v1"
+run "$P" 1
+check "有紀錄，從備份放回已移除的模板檔 → 當成使用者的，不刪" '[ "$RC" -eq 0 ] && ! has_sec 會刪除 && has_sec "你自己的檔：2 個"'
+P="$T/odd"; install "$V1" "$P"; lock "$V1" "$P"
+: >"$P/.claude/agents/same.md"
+printf '\r\n\r\n' >"$P/.claude/agents/mine.md"
+run "$P" 1
+check "空檔、只有 CR 的檔 → 你改過" 'in_sec 你改過 .claude/agents/same.md && in_sec 你改過 .claude/agents/mine.md'
+if [ -L "$T/probe" ] && touch "$T/tab${TAB}x" "$T/nl"$'\n'"x" "$T/cr"$'\r'"x" 2>/dev/null; then
+    rm "$P/.claude/agents/both.md" "$P/.claude/agents/gone.md"
+    ln -s "$T/both.md" "$P/.claude/agents/both.md"
+    put "$P/.claude/agents/both.md${TAB}x" x
+    put "$P/.claude/agents/gone.md"$'\n'"x" x
+    put "$P/.claude/agents/planner.md"$'\r' x
+    mv "$P/.claude/skills/a" "$T/shared-a"; ln -s "$T/shared-a" "$P/.claude/skills/a"
+    put "$P/.claude/skills/a${TAB}b/x.md" x
+    run "$P" 1
+    check "符號連結旁有檔名含 tab 的檔 → 還是不動" '[ "$RC" -eq 0 ] && [ "$(row .claude/agents/both.md | cut -f1)" = blocked ] && [ "$(row .claude/skills/a/SKILL.md | cut -f1)" = blocked ]'
+    check "檔名含換行、CR → 略過，不影響其他檔" '[ "$(row .claude/agents/gone.md | cut -f1)" = deleted ] && [ "$(row .claude/agents/planner.md | cut -f1)" = update ]'
+else
+    skip "這個平台建不出這種檔名"; skip "這個平台建不出這種檔名"
+fi
+P="$T/no-enter/專案"; install "$V1" "$P"; lock "$V1" "$P"
+chmod 000 "$T/no-enter"
+if [ ! -x "$T/no-enter" ]; then
+    run "$P" 1
+    check "上層資料夾不能進入 → 停下，不當成新專案" '[ "$RC" -ne 0 ] && ! has_sec 會新增 && anywhere "$T/no-enter"'
+    chmod 755 "$T/no-enter"; chmod 000 "$P/.claude/skills/a"
+    run "$P" 1
+    check "有不能讀的資料夾 → 印出 find 的錯誤" '[ "$RC" -eq 0 ] && anywhere "⚠️  讀取專案時有錯誤" && anywhere find:'
+    chmod 755 "$P/.claude/skills/a"
+else
+    skip "這個環境的權限擋不住讀取"; skip "這個環境的權限擋不住讀取"
+fi
+chmod 755 "$T/no-enter"
 
 echo "▶ 9. 新專案"
 P="$T/還沒 有/深"

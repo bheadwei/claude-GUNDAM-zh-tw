@@ -15,8 +15,6 @@ TAB="$(printf '\t')"
 
 [ $# -eq 0 ] || die "這個版本還不支援：$1"
 
-# ── 範圍 ──
-
 # 每行「類別 種類 路徑」，第一個符合的生效。managed＝受管、seed＝只在沒有時建立、clean＝只清不裝。
 # dir＝整個資料夾、file＝單一檔、skeleton＝資料夾裡的 README.md、_*.md、.gitkeep
 scope_rules() {
@@ -66,8 +64,6 @@ scope_awk() {
 tpl_git() { git -C "$GD_TEMPLATE" -c core.quotePath=false -c log.showRoot=true -c log.showSignature=false \
         -c log.diffMerges=separate "$@"; }
 
-# ── 模板端 ──
-
 # 路徑、內容編號、權限
 read_template() {
     tpl_git ls-tree -r --full-tree "$GD_COMMIT" >"$GD_TMP/tree"
@@ -85,8 +81,6 @@ read_history() {
             src=log - >"$GD_TMP/history"
 }
 
-# ── 版本紀錄 ──
-
 # 格式：第一行「gd-lock 1」、第二行「commit <編號>」，其餘「<內容編號>  <路徑>」。
 # 內容來自專案，不可信。同一路徑有兩種編號（合併時兩邊都留）→ 記成 ?，跟任何內容都不相同
 HAS_LOCK=0; OLD_COMMIT=""
@@ -96,7 +90,7 @@ read_lock() {
     [ -e "$file" ] || [ -L "$file" ] || return 0
     [ -f "$file" ] && [ -r "$file" ] || die "讀不到版本紀錄：$file"
     HAS_LOCK=1
-    tr -d '\r' <"$file" >"$GD_TMP/lock-raw"
+    LC_ALL=C tr -d '\r' <"$file" >"$GD_TMP/lock-raw"
     IFS= read -r first <"$GD_TMP/lock-raw" || true
     [ "$first" = "gd-lock 1" ] || die "不認得版本紀錄的格式：$file
    可能是更新版的 gd 寫的，請先不加 --offline 再試一次。
@@ -124,7 +118,7 @@ warn_lock() {
     if [ -s "$GD_TMP/lock-bad" ]; then
         count="$(awk 'END { print NR }' "$GD_TMP/lock-bad")"
         warn "版本紀錄有 $count 行不合規格或不在範圍內，已忽略："
-        sed -n '1,5s/^/   /p' "$GD_TMP/lock-bad" >&2
+        LC_ALL=C sed -n '1,5s/^/   /p' "$GD_TMP/lock-bad" >&2
     fi
     [ "$HAS_LOCK" = 1 ] || return 0
     [ -n "$OLD_COMMIT" ] && tpl_git merge-base --is-ancestor "$OLD_COMMIT" "$GD_COMMIT" 2>/dev/null || rc=$?
@@ -135,11 +129,13 @@ warn_lock() {
     fi
 }
 
-# ── 專案端 ──
-
 # 輸出「種類 路徑」：f 檔案、d 資料夾、l 符號連結、o 其他、u 不能讀的資料夾。
 # 只看範圍內的位置，所以不會碰到 .mcp.json、.env、worktrees/ 等
 scan_project() (
+    d="$GD_DEST"
+    while [ ! -e "$d" ] && [ ! -L "$d" ] && [ -n "$d" ]; do d="${d%/*}"; done
+    # 不能進入時，裡面的專案看起來會像不存在
+    [ -x "${d:-/}" ] || die "不能進入這個資料夾：$d"
     [ -d "$GD_DEST" ] || return 0
     cd "$GD_DEST"
     roots=()
@@ -160,9 +156,9 @@ scan_project() (
     done <"$GD_TMP/rules"
     [ ${#roots[@]} -gt 0 ] || return 0
 
-    # 檔名含換行或 CR 會弄亂逐行的清單；模板不會有這種檔，略過即可
+    # 檔名含換行、CR 或 tab 會弄亂清單；模板不會有這種檔，略過即可
     rc=0
-    find "${roots[@]}" \( -name $'*\n*' -o -name $'*\r*' \) -prune \
+    find "${roots[@]}" \( -name $'*\n*' -o -name $'*\r*' -o -name $'*\t*' \) -prune \
         -o -type f -exec printf 'f\t%s\n' {} + \
         -o -type d -exec printf 'd\t%s\n' {} + \
         -o -type l -exec printf 'l\t%s\n' {} + \
@@ -174,19 +170,21 @@ scan_project() (
             printf 'u\t%s\n' "$p"; denied=1
         fi
     done <"$GD_TMP/found"
-    if [ "$rc" != 0 ] && [ "$denied" = 0 ]; then
+    if [ "$rc" != 0 ]; then
+        warn "讀取專案時有錯誤："
         cat "$GD_TMP/find-err" >&2
-        die "讀取專案失敗：$GD_DEST"
+        [ "$denied" = 1 ] || die "讀取專案失敗：$GD_DEST"
     fi
 )
 
 need_history() {
     # shellcheck disable=SC2016
     scope_awk '
+        src == "new"  { new[$1]; next }
         src == "lock" { lock[$1]; next }
-        $1 == "f" && !($2 in lock) && scope($2) != "" && scope($2) != "seed" { found = 1 }
+        $1 == "f" && !($2 in lock) && (!has_lock || ($2 in new)) && scope($2) != "" && scope($2) != "seed" { found = 1 }
         END { exit !found }
-    ' src=lock "$GD_TMP/lock" src=scan "$GD_TMP/scan"
+    ' has_lock="$HAS_LOCK" src=new "$GD_TMP/new" src=lock "$GD_TMP/lock" src=scan "$GD_TMP/scan"
 }
 
 # 輸出「路徑、原樣的編號、CRLF 換成 LF 後的編號」；不能讀的檔另外列在 unreadable
@@ -217,8 +215,6 @@ hash_project() {
     ) || die "計算專案檔案的內容編號失敗"
     paste "$GD_TMP/readable" "$GD_TMP/hash-raw" "$GD_TMP/hash-lf" >"$GD_TMP/hashes"
 }
-
-# ── 分類 ──
 
 # plan.tsv 每行 6 欄，依路徑排序，沒有值的欄是 -：
 #   分類、路徑、新版的內容編號、新版的權限、寫完後要記進版本紀錄的編號、說明（blocked 是擋住它的路徑與原因）
@@ -277,9 +273,9 @@ classify() {
                 }
                 else if (!exists || class == "seed") continue
                 else if (p in lock)                      put(same_as(p, lock[p]) ? "delete" : "kept", p, "-")
-                else if (((p, raw[p]) in past) || ((p, lf[p]) in past)) put("delete", p, "-")
-                # 有紀錄時，這種檔在移除那次已經列過
-                else put((p in in_history) && !has_lock ? "kept" : "own", p, "-")
+                # 有紀錄時不靠歷史判斷：使用者可能是從備份放回來的
+                else if (has_lock || !(p in in_history)) put("own", p, "-")
+                else put(((p, raw[p]) in past) || ((p, lf[p]) in past) ? "delete" : "kept", p, "-")
             }
         }
     ' has_lock="$HAS_LOCK" src=new "$GD_TMP/new" src=lock "$GD_TMP/lock" src=history "$GD_TMP/history" \
@@ -296,8 +292,6 @@ classify() {
         printf '%s\t%s\t%s\n' "$cat" "$p" "$rest"
     done <"$GD_TMP/plan-exact" >"$GD_TMP/plan.tsv"
 }
-
-# ── 預覽 ──
 
 version_label() { tpl_git log -1 --date=short --format='%h（%cd）' "$1" 2>/dev/null || printf '%s' "${1:0:7}"; }
 
