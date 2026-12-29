@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# gd-engine.sh — 逐檔判斷專案裡的模板檔要更新、保留還是清掉，並印出預覽
+# gd-engine.sh — 逐檔判斷專案裡的模板檔要更新、保留還是清掉，印出預覽，確認後寫入
 #
 # 由 gd.sh 從解開的模板內容裡執行，不直接執行。
 # 環境變數：GD_TEMPLATE GD_COMMIT GD_SRC GD_DEST GD_TMP GD_DRY_RUN GD_YES GD_SHALLOW
@@ -11,9 +11,20 @@ die()  { echo "❌ $*" >&2; exit 1; }
 warn() { echo "⚠️  $*" >&2; }
 
 LOCK=.claude/template.lock
+BACKUPS=.claude-backups
+# 寫入中斷時會留著，裡面是當時要裝的版本
+UNFINISHED="$BACKUPS/.unfinished"
 TAB="$(printf '\t')"
 
-[ $# -eq 0 ] || die "這個版本還不支援：$1"
+TAKE=0
+: >"$GD_TMP/take-args"
+while [ $# -gt 0 ]; do
+    [ "$1" = --take ] && [ $# -ge 2 ] || die "不認得的參數：$1"
+    case "$2" in ''|*[[:cntrl:]]*) die "--take 的檔案路徑不對：「$2」。專案沒有任何變更" ;; esac
+    TAKE=1
+    printf '%s\n' "$2" >>"$GD_TMP/take-args"
+    shift 2
+done
 
 # 每行「類別 種類 路徑」，第一個符合的生效。managed＝受管、seed＝只在沒有時建立、clean＝只清不裝。
 # dir＝整個資料夾、file＝單一檔、skeleton＝資料夾裡的 README.md、_*.md、.gitkeep
@@ -113,6 +124,20 @@ read_lock() {
     [ ! -f "$GD_TMP/old-commit" ] || IFS= read -r OLD_COMMIT <"$GD_TMP/old-commit"
 }
 
+# 上次寫到一半中斷時，已經寫好的檔跟舊紀錄對不起來，要靠當時的版本認出來
+read_unfinished() {
+    local file="$GD_DEST/$UNFINISHED" commit
+    : >"$GD_TMP/unfinished"
+    [ -f "$file" ] && [ -r "$file" ] || return 0
+    LC_ALL=C sort -u "$file" | while IFS= read -r commit; do
+        case "$commit" in ''|*[!0-9a-f]*) continue ;; esac
+        [ ${#commit} -eq 40 ] || continue
+        tpl_git ls-tree -r --full-tree "$commit" 2>/dev/null || true
+    # shellcheck disable=SC2016
+    done | scope_awk '{ split($1, a, " "); if (scope($2) != "") print $2 "\t" a[3] }' src=tree - >"$GD_TMP/unfinished"
+}
+
+DOWNGRADE=0
 warn_lock() {
     local count rc=0
     if [ -s "$GD_TMP/lock-bad" ]; then
@@ -123,8 +148,10 @@ warn_lock() {
     [ "$HAS_LOCK" = 1 ] || return 0
     [ -n "$OLD_COMMIT" ] && tpl_git merge-base --is-ancestor "$OLD_COMMIT" "$GD_COMMIT" 2>/dev/null || rc=$?
     if [ -z "$OLD_COMMIT" ] || [ "$rc" -gt 1 ] || { [ "$rc" = 1 ] && [ "$GD_SHALLOW" = 1 ]; }; then
+        DOWNGRADE=1
         warn "無法確認專案裝的版本（${OLD_COMMIT:-紀錄裡沒有}）是不是比這次的舊"
     elif [ "$rc" = 1 ]; then
+        DOWNGRADE=1
         warn "可能裝回舊的版本：專案裝的 ${OLD_COMMIT:0:7} 不在這次版本 ${GD_COMMIT:0:7} 的歷史裡"
     fi
 }
@@ -187,6 +214,12 @@ need_history() {
     ' has_lock="$HAS_LOCK" src=new "$GD_TMP/new" src=lock "$GD_TMP/lock" src=scan "$GD_TMP/scan"
 }
 
+# 用自己的空 repo 算：專案可能不是 git repo、可能是 sha256，它的 .gitattributes 也可能指定會執行程式的 filter。
+# Git Bash 不轉換標準輸入裡的 /d/… 路徑，所以要先進到專案、只傳相對路徑
+project_git() {
+    git --git-dir "$GD_TMP/hash.git" --work-tree . -c core.bare=false -c core.longpaths=true -c core.safecrlf=false "$@"
+}
+
 # 輸出「路徑、原樣的編號、CRLF 換成 LF 後的編號」；不能讀的檔另外列在 unreadable
 hash_project() {
     local p git_dir="$GD_TMP/hash.git"
@@ -202,16 +235,13 @@ hash_project() {
     done <"$GD_TMP/candidates" >"$GD_TMP/readable" 3>"$GD_TMP/unreadable"
     [ -s "$GD_TMP/readable" ] || return 0
 
-    # 用自己的空 repo 算：專案可能不是 git repo、可能是 sha256，它的 .gitattributes 也可能指定會執行程式的 filter
     GIT_DEFAULT_HASH=sha1 git init --quiet --bare --template= "$git_dir"
     mkdir -p "$git_dir/info"
     echo '* text=auto !eol !crlf -filter -ident -working-tree-encoding' >"$git_dir/info/attributes"
     (
-        # Git Bash 不轉換標準輸入裡的 /d/… 路徑，所以只傳相對路徑
         cd "$GD_DEST" || exit 1
-        set -- --git-dir "$git_dir" --work-tree . -c core.bare=false -c core.longpaths=true -c core.safecrlf=false
-        git "$@" hash-object --no-filters --stdin-paths <"$GD_TMP/readable" >"$GD_TMP/hash-raw" \
-            && git "$@" -c core.autocrlf=input hash-object --stdin-paths <"$GD_TMP/readable" >"$GD_TMP/hash-lf"
+        project_git hash-object --no-filters --stdin-paths <"$GD_TMP/readable" >"$GD_TMP/hash-raw" \
+            && project_git -c core.autocrlf=input hash-object --stdin-paths <"$GD_TMP/readable" >"$GD_TMP/hash-lf"
     ) || die "計算專案檔案的內容編號失敗"
     paste "$GD_TMP/readable" "$GD_TMP/hash-raw" "$GD_TMP/hash-lf" >"$GD_TMP/hashes"
 }
@@ -226,11 +256,15 @@ classify() {
         src == "new"        { all[$1]; new[$1] = $2; mode[$1] = $3; next }
         src == "lock"       { all[$1]; lock[$1] = $2; next }
         src == "history"    { in_history[$1]; past[$1, $2]; next }
+        src == "unfinished" { unfinished[$1, $2]; next }
         src == "unreadable" { unreadable[$0]; next }
         src == "hashes"     { raw[$1] = $2; lf[$1] = $3; next }
         src == "scan"       { if ($1 == "f") all[$2]; if (!($2 in type) || $1 == "u") type[$2] = $1; next }
 
         function same_as(p, h) { return raw[p] == h || lf[p] == h }
+        function unmodified(p) {
+            return same_as(p, lock[p]) || ((p, raw[p]) in unfinished) || ((p, lf[p]) in unfinished)
+        }
         function why(t) {
             if (t == "l") return "符號連結"
             if (t == "u") return "不能讀"
@@ -264,7 +298,7 @@ classify() {
                     if (!exists)                         put((p in lock) ? "deleted" : "add", p, new[p])
                     else if (class == "seed" || same_as(p, new[p])) put("same", p, new[p])
                     else if (p in lock) {
-                        if (same_as(p, lock[p]))         put("update", p, new[p])
+                        if (unmodified(p))               put("update", p, new[p])
                         else if (lock[p] == new[p])      put("mine", p, new[p])
                         else                             put("conflict", p, new[p])
                     }
@@ -272,14 +306,14 @@ classify() {
                     else                                 put("conflict", p, new[p])
                 }
                 else if (!exists || class == "seed") continue
-                else if (p in lock)                      put(same_as(p, lock[p]) ? "delete" : "kept", p, "-")
+                else if (p in lock)                      put(unmodified(p) ? "delete" : "kept", p, "-")
                 # 有紀錄時不靠歷史判斷：使用者可能是從備份放回來的
                 else if (has_lock || !(p in in_history)) put("own", p, "-")
                 else put(((p, raw[p]) in past) || ((p, lf[p]) in past) ? "delete" : "kept", p, "-")
             }
         }
     ' has_lock="$HAS_LOCK" src=new "$GD_TMP/new" src=lock "$GD_TMP/lock" src=history "$GD_TMP/history" \
-        src=unreadable "$GD_TMP/unreadable" src=hashes "$GD_TMP/hashes" src=scan "$GD_TMP/scan" \
+        src=unfinished "$GD_TMP/unfinished" src=unreadable "$GD_TMP/unreadable" src=hashes "$GD_TMP/hashes" src=scan "$GD_TMP/scan" \
         | LC_ALL=C sort -t "$TAB" -k2,2 >"$GD_TMP/plan-exact"
 
     # 檔名只差大小寫（或 Unicode 組合方式）時，清單上看不到但檔案系統認為存在
@@ -291,6 +325,47 @@ classify() {
         fi
         printf '%s\t%s\t%s\n' "$cat" "$p" "$rest"
     done <"$GD_TMP/plan-exact" >"$GD_TMP/plan.tsv"
+}
+
+normalize_take() {
+    local p="$1" dir
+    if command -v cygpath >/dev/null 2>&1; then
+        case "$p" in *\\*|[A-Za-z]:/*) p="$(cygpath -u "$p")" ;; esac
+    fi
+    case "$p" in
+        "$GD_DEST"/*) p="${p#"$GD_DEST"/}" ;;
+        /*)
+            if dir="$(cd "${p%/*}/" 2>/dev/null && pwd -P)"; then
+                case "$dir/" in "$GD_DEST"/*) dir="${dir#"$GD_DEST"}/${p##*/}"; p="${dir#/}" ;; esac
+            fi ;;
+    esac
+    while :; do case "$p" in ./*) p="${p#./}" ;; *) break ;; esac; done
+    printf '%s\n' "$p"
+}
+
+# 把 plan.tsv 換成只有指定的檔；有一個不行就整批不做
+select_take() {
+    local p
+    while IFS= read -r p; do normalize_take "$p"; done <"$GD_TMP/take-args" >"$GD_TMP/take"
+    mv "$GD_TMP/plan.tsv" "$GD_TMP/plan-all"
+    # shellcheck disable=SC2016
+    scope_awk '
+        BEGIN { OFS = "\t" }
+        src == "plan" { cat[$2] = $1; hash[$2] = $3; mode[$2] = $4; note[$2] = $6; next }
+        function refuse(why) { print "   " $0 "：" why >refused }
+        seen[$0]++ { next }
+        {
+            s = scope($0); c = cat[$0]
+            if (s != "managed" && s != "seed") refuse("不歸模板管")
+            else if (c == "" || hash[$0] == "-") refuse("這版模板沒有這個檔")
+            else if (c == "blocked") refuse("不能動，" note[$0])
+            else if (s == "seed" && c == "same") refuse("只在沒有時建立，專案已經有了")
+            else print (c == "same" ? c : (c == "add" || c == "deleted") ? "add" : "update"), $0, hash[$0], mode[$0], hash[$0], "-"
+        }
+    ' refused="$GD_TMP/refused" src=plan "$GD_TMP/plan-all" src=take "$GD_TMP/take" \
+        | LC_ALL=C sort -t "$TAB" -k2,2 >"$GD_TMP/plan.tsv"
+    [ ! -s "$GD_TMP/refused" ] || die "--take 不能用在這些檔，專案沒有任何變更：
+$(cat "$GD_TMP/refused")"
 }
 
 version_label() { tpl_git log -1 --date=short --format='%h（%cd）' "$1" 2>/dev/null || printf '%s' "${1:0:7}"; }
@@ -341,19 +416,370 @@ print_preview() {
     ' "$GD_TMP/plan.tsv"
 }
 
+# 版本紀錄的新內容。沒處理到的檔（skipped，或沒列在 --take）維持原本那一行
+build_lock() {
+    {
+        echo "gd-lock 1"
+        if [ "$TAKE" = 0 ]; then echo "commit $GD_COMMIT"
+        # --take 只換幾個檔，其他檔還是原本的版本
+        elif [ -n "$OLD_COMMIT" ]; then echo "commit $OLD_COMMIT"; fi
+        # shellcheck disable=SC2016
+        LC_ALL=C awk -F'\t' '
+            src == "lock"    { lock[$1] = $2; if (take) next_lock[$1] = $2; next }
+            src == "skipped" { skipped[$0]; next }
+            { next_lock[$2] = ($2 in skipped) ? (($2 in lock) ? lock[$2] : "-") : $5 }
+            END {
+                for (p in next_lock) {
+                    h = next_lock[p]
+                    # 編號有衝突的行換成全 0：格式合法，又不會跟任何內容相同
+                    if (h == "?") h = "0000000000000000000000000000000000000000"
+                    if (h != "-") print p "\t" h
+                }
+            }
+        ' take="$TAKE" src=lock "$GD_TMP/lock" src=skipped "$GD_TMP/skipped" src=plan "$GD_TMP/plan.tsv" \
+            | LC_ALL=C sort -t "$TAB" -k1,1 | LC_ALL=C awk -F'\t' '{ print $2 "  " $1 }'
+    } >"$GD_TMP/lock-next"
+}
+
+lock_writable() {
+    [ ! -L "$GD_DEST/.claude" ] && [ ! -L "$GD_DEST/$LOCK" ] || return 1
+    [ ! -e "$GD_DEST/.claude" ] || [ -d "$GD_DEST/.claude" ]
+}
+
+# WRITE_LOCK：這次要不要寫紀錄；LOCK_OUTDATED：就算沒有檔要變更也得寫
+plan_lock() {
+    WRITE_LOCK=1; LOCK_OUTDATED=0
+    if ! lock_writable; then
+        WRITE_LOCK=0
+        warn ".claude 或 $LOCK 是符號連結或不是資料夾，不會寫版本紀錄"
+    # 只有幾行的紀錄會讓其他檔看起來像裝過這一版；沒有紀錄時，下次查歷史就認得出來
+    elif [ "$TAKE$HAS_LOCK" = 10 ]; then
+        WRITE_LOCK=0
+    elif [ "$HAS_LOCK" = 0 ] || [ "$TAKE$OLD_COMMIT" = 0 ]; then
+        LOCK_OUTDATED=1
+    else
+        LC_ALL=C grep -v '^commit ' "$GD_TMP/lock-next" >"$GD_TMP/rows-next"
+        LC_ALL=C grep -v '^commit ' "$GD_TMP/lock-raw" >"$GD_TMP/rows-old" || true
+        cmp -s "$GD_TMP/rows-old" "$GD_TMP/rows-next" || LOCK_OUTDATED=1
+    fi
+}
+
+count_plan() {
+    LC_ALL=C awk -F'\t' -v cats=" $1 " 'index(cats, " " $1 " ") { n++ } END { print n + 0 }' "$GD_TMP/plan.tsv"
+}
+
+confirm() {
+    local answer="" question="要繼續嗎？[y/N] "
+    if [ "$DOWNGRADE" = 1 ]; then question="仍要用這個版本嗎？[y/N] "
+    elif [ "$GD_YES" = 1 ]; then return 0; fi
+    printf '%s' "$question" >&2
+    if ! read -r answer && [ -z "$answer" ]; then
+        echo >&2
+        [ "$GD_YES" = 0 ] || die "可能裝回舊的版本，--yes 不能略過這一題。專案沒有任何變更"
+        die "沒辦法詢問，所以只印了預覽，專案沒有任何變更（不要詢問請加 --yes）"
+    fi
+    case "${answer%$'\r'}" in y|Y) ;; *) die "已停止，專案沒有任何變更" ;; esac
+}
+
+# 以下都在專案根目錄執行，只用相對路徑
+
+in_batches() {  # $1=清單，其餘是指令；每 100 個路徑執行一次
+    local list="$1" p batch=(); shift
+    while IFS= read -r p; do
+        batch+=("$p")
+        [ ${#batch[@]} -lt 100 ] || { "$@" "${batch[@]}"; batch=(); }
+    done <"$list"
+    [ ${#batch[@]} -eq 0 ] || "$@" "${batch[@]}"
+}
+
+# 每一層都不是符號連結，存在的都是資料夾
+safe_dir() {
+    local rest="$1" up=""
+    while :; do
+        up="${up:+$up/}${rest%%/*}"
+        [ ! -L "$up" ] || return 1
+        [ -e "$up" ] || return 0
+        [ -d "$up" ] || return 1
+        [ "$up" != "$1" ] || return 0
+        rest="${rest#*/}"
+    done
+}
+
+parent_of() { case "$1" in */*) PARENT="${1%/*}" ;; *) PARENT=. ;; esac; }
+
+# 種類跟預覽時一樣：要新增的還不存在，要更新、刪除的還是一般檔案
+untouched() {
+    parent_of "$2"
+    safe_dir "$PARENT" || return 1
+    if [ "$1" = add ]; then [ ! -e "$2" ] && [ ! -L "$2" ]
+    else [ -f "$2" ] && [ ! -L "$2" ] && [ -r "$2" ]; fi
+}
+
+# 停在確認那一步時專案可能又改了：跟預覽時不同的移出 todo，記到 skipped
+recheck() {
+    local cat p want
+    while IFS="$TAB" read -r cat p want; do
+        if untouched "$cat" "$p"; then printf '%s\t%s\t%s\n' "$cat" "$p" "$want"
+        else printf '%s\n' "$p" >&3; fi
+    done <"$GD_TMP/todo" >"$GD_TMP/todo-same" 3>>"$GD_TMP/skipped"
+    LC_ALL=C awk -F'\t' '$1 != "add" { print $2 }' "$GD_TMP/todo-same" >"$GD_TMP/now-paths"
+    : >"$GD_TMP/now-hashes"
+    [ ! -s "$GD_TMP/now-paths" ] \
+        || project_git hash-object --no-filters --stdin-paths <"$GD_TMP/now-paths" >"$GD_TMP/now-hashes"
+    paste "$GD_TMP/now-paths" "$GD_TMP/now-hashes" >"$GD_TMP/now"
+    # shellcheck disable=SC2016
+    LC_ALL=C awk -F'\t' '
+        src == "now" { now[$1] = $2; next }
+        $1 == "add" || now[$2] == $3 { print; next }
+        { print $2 >>skipped }
+    ' skipped="$GD_TMP/skipped" src=now "$GD_TMP/now" src=todo "$GD_TMP/todo-same" >"$GD_TMP/todo"
+}
+
+check_writable() {
+    local cat p rest
+    while IFS="$TAB" read -r cat p rest; do
+        parent_of "$p"
+        while [ ! -e "$PARENT" ]; do parent_of "$PARENT"; done
+        [ -w "$PARENT" ] && [ -x "$PARENT" ] || die "不能寫入這個資料夾：$GD_DEST/$PARENT"
+    done <"$GD_TMP/todo"
+    [ "$WRITE_LOCK" = 0 ] || [ ! -e .claude ] || [ -w .claude ] || die "不能寫入這個資料夾：$GD_DEST/.claude"
+}
+
+make_run_dir() {
+    local stamp dir n=1
+    [ ! -L "$BACKUPS" ] || die "$BACKUPS 是符號連結，備份會寫到專案外"
+    if [ ! -e "$BACKUPS" ]; then mkdir "$BACKUPS"; MADE_BACKUPS=1; fi
+    [ -d "$BACKUPS" ] || die "$BACKUPS 不是資料夾，不能放備份"
+    [ ! -L "$UNFINISHED" ] || die "$UNFINISHED 是符號連結"
+    if [ ! -e "$BACKUPS/.gitignore" ] && [ ! -L "$BACKUPS/.gitignore" ]; then echo '*' >"$BACKUPS/.gitignore"; fi
+    stamp="$(date +%Y-%m-%d-%H%M%S)"
+    dir="$BACKUPS/$stamp"
+    until mkdir "$dir" 2>/dev/null; do
+        [ -e "$dir" ] || [ -L "$dir" ] || die "建立備份資料夾失敗：$GD_DEST/$dir"
+        n=$((n + 1)); dir="$BACKUPS/$stamp-$n"
+    done
+    RUN="$dir"
+}
+
+copy_files() {  # $1=清單，$2=來源，$3=目的
+    [ -s "$1" ] || return 0
+    mkdir -p "$3"
+    # macOS 的 tar 預設會另外產生 ._ 開頭的檔
+    COPYFILE_DISABLE=1 tar -C "$2" -cf - -T "$1" | tar -xpf - -C "$3"
+}
+
+# 先把新版放在同一個磁碟的 stage/，磁碟滿會在這裡就停下；之後只剩改名
+prepare_files() {
+    local cat p rest
+    make_run_dir
+    LC_ALL=C awk -F'\t' '$1 != "delete" { print $2 }' "$GD_TMP/todo" >"$GD_TMP/to-write"
+    LC_ALL=C awk -F'\t' '$1 == "conflict" { print $2 }' "$GD_TMP/plan.tsv" >"$GD_TMP/conflicts"
+    LC_ALL=C awk -F'\t' '$1 != "add" { print $2 }' "$GD_TMP/todo" >"$GD_TMP/to-back-up"
+    [ "$WRITE_LOCK$HAS_LOCK" != 11 ] || echo "$LOCK" >>"$GD_TMP/to-back-up"
+    copy_files "$GD_TMP/to-write" "$GD_SRC" "$RUN/stage"
+    copy_files "$GD_TMP/conflicts" "$GD_SRC" "$RUN/new"
+    copy_files "$GD_TMP/to-back-up" . "$RUN/old"
+    while IFS="$TAB" read -r cat p rest; do
+        if [ "$cat" = update ] && [ -x "$p" ] && [ ! -x "$RUN/stage/$p" ]; then printf '%s\n' "$RUN/stage/$p"; fi
+    done <"$GD_TMP/todo" >"$GD_TMP/to-chmod"
+    in_batches "$GD_TMP/to-chmod" chmod +x
+}
+
+move_batch() {
+    local dir="$1"; shift
+    [ $# -eq 0 ] || mv -f "$@" "$dir/"
+}
+
+# 同一個資料夾的檔一次搬完，不逐檔開程式；改名不會留下寫一半的檔
+write_files() {
+    local dir last="" cat p batch=()
+    LC_ALL=C awk -F'\t' '$1 != "delete" { d = $2; if (!sub(/\/[^\/]*$/, "", d)) d = "."; print d "\t" $1 "\t" $2 }' "$GD_TMP/todo" \
+        | LC_ALL=C sort >"$GD_TMP/by-dir"
+    LC_ALL=C cut -f1 "$GD_TMP/by-dir" | LC_ALL=C uniq | while IFS= read -r dir; do
+        if [ ! -e "$dir" ] && safe_dir "$dir"; then printf '%s\n' "$dir"; fi
+    done >"$GD_TMP/new-dirs"
+    in_batches "$GD_TMP/new-dirs" mkdir -p
+    while IFS="$TAB" read -r dir cat p; do
+        if [ "$dir" != "$last" ] || [ ${#batch[@]} -ge 100 ]; then
+            move_batch "$last" ${batch[@]+"${batch[@]}"}
+            batch=(); last="$dir"
+        fi
+        if untouched "$cat" "$p"; then batch+=("$RUN/stage/$p"); else printf '%s\n' "$p" >>"$GD_TMP/skipped"; fi
+    done <"$GD_TMP/by-dir"
+    move_batch "$last" ${batch[@]+"${batch[@]}"}
+}
+
+remove_batch() {
+    local p files=()
+    for p in "$@"; do
+        if untouched delete "$p"; then files+=("$p"); else printf '%s\n' "$p" >>"$GD_TMP/skipped"; fi
+    done
+    [ ${#files[@]} -eq 0 ] || rm -f -- "${files[@]}"
+}
+
+remove_empty_dirs() {
+    local p dirs=()
+    for p in "$@"; do if safe_dir "$p"; then dirs+=("$p"); fi; done
+    # rmdir 只刪得掉空的
+    [ ${#dirs[@]} -eq 0 ] || rmdir "${dirs[@]}" 2>/dev/null || true
+}
+
+delete_files() {
+    LC_ALL=C awk -F'\t' '$1 == "delete" { print $2 }' "$GD_TMP/todo" >"$GD_TMP/to-delete"
+    in_batches "$GD_TMP/to-delete" remove_batch
+    # shellcheck disable=SC2016
+    scope_awk '
+        {
+            for (d = $0; sub(/\/[^\/]*$/, "", d); )
+                for (i = 1; i <= n_rules; i++)
+                    if (r_kind[i] != "file" && index(d "/", r_path[i] "/") == 1 && !seen[d]++) print d
+        }
+    ' src=delete "$GD_TMP/to-delete" | LC_ALL=C sort -r >"$GD_TMP/maybe-empty"
+    in_batches "$GD_TMP/maybe-empty" remove_empty_dirs
+}
+
+write_lock() {
+    build_lock
+    [ "$WRITE_LOCK" = 1 ] && lock_writable || return 0
+    if [ "$HAS_LOCK" = 1 ] && cmp -s "$GD_TMP/lock-raw" "$GD_TMP/lock-next"; then return 0; fi
+    mkdir -p .claude
+    rm -f "$LOCK.tmp"
+    # noclobber：不會跟著符號連結寫出去
+    (set -C; cat "$GD_TMP/lock-next" >"$LOCK.tmp")
+    mv -f "$LOCK.tmp" "$LOCK"
+}
+
+print_restore() {
+    if [ ! -d "$RUN/old" ]; then echo "還原：原有的檔都沒有改到，不需要還原"; return; fi
+    echo "還原：cp -R \"$GD_DEST/$RUN/old/.\" \"$GD_DEST/\""
+    [ "$HAS_LOCK" = 1 ] || [ ! -e "$LOCK" ] || echo "      再刪掉這次才建立的 $GD_DEST/$LOCK"
+    if grep -q "^add$TAB" "$GD_TMP/todo"; then echo "      這次新增的檔不會因此移除"; fi
+}
+
+print_partial() {
+    local written=0 deleted=0 to_write=0 to_delete=0 cat p
+    if [ -n "$RUN" ]; then
+        while IFS= read -r p; do
+            to_write=$((to_write + 1)); [ -e "$RUN/stage/$p" ] || written=$((written + 1))
+        done <"$GD_TMP/to-write"
+        while IFS="$TAB" read -r cat p _; do
+            [ "$cat" = delete ] || continue
+            to_delete=$((to_delete + 1)); [ -e "$p" ] || deleted=$((deleted + 1))
+        done <"$GD_TMP/todo"
+    fi
+    echo "❌ 沒有做完：已寫入 ${written}／$to_write 個檔、已刪除 ${deleted}／$to_delete 個檔，版本紀錄還沒更新"
+    echo "   排除問題後再跑一次同樣的指令，會接著做完"
+    [ -z "$RUN" ] || print_restore
+}
+
+PHASE=preview; RUN=""; MADE_BACKUPS=0; MADE_DEST=0
+finish() {
+    local rc=$?
+    set +e
+    if [ "$rc" != 0 ] && [ "$PHASE" = prepare ]; then echo "❌ 還沒開始寫入，專案沒有任何變更" >&2; fi
+    if [ "$rc" != 0 ] && [ "$PHASE" = write ]; then print_partial >&2; fi
+    if [ -n "$RUN" ]; then
+        if [ "$PHASE" = prepare ]; then rm -rf "$RUN"; else rm -rf "$RUN/stage"; rmdir "$RUN" 2>/dev/null; fi
+    fi
+    if [ "$MADE_BACKUPS" = 1 ] && [ "$(ls -A "$BACKUPS")" = .gitignore ]; then
+        rm -f "$BACKUPS/.gitignore"; rmdir "$BACKUPS"
+    fi
+    if [ "$rc" != 0 ] && [ "$PHASE$MADE_DEST" = prepare1 ]; then cd / && rmdir "$GD_DEST" 2>/dev/null; fi
+    exit "$rc"
+}
+
+apply_plan() {
+    PHASE=prepare
+    if [ ! -d "$GD_DEST" ]; then mkdir -p "$GD_DEST"; MADE_DEST=1; fi
+    cd "$GD_DEST"
+    if [ "$HAS_LOCK" = 1 ]; then
+        LC_ALL=C tr -d '\r' <"$LOCK" | cmp -s - "$GD_TMP/lock-raw"
+    else
+        [ ! -e "$LOCK" ]
+    fi || die "版本紀錄在預覽之後變了，請再跑一次"
+    if [ "$CHANGES" -gt 0 ]; then
+        # shellcheck disable=SC2016
+        LC_ALL=C awk -F'\t' '
+            src == "hashes" { raw[$1] = $2; next }
+            $1 == "add" || $1 == "update" || $1 == "delete" { print $1 "\t" $2 "\t" ($1 == "add" ? "-" : raw[$2]) }
+        ' src=hashes "$GD_TMP/hashes" src=plan "$GD_TMP/plan.tsv" >"$GD_TMP/todo"
+        recheck
+        check_writable
+        prepare_files
+        recheck
+        if [ "$TAKE" = 0 ]; then echo "$GD_COMMIT" >>"$UNFINISHED"; fi
+        PHASE=write
+        write_files
+        delete_files
+    fi
+    PHASE=write
+    write_lock
+    if [ "$TAKE" = 0 ] && [ ! -L "$BACKUPS" ]; then rm -f "$UNFINISHED"; fi
+    if [ -n "$RUN" ] && [ -s "$GD_TMP/skipped" ]; then
+        # 沒動到的檔留在備份裡，照說明還原時會蓋掉使用者剛改的內容
+        LC_ALL=C awk -v dir="$RUN/old/" '{ print dir $0 }' "$GD_TMP/skipped" >"$GD_TMP/not-backed-up"
+        in_batches "$GD_TMP/not-backed-up" rm -f --
+    fi
+    PHASE=done
+}
+
+print_result() {
+    # shellcheck disable=SC2016
+    LC_ALL=C awk -F'\t' -v new="$GD_DEST/$RUN/new/" -v mine="$GD_DEST/" '
+        $1 == "conflict" && ($2 == ".claude/settings.json" || $2 ~ /^\.claude\/hooks\//) {
+            if (!n++) print "⚠️  新的 hook 可能沒有生效：這些檔兩邊都改過，保留了你的版本，請自己比對"
+            print "  你的：" mine $2; print "  新版：" new $2
+        }
+    ' "$GD_TMP/plan.tsv"
+    # shellcheck disable=SC2016
+    LC_ALL=C awk -F'\t' '
+        src == "skipped" { skipped[$0]; next }
+        !($2 in skipped) { n[$1]++ }
+        END { print "✅ 完成：新增 " n["add"] + 0 "、更新 " n["update"] + 0 "、刪除 " n["delete"] + 0 " 個檔" }
+    ' src=skipped "$GD_TMP/skipped" src=plan "$GD_TMP/plan.tsv"
+    if [ -s "$GD_TMP/skipped" ]; then
+        echo "⚠️  預覽之後又變動過，這次沒有動："
+        LC_ALL=C sort -u "$GD_TMP/skipped" | LC_ALL=C sed 's/^/  /'
+    fi
+    [ -n "$RUN" ] || return 0
+    if [ -d "$RUN/new" ]; then
+        echo "兩邊都改的 $(count_plan conflict) 個檔保留你的，新版在 $GD_DEST/$RUN/new/"
+        echo "  要改用模板版：gd \"$GD_DEST\" --take <檔案>"
+    fi
+    print_restore
+    echo "接下來：重開 Claude Code session 才會用到新版，再到專案執行 /task-status"
+}
+
 scope_rules >"$GD_TMP/rules"
 read_template
 read_lock
+read_unfinished
 scan_project >"$GD_TMP/scan"
 : >"$GD_TMP/history"
 if need_history; then read_history; fi
 hash_project
 classify
+if [ "$TAKE" = 1 ]; then select_take; fi
 print_preview
 warn_lock
+: >"$GD_TMP/skipped"
+build_lock
+plan_lock
+CHANGES="$(count_plan "add update delete conflict")"
+if [ "$CHANGES$LOCK_OUTDATED" = 01 ]; then echo "只需要更新版本紀錄 $LOCK"; fi
 
 if [ "$GD_DRY_RUN" = 1 ]; then
     echo "只有預覽，沒有寫入任何檔"
     exit 0
 fi
-die "這個版本還不能寫入，專案沒有任何變更（只看預覽請加 --dry-run）"
+if [ "$CHANGES$LOCK_OUTDATED" = 00 ]; then
+    echo "✅ 已是最新"
+    exit 0
+fi
+confirm
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+apply_plan
+print_result
