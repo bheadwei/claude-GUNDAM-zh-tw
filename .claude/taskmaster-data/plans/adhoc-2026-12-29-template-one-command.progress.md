@@ -35,3 +35,8 @@
 - 2026-12-29 16:54 Ruling: firecrawl 略過金鑰仍新增 — 官方說明可免金鑰啟動、功能較少 — 錯了只是多一個功能受限的項目
 - 2026-12-29 17:00 審查 R1：安全 HIGH 1、MEDIUM 4、LOW 10；品質 HIGH 0、MEDIUM 6、LOW 6、CUT 3｜報告 context/security/…-1657-gd-phase5.md、context/quality/…-1657-gd-phase5.md
 - 2026-12-29 17:00 Ruling: 除了 HIGH，也修金鑰、來源不明指令與幾行就能改的項目 — 這支會動整台電腦的設定，不留到之後 — 多花一輪時間
+- 2026-12-29 17:13 修復 R1＋清理 CUT 3 項完成｜commit=2a9dc84，合併=c486ff6｜主模型讀 diff 複核（安全 HIGH 1、MEDIUM 4 與品質 MEDIUM 6 都已處理）
+- 2026-12-29 17:13 記為技術債：gd.cmd 收到含已定義變數名稱（如 %OS%）的路徑可能被 cmd 展開；斷電時更換金鑰可能遺失該項；共用電腦的 /tmp/.mcp.json 會誤判已設定
+- 2026-12-29 17:13 待 CI：PowerShell 執行 gd.cmd、macOS bash 3.2
+- 2026-12-29 17:13 審查通過（規格 ✅ 品質 ✅ 安全 ✅）｜範圍=a7ab800..2a9dc84
+- 2026-12-29 17:13 階段完成｜摘要=gd --setup：安裝 gd、設定三個 MCP｜測試=101/101（略過 1）

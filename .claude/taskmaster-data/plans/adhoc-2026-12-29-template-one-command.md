@@ -256,18 +256,18 @@ flowchart LR
   - 既有的 `settings.local.json` → 內容不變
   - 根目錄留著沒改過的舊版 `scripts/update-template.sh` 與 `.mcp.json.linux.example` → 清掉；改過的或自己寫的 `scripts/deploy.sh` → 保留
 
-### 階段 5: 每台電腦安裝一次 🔄
+### 階段 5: 每台電腦安裝一次 ✅
 - **依賴**：階段 1
-- [ ] 先查官方文件與 `claude mcp add --help`、`claude mcp get --help`，確認參數、同名時的行為、Windows 要不要 `cmd /c`，記進「發現與決策」
-- [ ] `scripts/lib/gd-setup.sh`：先列出會做的每一件事與完整指令，問過才執行；兩部分分開問
-- [ ] 裝 `gd`：在 `~/.local/bin/` 放一個小啟動檔，內容只有模板位置與「從 `origin/main` 取出 `gd.sh` 執行」，模板停在舊分支也能用。該目錄不在 PATH → 印出要加的那行，不改使用者的 shell 設定
-- [ ] 啟動檔記的模板位置一律是主目錄（`git worktree list --porcelain` 的第一筆），不是執行時所在的 worktree，因為 worktree 之後會被刪。用 `bash <(git show …)` 執行時沒有腳本位置可推，改從目前資料夾找，並確認它是模板 repo；不是就停下說明
-- [ ] Windows 另放 `gd.cmd`，讓 PowerShell 與 cmd 也能打 `gd`；裡面寫死 Git Bash 的位置，因為 PowerShell 的 `bash` 可能是 WSL。`D:\…` 路徑由 `gd.sh` 轉換
-- [ ] 設定 MCP：`claude mcp add --scope user`，名稱固定 `context7`、`playwright`、`firecrawl`。檢查同名時在空的暫存目錄執行，並丟掉輸出，因為內容可能有金鑰
-- [ ] 金鑰（`context7` 選填、`firecrawl` 要不要必填先查文件）：可以直接輸入（畫面不顯示）、略過，或由使用者指定一份既有的 `.mcp.json` 搬過來。只有使用者指定時才讀那份檔，只取這三個名稱的設定，不印內容、不改原檔。含金鑰的設定用 `claude mcp add-json --scope user <名稱> -` 從標準輸入傳，金鑰不進命令列參數，也就不會出現在程序清單
-- [ ] 金鑰只存在 Claude Code 的使用者設定，不寫進模板資料夾或專案。重跑 `--setup` 時，已有的項目可選「保留」（預設）或「更換金鑰」，只顯示有沒有設定、不顯示內容；設定檔別人也讀得到時提醒收緊權限
-- [ ] 檢查 Playwright 找不找得到瀏覽器；找不到就說明並印出安裝指令，使用者同意才執行
-- [ ] `scripts/gd-setup.test.sh`：用假家目錄與假的 `claude` 指令 — 驗證：`bash scripts/gd-setup.test.sh`
+- [x] 先查官方文件與 `claude mcp add --help`、`claude mcp get --help`，確認參數、同名時的行為、Windows 要不要 `cmd /c`，記進「發現與決策」
+- [x] `scripts/lib/gd-setup.sh`：先列出會做的每一件事與完整指令，問過才執行；兩部分分開問
+- [x] 裝 `gd`：在 `~/.local/bin/` 放一個小啟動檔，內容只有模板位置與「從 `origin/main` 取出 `gd.sh` 執行」，模板停在舊分支也能用。該目錄不在 PATH → 印出要加的那行，不改使用者的 shell 設定
+- [x] 啟動檔記的模板位置一律是主目錄（`git worktree list --porcelain` 的第一筆），不是執行時所在的 worktree，因為 worktree 之後會被刪。用 `bash <(git show …)` 執行時沒有腳本位置可推，改從目前資料夾找，並確認它是模板 repo；不是就停下說明
+- [x] Windows 另放 `gd.cmd`，讓 PowerShell 與 cmd 也能打 `gd`；裡面寫死 Git Bash 的位置，因為 PowerShell 的 `bash` 可能是 WSL。`D:\…` 路徑由 `gd.sh` 轉換
+- [x] 設定 MCP：`claude mcp add --scope user`，名稱固定 `context7`、`playwright`、`firecrawl`。檢查同名時在空的暫存目錄執行，並丟掉輸出，因為內容可能有金鑰
+- [x] 金鑰（`context7` 選填、`firecrawl` 要不要必填先查文件）：可以直接輸入（畫面不顯示）、略過，或由使用者指定一份既有的 `.mcp.json` 搬過來。只有使用者指定時才讀那份檔，只取這三個名稱的設定，不印內容、不改原檔。含金鑰的設定用 `claude mcp add-json --scope user <名稱> -` 從標準輸入傳，金鑰不進命令列參數，也就不會出現在程序清單
+- [x] 金鑰只存在 Claude Code 的使用者設定，不寫進模板資料夾或專案。重跑 `--setup` 時，已有的項目可選「保留」（預設）或「更換金鑰」，只顯示有沒有設定、不顯示內容；設定檔別人也讀得到時提醒收緊權限
+- [x] 檢查 Playwright 找不找得到瀏覽器；找不到就說明並印出安裝指令，使用者同意才執行
+- [x] `scripts/gd-setup.test.sh`：用假家目錄與假的 `claude` 指令 — 驗證：`bash scripts/gd-setup.test.sh`
 - **預估**：撰寫約 1 分鐘；測試來回沒有依據
 - **驗收**：
   - 回答 n → 假家目錄沒有新檔，`claude mcp add` 沒被呼叫
@@ -362,7 +362,7 @@ flowchart LR
 - 2026-12-29 **安裝方式使用者已確認**：每台電腦 `--setup` 一次，之後打 `gd`
 - 2026-12-29 **三個待確認事項使用者已決定**：兩邊都改時保留專案那份；舊的四支腳本直接移除；三個 MCP 都預設設定。紀錄在 `qa-history/2026-12-29-163257-gd-command.md`
 - 2026-12-29 查 `claude mcp add-json --help`（2.1.358）：`<json>` 填 `-` 會從標準輸入讀，所以金鑰不必放在命令列
-- 2026-12-29 查證（2.1.358，假家目錄實測）：`claude mcp add`／`add-json` 遇到同名回 1、不覆寫；`claude mcp get` 會印出金鑰，所以輸出全丟；在 Claude Code session 裡 `add-json … -` 會被拒絕，所以 `--setup` 要在一般終端機跑
+- 2026-12-29 查證（2.1.358，假家目錄實測）：`claude mcp add`／`add-json` 遇到同名回 1、不覆寫；`claude mcp get` 會印出金鑰，所以輸出全丟；在 Claude Code session 裡（環境變數 `CLAUDE_CODE_CHILD_SESSION`）`add-json … -` 會被拒絕，所以 `--setup` 會跳過 MCP 段，要在一般終端機跑
 - 2026-12-29 查證：context7 金鑰選填；firecrawl 沒有金鑰也能啟動但功能較少；Playwright MCP 預設用系統的 Google Chrome。Windows 是否仍需要 `cmd /c` 沒有確認，照原範本保留
 - 2026-12-29 量測（Linux）：查完 521 個 commit 的歷史約 0.12 秒；新專案預覽全程約 0.7 秒，裝 411 個檔
 - 2026-12-29 其他進行中的計畫沒有相同的 PRD 情境編號
