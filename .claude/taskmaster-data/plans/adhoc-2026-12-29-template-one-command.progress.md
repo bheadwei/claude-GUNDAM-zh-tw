@@ -35,6 +35,8 @@
 - 2026-12-29 17:22 Ruling: 查不到專案裝的版本時，--yes 也不能略過確認 — 可能裝回舊版 — 自動化要先更新那台電腦的模板
 - 2026-12-29 17:22 Ruling: --take 不改紀錄的 commit 行 — 其他檔還是舊版 — 無
 - 2026-12-29 17:22 記為技術債：kill -9 會留下 .claude-backups/<時間>/stage/；內容已是新版但缺執行權限的檔不補權限
+- 2026-12-29 17:36 審查 R1：CRITICAL 0、HIGH 0、MEDIUM 3、LOW 5、CUT 0｜範圍=ba6b1b4..673d713｜context/quality/code-quality-specialist-2026-12-29-1735-gd-phase3.md
+- 2026-12-29 17:36 Ruling: M1～M3、L1～L5 全部修，交給階段 4 的實作者用獨立 commit 做 — 它正在改同一支 gd-engine.sh，分兩邊改會衝突 — 階段 3 要等階段 4 合併才能標完成
 
 ## 階段 4: 根目錄的補充
 - 2026-12-29 17:22 派工 implementer（opus，worktree 隔離）｜BASE=下一個 docs commit
