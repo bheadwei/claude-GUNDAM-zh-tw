@@ -217,7 +217,7 @@ flowchart LR
   - 新專案的安裝清單沒有 `CLAUDE.md`、`README.md`、`LICENSE`、`scripts/`、`tools/`、`hooks/tests/` 與任何實際報告
 - **注意**：Git Bash 不會轉換從標準輸入傳給 git 的 `/d/…` 路徑，所以先進到專案目錄、只傳相對路徑
 
-### 階段 3: 寫入、備份、版本紀錄 ⏳
+### 階段 3: 寫入、備份、版本紀錄 🔄
 - **依賴**：階段 2
 - [ ] 確認後才寫，預設「否」。順序：備份 → 新增與更新 → 刪除 → 最後寫 `template.lock`；備份失敗就中止
 - [ ] 備份只放這次會被改或刪的檔，在 `.claude-backups/<時間>/old/`；`.claude-backups/` 裡放一份內容為 `*` 的 `.gitignore`
@@ -362,7 +362,9 @@ flowchart LR
 - 2026-12-29 **安裝方式使用者已確認**：每台電腦 `--setup` 一次，之後打 `gd`
 - 2026-12-29 **三個待確認事項使用者已決定**：兩邊都改時保留專案那份；舊的四支腳本直接移除；三個 MCP 都預設設定。紀錄在 `qa-history/2026-12-29-163257-gd-command.md`
 - 2026-12-29 查 `claude mcp add-json --help`（2.1.358）：`<json>` 填 `-` 會從標準輸入讀，所以金鑰不必放在命令列
-- 2026-12-29 **還沒查證**：`claude mcp` 遇到同名時的行為、Windows 要不要 `cmd /c`（階段 5 第一步）；一次查完整份 git 歷史的耗時（階段 8 量）
+- 2026-12-29 查證（2.1.358，假家目錄實測）：`claude mcp add`／`add-json` 遇到同名回 1、不覆寫；`claude mcp get` 會印出金鑰，所以輸出全丟；在 Claude Code session 裡 `add-json … -` 會被拒絕，所以 `--setup` 要在一般終端機跑
+- 2026-12-29 查證：context7 金鑰選填；firecrawl 沒有金鑰也能啟動但功能較少；Playwright MCP 預設用系統的 Google Chrome。Windows 是否仍需要 `cmd /c` 沒有確認，照原範本保留
+- 2026-12-29 量測（Linux）：查完 521 個 commit 的歷史約 0.12 秒；新專案預覽全程約 0.7 秒，裝 411 個檔
 - 2026-12-29 其他進行中的計畫沒有相同的 PRD 情境編號
 - 2026-12-29 **預設設定三個 MCP**（使用者要求裝好模板就能用）：context7、playwright 有 agent 寫死名稱，firecrawl 給 `deep-research` 與 `/ui-style`。不預設 `github`（改用 `gh`）、`brave-search`（內建網路搜尋可用）、`memory` 與 `sequential-thinking`（模板沒有任何地方用到）
 - 2026-12-29 「不讀 `.mcp.json`」的例外只有一個：使用者在 `--setup` 指定要從哪一份搬設定

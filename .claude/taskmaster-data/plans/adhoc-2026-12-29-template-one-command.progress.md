@@ -18,9 +18,17 @@
 
 ## 階段 2: 逐檔判斷與預覽
 - 2026-12-29 16:44 派工 implementer（opus，worktree 隔離）｜BASE=下一個 docs commit
+- 2026-12-29 17:00 回報 DONE_WITH_CONCERNS｜commit=68a8389（BASE=a7ab800），合併=a5b6535｜測試 67 過、1 略過｜規格核對（主模型）✅
+- 2026-12-29 17:00 Ruling: 規格沒寫的保守做法全部接受（不認得的紀錄格式就停下、blocked 保留舊紀錄、紀錄有兩種編號就不動） — 都只會多保留 — 錯了使用者要多手動處理幾個檔
+- 2026-12-29 17:00 Ruling: 階段 2 審查與階段 3 實作同時進行，審查發現轉給階段 3 的實作者 — 主模型讀過沒看到結構問題 — 若審查要求大改，階段 3 要跟著改
+
+## 階段 3: 寫入、備份、版本紀錄
+- 2026-12-29 17:00 派工 implementer（opus，worktree 隔離）｜BASE=下一個 docs commit
 
 ## 階段 5: 每台電腦安裝一次
 - 2026-12-29 16:44 派工 implementer（sonnet，worktree 隔離）｜BASE=下一個 docs commit
 - 2026-12-29 16:54 階段 5 回報 DONE_WITH_CONCERNS｜commit=774bab0（分支 worktree-agent-a9965e93c099253d3，BASE=a7ab800）｜測試 67/67｜送審：品質＋安全
 - 2026-12-29 16:54 Ruling: 更換金鑰時讀電腦層級設定裡那一項 — 使用者選「更換」才發生，只留在記憶體，用來保留其他欄位與失敗還原 — 不接受的話要改成只能移除重設
 - 2026-12-29 16:54 Ruling: firecrawl 略過金鑰仍新增 — 官方說明可免金鑰啟動、功能較少 — 錯了只是多一個功能受限的項目
+- 2026-12-29 17:00 審查 R1：安全 HIGH 1、MEDIUM 4、LOW 10；品質 HIGH 0、MEDIUM 6、LOW 6、CUT 3｜報告 context/security/…-1657-gd-phase5.md、context/quality/…-1657-gd-phase5.md
+- 2026-12-29 17:00 Ruling: 除了 HIGH，也修金鑰、來源不明指令與幾行就能改的項目 — 這支會動整台電腦的設定，不留到之後 — 多花一輪時間
