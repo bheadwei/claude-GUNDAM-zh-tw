@@ -41,7 +41,7 @@
 | 節點 | `<g class="node" id="<mermaid 節點 id>">`，裡面**恰好一個 `<rect>`** 定出節點框，加文字 |
 | 資料庫圓柱 | `<rect>` 當身體（`rx`＝寬的一半、`ry="8"`）＋同寬的 `<ellipse>` 當頂蓋（`cy`＝y＋8）。節點框仍是那個 `<rect>` |
 | 群組 | `<g class="group" id="g-<名>">`，裡面一個 `<rect>` 外框＋群組名文字。節點不放在裡面，另外寫 |
-| 線 | `<path class="edge" id="e-<起點>-<終點>">`，`d` 只用絕對指令 `M`／`L`／`H`／`V`，有 `marker-end`；端點落在節點框線上 |
+| 線 | `<path class="edge" id="e-<起點>-<終點>">`，`d` 只用絕對指令 `M`／`L`／`H`／`V`，有 `marker-end`；端點落在節點框線上（mermaid 的邊接到 `subgraph` 時，落在群組框線上） |
 | 線的標籤 | `<g class="label" id="l-<起點>-<終點>">`，一個底色 `<rect>`＋一個 `<text>`；底色跟所在背景相同 |
 | 圖例 | `<g class="legend">`，裡面不用上面四種 class |
 

@@ -31,6 +31,7 @@ lint_is() {
 }
 
 # 一個 stamp 過的小專案，漂移案例各自複製一份再改
+MD=docs/architecture.md
 SVG=docs/diagrams/architecture-containers.svg
 make_project() {
     mkdir -p "$TMP/base/docs/diagrams"
@@ -56,6 +57,24 @@ stamp_twice() {
     grep -cE '^ *<!-- mermaid-sha256: [0-9a-f]{16} -->$' "$SVG"
     sed -n 2p "$SVG" | grep -c 'mermaid-sha256'
     in_project lint "$SVG"
+}
+
+link_syntax() {
+    local out rc
+    out=$(in_copy "cp $FIX/link-syntax.md docs/architecture.md" drift); rc=$?
+    printf '%s\n' "$out" | sed 's/ ← .*//'
+    return "$rc"
+}
+
+stamp_after_change() {
+    in_copy "sed -i 's/請款/退款/' $MD" stamp "$MD" "$SVG" && in_project drift
+}
+
+# 根元素前的註解含 <svg>、CRLF 換行：蓋章後仍是合法 XML，而且沒有混進 LF
+stamp_odd_svg() {
+    in_copy "sed -i -e /mermaid-sha256/d -e '1i <!-- 手寫 <svg> 版 -->' $SVG; sed -i 's/\$/\r/' $SVG" stamp "$MD" "$SVG" || return
+    in_project lint "$SVG"
+    [ "$(tr -cd '\r' < "$SVG" | wc -c)" -eq "$(wc -l < "$SVG")" ] && echo "換行一致"
 }
 
 report() {
@@ -126,8 +145,8 @@ lint_is bad-transform-label "E-TRANSFORM l-a-b"
 lint_is bad-transform-outer "E-TRANSFORM e-a-b"
 lint_is bad-no-xmlns "E-XML" 1
 lint_is bad-encoding "E-XML" 1
+lint_is ok-edge-to-group "OK 0"
 
-MD=docs/architecture.md
 make_project
 run_case "stamp 兩次只有一行、緊接 <svg>、仍合格" "已蓋章 $SVG;1;1;OK 0 個問題" 0 0 stamp_twice
 run_case "mermaid 沒改" "圖解版本一致：1 張" 0 0 in_copy : drift
@@ -151,5 +170,16 @@ run_case "stamp 找不到連結" "找不到圖片連結：$MD 裡沒有指到 $S
     in_copy "sed -i '/!\[/d' $MD" stamp "$MD" "$SVG"
 run_case "stamp 找不到 mermaid" "找不到 mermaid：$MD 的圖片連結之後、下一個標題之前沒有 mermaid 區塊" 0 2 \
     in_copy "sed -i 's/^<details>/## 另一節/' $MD" stamp "$MD" "$SVG"
+run_case "重畫後再 stamp 會更新 hash" "已蓋章 $SVG;圖解版本一致：1 張" 0 0 stamp_after_change
+run_case "stamp 不弄壞特殊的 SVG" "已蓋章 $SVG;OK 0 個問題;換行一致" 0 0 stamp_odd_svg
+run_case "同一張圖前面先出現過一次也能 stamp" "已蓋章 $SVG" 0 0 \
+    in_copy "sed -i '2i ![總覽](diagrams/architecture-containers.svg)' $MD" stamp "$MD" "$SVG"
+run_case "多行 init 不算" "圖解版本一致：1 張" 0 0 \
+    in_copy "sed -i 's/^graph TD/%%{init: {\n \"layout\": \"elk\"\n}}%%\ngraph TD/' $MD" drift
+run_case "有 Big5 的 md 時其他照比" "圖解版本一致：1 張" 0 0 \
+    in_copy "printf '\\244\\244\\244\\345\\n' > docs/big5.md" drift
+run_case "圖片連結的各種寫法" \
+    "MISSING docs/diagrams/架構(v2).svg;MISSING docs/diagrams/a b.svg;MISSING docs/diagrams/v2.svg;MISSING docs/diagrams/q.svg;MISSING docs/diagrams/root.svg" \
+    0 1 link_syntax
 
 report

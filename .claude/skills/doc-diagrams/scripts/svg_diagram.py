@@ -26,9 +26,19 @@ STRUCTURE_CLASSES = ("node", "group", "edge", "label")
 PATH_TOKEN = re.compile(r"[MLHV]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 
 HEADING = re.compile(r"\s{0,3}#{1,6}\s")
-FENCE = re.compile(r"\s*(`{3,}|~{3,})\s*(\w*)")
-SVG_IMAGE = re.compile(r"!\[[^\]]*\]\(\s*<?([^)>\s]+\.svg)>?[^)]*\)", re.IGNORECASE)
+FENCE = re.compile(r"\s*(`{3,}(?=[^`]*$)|~{3,})\s*(\w*)")
+INLINE_CODE = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)")
+SVG_IMAGE = re.compile(r"""
+    !\[ (?:[^\[\]]|\[[^\[\]]*\])* \]        # 替代文字，可含一層中括號
+    \( \s*
+    (?: <([^<>]+\.svg)>                      # 角括號寫法，路徑可含空白
+      | ((?:[^\s()<>]|\([^\s()]*\))+?\.svg)  # 裸路徑，可含一層成對括號
+        (?:[?\#][^\s()]*)? )
+    (?=[\s)])
+""", re.IGNORECASE | re.VERBOSE)
 SVG_OPEN_TAG = re.compile(r"""<svg\b(?:[^>"']|"[^"]*"|'[^']*')*>""")
+XML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+MERMAID_INIT = re.compile(r"%%\{.*?\}%%", re.DOTALL)
 STAMP = re.compile(r"<!-- mermaid-sha256: ([0-9a-f]*) -->")
 
 
@@ -268,7 +278,7 @@ def framed(elements):
     return boxes, problems
 
 
-def lint_edge(edge, nodes, canvas, check_ends):
+def lint_edge(edge, nodes, groups, canvas, check_ends):
     if edge.inherited("marker-end") in (None, "none"):
         yield "E-NO-MARKER", edge.name, "線沒有 marker-end 箭頭"
     points = path_points(edge.attrs.get("d", ""))
@@ -286,8 +296,8 @@ def lint_edge(edge, nodes, canvas, check_ends):
             yield "E-EDGE-CROSS", edge.name, f"{node.name} 線穿過這個節點內部"
     if check_ends:
         for point in (points[0], points[-1]):
-            if not any(box.has_on_frame(point) for _, box in nodes):
-                yield "E-EDGE-END", edge.name, f"端點 {point[0]:g},{point[1]:g} 沒有落在任何節點的框線上"
+            if not any(box.has_on_frame(point) for _, box in nodes + groups):
+                yield "E-EDGE-END", edge.name, f"端點 {point[0]:g},{point[1]:g} 沒有落在任何節點或群組的框線上"
 
 
 def lint(root):
@@ -336,7 +346,7 @@ def lint(root):
             yield "E-NODE-OVERLAP", a.name, f"{b.name} 兩個節點框重疊"
 
     for edge in by_class["edge"]:
-        yield from lint_edge(edge, nodes, canvas, check_ends=not node_problems)
+        yield from lint_edge(edge, nodes, groups, canvas, check_ends=not (node_problems or group_problems))
 
     for index, (label, box) in enumerate(labels):
         for other, frame in labels[index + 1:] + nodes:
@@ -351,9 +361,28 @@ class Mermaid:
 
     @property
     def digest(self):
-        stripped = (line.strip() for line in self.lines)
+        source = MERMAID_INIT.sub("", "\n".join(self.lines))
+        stripped = (line.strip() for line in source.splitlines())
         kept = [line for line in stripped if line and not line.startswith("%%")]
         return hashlib.sha256("\n".join(kept).encode("utf-8")).hexdigest()[:16]
+
+
+def outside_comments(line, in_comment):
+    """回傳 (HTML 註解以外的文字, 這行結束時還在不在註解裡)。"""
+    kept = ""
+    while line:
+        before, marker, line = line.partition("-->" if in_comment else "<!--")
+        if not in_comment:
+            kept += before
+        if marker:
+            in_comment = not in_comment
+    return kept, in_comment
+
+
+def linked_path(folder, target):
+    """開頭的 / 是 repo 根目錄（GitHub 的寫法），視為目前工作目錄。"""
+    base, target = ("", target.lstrip("/")) if target.startswith("/") else (folder, target)
+    return os.path.normpath(os.path.join(base, unquote(target))).replace(os.sep, "/")
 
 
 def svg_links(markdown_path, text):
@@ -362,56 +391,66 @@ def svg_links(markdown_path, text):
     links = []
     waiting = []
     fence = mermaid = None
-    for number_, line in enumerate(text.splitlines(), 1):
-        marker = FENCE.match(line)
+    in_comment = False
+    for line_number, line in enumerate(text.splitlines(), 1):
         if fence:
-            if marker and marker.group(1).startswith(fence) and not marker.group(2):
+            stripped = line.strip()
+            if stripped.startswith(fence) and not stripped.strip(fence[0]):
                 fence = mermaid = None
             elif mermaid:
                 mermaid.lines.append(line)
-        elif marker:
-            fence = marker.group(1)
-            if marker.group(2) == "mermaid":
-                mermaid = Mermaid(number_)
+            continue
+        line, in_comment = outside_comments(line, in_comment)
+        opening = FENCE.match(line)
+        if opening:
+            fence = opening.group(1)
+            if opening.group(2) == "mermaid":
+                mermaid = Mermaid(line_number)
                 for link in waiting:
                     link[1] = mermaid
                 waiting = []
         elif HEADING.match(line):
             waiting = []
         else:
-            for target in SVG_IMAGE.findall(line):
+            for target in map("".join, SVG_IMAGE.findall(INLINE_CODE.sub("", line))):
                 if "://" not in target:
-                    path = os.path.normpath(os.path.join(folder, unquote(target)))
-                    waiting.append([path.replace(os.sep, "/"), None])
+                    waiting.append([linked_path(folder, target), None])
                     links.append(waiting[-1])
     return links
 
 
-def read_text(path):
-    with open(path, encoding="utf-8", newline="") as handle:
+def read_text(path, errors="replace"):
+    """比對用 replace 就夠：路徑與 mermaid 語法都是 ASCII，不因一份 Big5 舊文件中斷整批。"""
+    with open(path, encoding="utf-8", errors=errors, newline="") as handle:
         return handle.read()
 
 
 def command_stamp(markdown_path, svg_path):
-    svg = read_text(svg_path)
+    try:
+        svg = read_text(svg_path, errors="strict")
+    except UnicodeDecodeError:
+        print(f"{svg_path} 不是 UTF-8，先轉存再蓋章", file=sys.stderr)
+        return 2
     wanted = os.path.realpath(svg_path)
     linked = [mermaid for path, mermaid in svg_links(markdown_path, read_text(markdown_path))
               if os.path.realpath(path) == wanted]
     if not linked:
         print(f"找不到圖片連結：{markdown_path} 裡沒有指到 {svg_path} 的圖片", file=sys.stderr)
         return 2
-    if linked[0] is None:
+    mermaids = [mermaid for mermaid in linked if mermaid]
+    if not mermaids:
         print(f"找不到 mermaid：{markdown_path} 的圖片連結之後、下一個標題之前沒有 mermaid 區塊", file=sys.stderr)
         return 2
-    open_tag = SVG_OPEN_TAG.search(svg)
+    open_tag = SVG_OPEN_TAG.search(XML_COMMENT.sub(lambda match: " " * len(match.group()), svg))
     if open_tag is None:
         print(f"{svg_path} 沒有 <svg> 開標籤", file=sys.stderr)
         return 2
-    comment = f"<!-- mermaid-sha256: {linked[0].digest} -->"
+    comment = f"<!-- mermaid-sha256: {mermaids[0].digest} -->"
     if STAMP.search(svg):
         svg = STAMP.sub(comment, svg, count=1)
     else:
-        svg = f"{svg[:open_tag.end()]}\n  {comment}{svg[open_tag.end():]}"
+        newline = "\r\n" if "\r\n" in svg else "\n"
+        svg = f"{svg[:open_tag.end()]}{newline}  {comment}{svg[open_tag.end():]}"
     with open(svg_path, "w", encoding="utf-8", newline="") as handle:
         handle.write(svg)
     print(f"已蓋章 {svg_path}")
@@ -489,9 +528,6 @@ def main(argv):
             return command_drift(arguments)
     except OSError as error:
         print(f"讀不到 {error.filename}：{error.strerror}", file=sys.stderr)
-        return 2
-    except UnicodeDecodeError as error:
-        print(f"不是 UTF-8 文字檔：{error}", file=sys.stderr)
         return 2
     print("用法：svg-diagram.sh lint <svg>… ｜ stamp <md> <svg> ｜ drift [<md 或目錄>…]", file=sys.stderr)
     return 2

@@ -448,6 +448,7 @@ bash .claude/skills/doc-diagrams/scripts/svg-diagram.sh drift
 
 - 沒有輸出（專案沒有這種圖）→ 什麼都不印
 - exit 0、1 → 原樣印出。有 `DRIFT`／`UNSTAMPED`／`MISSING` 時加一行「要重畫就說『把架構圖重畫』」
+- exit 2 → 原樣印出，加一句「圖解版本沒有比對完」
 - exit 3 → 印一行「略過圖解版本檢查（找不到 Python）」
 
 這一項**不問問題、不擋完成、不改任何檔**。
