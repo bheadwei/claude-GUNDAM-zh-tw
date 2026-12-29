@@ -103,6 +103,14 @@ jobs:
           if ($bad -ne 0) { exit 1 }
           Write-Host "全部 .ps1 語法通過"
 
+  svg-diagram:
+    name: SVG 圖檢查腳本
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 跑 svg_diagram.py 的測試
+        run: bash .claude/tests/svg-diagram/run.sh
+
   counts:
     name: 文件計數一致性
     runs-on: ubuntu-latest

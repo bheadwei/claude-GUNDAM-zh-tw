@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200" font-family="sans-serif" font-size="13">
+<defs><marker id="arrow" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L8 4L0 8Z"/></marker></defs>
+<g class="node" id="a"><rect x="40" y="40" width="120" height="56" fill="#fff" stroke="#6b7280"/><text x="100" y="72" text-anchor="middle">服務</text></g>
+<g class="node" id="b"><rect x="240" y="40" width="120" height="56" fill="#fff" stroke="#6b7280"/><text x="300" y="72" text-anchor="middle">服務</text></g>
+<path class="edge" id="e-a-b" d="M160 68H240" fill="none" stroke="#4b5563"/>
+</svg>

@@ -2,6 +2,7 @@
 
 > 第 1–3、5 節由 `architect` 撰寫，只寫程式碼看不出來的事；第 4 節由專案地圖從程式碼自動產生，手改會被蓋掉。
 > 圖表抽象層級採 [C4 Model](https://c4model.com)。設計理由不放這裡，寫成 ADR（`architecture-decision-record.md`），本檔只連結。
+> mermaid 區塊開頭不要寫 `---` 設定，專案地圖會讀不到這張圖；要指定排版用 `%%{init: …}%%`。關係圖可另附一張給人看的 SVG 版（`doc-diagrams` skill）。
 
 ---
 

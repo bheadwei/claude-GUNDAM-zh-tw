@@ -86,6 +86,7 @@ model: opus
   要改模組名稱或分組，改 `.claude/taskmaster-data/module-notes.md`
 - 資料流圖的參與者 id 用模組 id（服務被切成多個模組時用分組 id），規則見架構文件範本第 5 節
 - 資料流節等任務完成才改，新流程的圖先放設計提案或 ADR：做到一半就改，方向改變或放棄時文件會描述不存在的流程
+- 改到前面有 SVG 圖片連結的 mermaid 時，**不自己畫 SVG**；回報寫「關係圖已改：<節>；對應 SVG 已過期，要不要重畫由主模型問使用者（`.claude/skills/doc-diagrams/SKILL.md`）」
 - critical 任務碰到認證、金流、個資時，`docs/threat-model.md` 照 `.claude/skills/project-docs/templates/threat-model.md` 寫
 
 ## 架構審查流程

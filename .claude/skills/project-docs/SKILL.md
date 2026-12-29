@@ -69,6 +69,7 @@ description: Use when writing or updating a project document — 「寫 PRD」�
 4. **不替使用者填答案**：不確定的寫進該文件的「待確認」或 brief 的「仍未釐清」，不要編
 5. **引用而不複製**：跨文件寫路徑、情境編號（`ORD-02`）、ADR 編號；不把別份的內容抄過來
 6. **架構文件第 4 節不要手改**：標記 `<!-- overview:generated:start -->`／`<!-- overview:generated:end -->` 之間由 `overview.sh --sync-arch` 改寫；改模組名稱或分組改 `.claude/taskmaster-data/module-notes.md`（格式與寫作標準：本 skill 的 `module-notes.md`，由 `documentation-specialist` 照著寫）
+7. **關係圖要給人看的清楚版**（線擠成一團、要放簡報或 PDF）：見 `doc-diagrams` skill
 
 ## 範本
 
