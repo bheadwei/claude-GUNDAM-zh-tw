@@ -5,6 +5,7 @@ bash .claude/hooks/tests/run-tests.sh                    # 整套
 bash .claude/hooks/tests/run-tests.sh --changed <起點>   # 依改動挑節；判成整套時 worktree 裡要加 --full
 bash .claude/hooks/tests/run-tests.sh overview post-write   # 只跑標題含關鍵字的節
 bash .claude/hooks/tests/run-tests.sh --shard 1/8        # 整套拆 8 份只跑第 1 份（CI 的 Windows 8 份同時跑）
+bash .claude/hooks/tests/run-tests.sh --shard 1/8 --no-map   # 同上，略過專案地圖（CI 的 Windows 平常這樣跑；要含地圖就手動 Run workflow 勾 windows_map）
 bash .claude/hooks/tests/run-tests.sh --list             # 列出所有節；任何形式加 --dry-run 只印會跑哪些節
 ```
 

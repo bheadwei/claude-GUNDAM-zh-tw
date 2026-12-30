@@ -14,6 +14,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      windows_map:
+        description: Windows 也測專案地圖（很慢，曾單份跑 2 小時）
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -86,6 +91,8 @@ jobs:
     needs: windows-needed
     if: needs.windows-needed.outputs.run == 'true'
     runs-on: windows-latest
+    # 含地圖時 8 份有 7 份在 11 分鐘內、1 份 2 小時（run 52506865273）；慢的都在地圖節
+    timeout-minutes: ${{ inputs.windows_map && 180 || 30 }}
     strategy:
       fail-fast: false
       matrix:
@@ -102,7 +109,7 @@ jobs:
       # 沒有 .Length）。只在 Ubuntu 驗證會漏掉這類問題。
       - name: 跑回歸測試
         shell: bash
-        run: bash .claude/hooks/tests/run-tests.sh --shard ${{ matrix.shard }}/8
+        run: bash .claude/hooks/tests/run-tests.sh --shard ${{ matrix.shard }}/8 ${{ !inputs.windows_map && '--no-map' || '' }}
 
   shell:
     name: Shell 與 PowerShell 語法

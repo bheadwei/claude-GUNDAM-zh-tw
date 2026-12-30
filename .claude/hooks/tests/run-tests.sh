@@ -14,6 +14,7 @@
 #   bash .claude/hooks/tests/run-tests.sh --changed -        改動清單從 stdin 讀（一行一個 repo 相對路徑）
 #   bash .claude/hooks/tests/run-tests.sh --list             列出所有節
 #   bash .claude/hooks/tests/run-tests.sh --shard <i>/<n>    整套拆成 n 份只跑第 i 份（CI 的 Windows 用；n 份合起來就是整套）
+#   加 --no-map                                              只能跟 --shard 用：略過專案地圖的節（清單見 _is_map_section）
 #   加 --dry-run                                             只印會跑哪些節，不跑
 #   加 --full                                                --changed 判成整套時照跑（worktree 裡不加就拒絕，exit 3）
 # 需求：bash + jq（無 jq 時 hooks 會軟降級，測試會提示跳過相關案例）
@@ -82,7 +83,7 @@ _changed_rule() {
     esac
 }
 
-_SEL_KEYS=() _SEL_CHANGED="" _SEL_DRY=0 _SEL_LIST=0 _SEL_MODE=0 _SEL_FULL=0 _SEL_SHARD=""
+_SEL_KEYS=() _SEL_CHANGED="" _SEL_DRY=0 _SEL_LIST=0 _SEL_MODE=0 _SEL_FULL=0 _SEL_SHARD="" _SEL_NOMAP=0
 _root="$(cd "$HOOK_DIR/../.." && pwd)"
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -93,6 +94,7 @@ while [ $# -gt 0 ]; do
             [[ ${2:-} =~ ^([1-9][0-9]?)/([1-9][0-9]?)$ ]] && [ "${BASH_REMATCH[1]}" -le "${BASH_REMATCH[2]}" ] \
                 || { echo "✗ --shard 要寫成 <第幾份>/<共幾份>，例：--shard 1/8" >&2; exit 2; }
             _SEL_SHARD="$2"; shift 2 ;;
+        --no-map)  _SEL_NOMAP=1; shift ;;
         --dry-run) _SEL_DRY=1; shift ;;
         --full)    _SEL_FULL=1; shift ;;
         --list)    _SEL_LIST=1; shift ;;
@@ -105,6 +107,9 @@ if [ -n "$_SEL_CHANGED" ] && [ ${#_SEL_KEYS[@]} -gt 0 ]; then
 fi
 if [ -n "$_SEL_SHARD" ] && [ -n "$_SEL_CHANGED${_SEL_KEYS[*]:-}" ]; then
     echo "✗ --shard 不能跟 --changed 或節關鍵字同時用" >&2; exit 2
+fi
+if [ "$_SEL_NOMAP" = 1 ] && [ -z "$_SEL_SHARD" ]; then
+    echo "✗ --no-map 只能跟 --shard 一起用" >&2; exit 2
 fi
 
 _SEC_TITLES=() _SEC_BODIES=() _SEC_ON=() _SEC_START=() _EPI_LINE=0
@@ -185,6 +190,15 @@ _sel_self_diff() {
     return 0
 }
 
+# 專案地圖的節：Windows 上佔掉大半時間，壞了只是圖畫錯，所以平常只在 Ubuntu 跑。
+# 現況分頁靠的節（一頁現況、目前任務分組、--live、本機伺服器、#now）不在這裡，Windows 照跑
+_is_map_section() {
+    case "$1" in
+        "overview.sh — 專案地圖"*|"overview fixture"*|"overview-scan.sh"*|"overview.sh — 說明層"*|"overview.sh — 模組展開"*|"overview 地圖排版"*) return 0 ;;
+    esac
+    return 1
+}
+
 # _sel_shard <i> <n> —— 選第 i 份。由重到輕，每節放進目前最輕的那份；重量用斷言數估
 _sel_shard() {
     local __i __k __b __w __min
@@ -196,6 +210,7 @@ _sel_shard() {
         __load[__min]=$((__load[__min] + __w))
         [ "$__min" = "$1" ] && _SEC_ON[$__i]=1
     done < <(for __i in "${!_SEC_BODIES[@]}"; do
+                 [ "$_SEL_NOMAP" = 1 ] && _is_map_section "${_SEC_TITLES[$__i]}" && continue
                  __b="${_SEC_BODIES[$__i]//expect_/}"
                  echo "$(( (${#_SEC_BODIES[$__i]} - ${#__b}) / 7 + 1 )) $__i"
              done | sort -k1,1nr -k2,2n)
@@ -1738,6 +1753,13 @@ expect_not_contains "整套的結尾不寫部分執行"             "部分執�
 # --shard：CI 把整套拆成 n 份同時跑。漏掉一節是靜默的，所以釘住「每節恰好在一份裡」
 RT_ALL=""; for _i in 1 2 3 4 5 6 7 8; do RT_ALL+=$(bash "$RT" --shard "$_i/8" --dry-run 2>&1 | sed -n 's/^  - //p')$'\n'; done
 expect_eq "--shard 1/8…8/8 合起來 → 每一節恰好出現一次" "$(bash "$RT" --list | sed 's/^ *[0-9]*  //' | sort)" "$(printf '%s' "$RT_ALL" | sed '/^$/d' | sort)"
+RT_NM=""; for _i in 1 2 3 4 5 6 7 8; do RT_NM+=$(bash "$RT" --shard "$_i/8" --no-map --dry-run 2>&1 | sed -n 's/^  - //p')$'\n'; done
+RT_CUT=$(comm -23 <(printf '%s' "$RT_ALL" | sed '/^$/d' | sort) <(printf '%s' "$RT_NM" | sed '/^$/d' | sort))
+expect_eq "--shard 加 --no-map → 少掉的都是專案地圖的節，而且真的有少" "1 0" \
+    "$([ -n "$RT_CUT" ] && echo 1 || echo 0) $(grep -cvE '^(overview\.sh — (專案地圖|說明層|模組展開)|overview fixture|overview-scan\.sh|overview 地圖排版)' <<< "$RT_CUT")"
+expect_eq "--shard 加 --no-map → 現況靠的五節仍在" 5 \
+    "$(printf '%s' "$RT_NM" | grep -cE '一頁現況$|目前任務分組|--live — 即時聚合|^overview-serve\.sh|^overview 現況分頁')"
+bash "$RT" --no-map --dry-run >/dev/null 2>&1; expect_eq "--no-map 沒配 --shard → exit 2" 2 "$?"
 RT_OUT="$(RT_PROBE="$RT_PROBE" bash "$RT_FAKE" --shard 1/2 2>&1)$(RT_PROBE="$RT_PROBE" bash "$RT_FAKE" --shard 2/2 2>&1)"
 expect_eq "--shard 兩份的通過數加起來等於整套" 6 "$(grep -oE '通過數 [0-9]+' <<< "$RT_OUT" | awk '{n += $2} END {print n}')"
 for _t in 0/2 3/2 1/9 x 1/0; do
