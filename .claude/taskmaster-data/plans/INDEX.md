@@ -23,7 +23,7 @@
 | adhoc-2026-12-29 | pstack 五項修正：可刪程式清理一次、嚴重問題附證據、重複的錯改成檢查、先實際執行再問人、測試兩問（`archive/adhoc-2026-12-29-pstack-five-fixes.md`，分支 `feat/pstack-five-fixes`、`chore/integrate-doc-diagram`） | - | ✅ 完成（已歸檔） | 2026-12-30 |
 | adhoc-2026-12-29-b | `/verify` 畫面類驗收開瀏覽器操作並截圖（`archive/adhoc-2026-12-29-verify-ui-evidence.md`，分支 `feat/verify-ui-evidence`） | - | ✅ 完成（已歸檔） | 2026-12-30 |
 | adhoc-2026-12-29-c | 禁用規則起始包：垃圾寫法與多餘註解由機器擋下（`adhoc-2026-12-29-lint-starter.md`，等前兩條線合併後開工） | - | ⏳ 未開始（0/6 階段） | 2026-12-29 |
-| adhoc-2026-12-29-d | 一個指令 `gd`：把模板裝到新專案、更新到既有專案，並移除 `.mcp.json` 範本（`adhoc-2026-12-29-template-one-command.md`，分支 `feat/template-one-command`，階段 6 起等 `feat/overview-elk-layout` 合併） | - | 🔄 進行中（5/8 階段，等地圖合併） | 2026-12-29 |
+| adhoc-2026-12-29-d | 一個指令 `gd`：把模板裝到新專案、更新到既有專案，並移除 `.mcp.json` 範本（`adhoc-2026-12-29-template-one-command.md`，分支 `feat/template-one-command`） | - | 🔄 進行中（5/8 階段，做階段 6） | 2026-12-29 |
 
 > 11-05 的 a、b 兩份交錯執行，順序表在兩份 plan 的「平行開發」／「兩份計畫的順序」小節。
 

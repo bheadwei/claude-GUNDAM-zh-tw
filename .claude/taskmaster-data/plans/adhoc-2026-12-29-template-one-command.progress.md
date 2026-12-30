@@ -70,3 +70,11 @@
 - 2026-12-29 17:13 待 CI：PowerShell 執行 gd.cmd、macOS bash 3.2
 - 2026-12-29 17:13 審查通過（規格 ✅ 品質 ✅ 安全 ✅）｜範圍=a7ab800..2a9dc84
 - 2026-12-29 17:13 階段完成｜摘要=gd --setup：安裝 gd、設定三個 MCP｜測試=101/101（略過 1）
+
+## 階段 6: 換掉舊腳本
+- 2026-12-30 10:31 使用者通知地圖已合併；併入 origin/main（37003fb）＝5a8d282，沒有衝突｜快檢：gd 四份 415 過（略過 2）、check-counts 732 項一致
+- 2026-12-30 10:31 Ruling: 拆兩份同時做 — 程式／測試／CI 派 implementer（opus、worktree 隔離），說明文字由主模型改，檔案不重疊 — 兩邊說法不一致時合併後要對一次
+- 2026-12-30 10:31 Ruling: 測試不用 `GD_REF=HEAD`，改傳目前 checkout 的 commit 編號 — gd 以主 checkout 為準，在 worktree 裡 HEAD 會指到別的分支 — 沒有代價
+- 2026-12-30 10:31 Ruling: 保留 CI 的 PowerShell 語法 job — `tools/…/raise-window.ps1` 還在 — 沒有代價
+- 2026-12-30 10:31 Ruling: 模板 `.gitignore` 列了三個短命狀態檔的檢查移到 gd-extras.test.sh — 刪舊案例會少掉這項驗證 — 多一個案例
+- 2026-12-30 10:31 派工 implementer（opus，worktree 隔離）｜BASE=下一個 docs commit
