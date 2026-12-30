@@ -372,7 +372,8 @@ if [ -f "$OVSH" ]; then
         val=$(ov_const "$name")
         miss=""
         [ -n "$val" ] || miss=" （找不到這個常數）"
-        for c in $val; do printf '%s\n' "$have" | grep -qxF -- "$c" || miss="$miss $c"; done
+        # 不用 printf | grep -q：grep 找到就提早結束，pipefail 下 printf 的 SIGPIPE 會被當成「沒找到」
+        for c in $val; do grep -qxF -- "$c" <<< "$have" || miss="$miss $c"; done
         CHECKED=$((CHECKED + 1))
         if [ -n "$miss" ]; then
             FAIL=$((FAIL + 1))
@@ -500,6 +501,16 @@ fi
 # 再超過 128KB → 預設拆檔，不再調上限（ADR-2026-11-12-001）。112KB 只寫在這裡，不加第二道檢查
 OVTPL=.claude/templates/overview/index.html
 if [ -f "$OVSH" ]; then
+    # 排版函式庫：elkjs 0.12.2，EPL-2.0（上游為 `EPL-2.0 OR GPL-3.0-or-later`，取 EPL-2.0）；檔案不可修改。
+    # 128KB 上限不涵蓋它
+    for f in .claude/templates/overview/elk.bundled.js .claude/templates/overview/elkjs-LICENSE.md \
+             .claude/templates/overview/elkjs-SOURCE.md; do
+        CHECKED=$((CHECKED + 1))
+        if [ ! -f "$f" ]; then
+            FAIL=$((FAIL + 1))
+            printf '  %s 缺專案圖解的排版函式庫或授權檔：%s\n' "$(red '✗')" "$f"
+        fi
+    done
     CHECKED=$((CHECKED + 1))
     if [ ! -f "$OVTPL" ]; then
         FAIL=$((FAIL + 1))
@@ -543,12 +554,12 @@ DOCSINIT=.claude/commands/docs-init.md
 if [ -f "$DOCSINIT" ]; then
     ARCHSTEP=$(awk '/^### 步驟 [0-9]+：架構文件/{s=1; next} s && /^### /{exit} s{print}' "$DOCSINIT")
     CHECKED=$((CHECKED + 1))
-    if ! printf '%s' "$ARCHSTEP" | grep -q 'architecture-and-design\.md'; then
+    if ! grep -q 'architecture-and-design\.md' <<< "$ARCHSTEP"; then
         FAIL=$((FAIL + 1))
         printf '  %s docs-init.md 的「架構文件」步驟沒有指向架構文件範本（格式的唯一來源）\n' "$(red '✗')"
     fi
     CHECKED=$((CHECKED + 1))
-    if printf '%s\n' "$ARCHSTEP" | grep -qE '^\|[[:space:]]*id[[:space:]]*\|'; then
+    if grep -qE '^\|[[:space:]]*id[[:space:]]*\|' <<< "$ARCHSTEP"; then
         FAIL=$((FAIL + 1))
         printf '  %s docs-init.md 的「架構文件」步驟內嵌了模組表表頭（`| id |`）——模組表由自動段產生，不要留第二份\n' "$(red '✗')"
     fi

@@ -4,10 +4,12 @@
 bash .claude/hooks/tests/run-tests.sh                    # 整套
 bash .claude/hooks/tests/run-tests.sh --changed <起點>   # 依改動挑節；判成整套時 worktree 裡要加 --full
 bash .claude/hooks/tests/run-tests.sh overview post-write   # 只跑標題含關鍵字的節
+bash .claude/hooks/tests/run-tests.sh --shard 1/8        # 整套拆 8 份只跑第 1 份（CI 的 Windows 8 份同時跑）
+bash .claude/hooks/tests/run-tests.sh --shard 1/8 --no-map   # 同上，略過專案地圖（CI 的 Windows 平常這樣跑；要含地圖就手動 Run workflow 勾 windows_map）
 bash .claude/hooks/tests/run-tests.sh --list             # 列出所有節；任何形式加 --dry-run 只印會跑哪些節
 ```
 
-2111 個案例，全數通過才算綠燈（失敗時 exit 1，可直接掛 CI）。只跑部分節時結尾寫
+2215 個案例，全數通過才算綠燈（失敗時 exit 1，可直接掛 CI）。只跑部分節時結尾寫
 「部分執行（N 節／共 M 節，不是整套）… 通過數 X」——刻意不用「通過 X」，CI 與 `check-counts.sh --tests`
 的 regex 抓不到。改動檔對應到哪些節的規則只寫在 `run-tests.sh` 的 `_changed_rule`（唯一來源）；
 什麼時候跑整套見 `commands/verify.md` 步驟 4。在 worktree 裡不帶參數跑整套會被 `full-suite-gate` 擋一次。
@@ -120,6 +122,16 @@ bash $F/gen-large.sh 5000 <目錄>                 # 效能實測用：N 個帶 
 4. 全圖量模組卡片；點模組 →「展開內部」後量的是內部圖，同一支腳本不用帶參數
 
 兩組 fixture（shop-clean、messy-fullstack）× 390／1440 × 淺／深，全圖與一個模組的內部圖都要量。
+
+**`edge-check.js`** 量專案地圖的線：`through`（線穿過別人的模組框）、`crossings`（線互相穿越）、
+`edgeOverlap`（兩條線疊著走，合併出入口不算）、`loose`（線沒接在自己的框上）、`modOverlap`／`groupOverlap`（模組框、群組框重疊）。用法與 `qa-check.js` 相同：開地圖分頁（`#map`）後把全文貼進
+`browser_evaluate`，不帶參數就讀畫布上的主地圖；量的是世界座標，跟目前的縮放、平移無關。也可以自己帶幾何資料進去量，
+格式寫在檔頭。它不併進 `qa-check.js`：那支是「全部 0 才過」的人工審閱清單，沒有 ELK 的退路版面線一定會穿框。
+`run-tests.sh` 的「地圖排版 — 線不穿框」節用它量四組現造的資料：
+
+```bash
+bash .claude/hooks/tests/run-tests.sh 線不穿框   # 幾何判法要 node、開頁要 chrome（可用 OV_CHROME 指定），缺哪個就略過哪段
+```
 
 ## 加新案例
 

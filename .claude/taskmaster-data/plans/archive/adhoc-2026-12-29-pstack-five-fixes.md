@@ -2,8 +2,9 @@
 wbs_task: "none"
 slug: "pstack-five-fixes"
 created: "2026-12-29"
-updated: "2026-12-29"
-status: "🔄 進行中"
+updated: "2026-12-30"
+status: "✅ 完成"
+archived: "2026-12-30"
 current_phase: 5
 mode: "standard"
 files:

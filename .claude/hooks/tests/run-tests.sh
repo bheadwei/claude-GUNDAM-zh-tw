@@ -13,6 +13,8 @@
 #                                                            對應表見下方 _changed_rule（唯一來源）
 #   bash .claude/hooks/tests/run-tests.sh --changed -        改動清單從 stdin 讀（一行一個 repo 相對路徑）
 #   bash .claude/hooks/tests/run-tests.sh --list             列出所有節
+#   bash .claude/hooks/tests/run-tests.sh --shard <i>/<n>    整套拆成 n 份只跑第 i 份（CI 的 Windows 用；n 份合起來就是整套）
+#   加 --no-map                                              只能跟 --shard 用：略過專案地圖的節（清單見 _is_map_section）
 #   加 --dry-run                                             只印會跑哪些節，不跑
 #   加 --full                                                --changed 判成整套時照跑（worktree 裡不加就拒絕，exit 3）
 # 需求：bash + jq（無 jq 時 hooks 會軟降級，測試會提示跳過相關案例）
@@ -66,7 +68,9 @@ _changed_rule() {
         .claude/templates/overview/*)                        echo "=overview.sh" ;;
         .claude/hooks/tests/fixtures/overview/*)             echo "=overview" ;;
         # hook 與被測的腳本：跑提到它的節
-        .claude/hooks/*.sh|.claude/scripts/overview.sh|.claude/scripts/overview-scan.sh)      echo "=${1##*/}" ;;
+        .claude/hooks/*.sh|.claude/scripts/overview.sh)      echo "=${1##*/}" ;;
+        # overview.sh 每次產生都會呼叫掃描腳本，但多數地圖節沒寫到它的檔名
+        .claude/scripts/overview-scan.sh)                    echo "=overview.sh" ;;
         .claude/scripts/overview-serve.*)                    echo "=overview-serve" ;;
         # 只挑常數檢查那節：寫 =check-counts.sh 會連帶挑到只是提到檔名的 copy-template 節
         .claude/scripts/check-counts.sh)                     echo "=專案圖解常數對範本" ;;
@@ -81,13 +85,18 @@ _changed_rule() {
     esac
 }
 
-_SEL_KEYS=() _SEL_CHANGED="" _SEL_DRY=0 _SEL_LIST=0 _SEL_MODE=0 _SEL_FULL=0
+_SEL_KEYS=() _SEL_CHANGED="" _SEL_DRY=0 _SEL_LIST=0 _SEL_MODE=0 _SEL_FULL=0 _SEL_SHARD="" _SEL_NOMAP=0
 _root="$(cd "$HOOK_DIR/../.." && pwd)"
 while [ $# -gt 0 ]; do
     case "$1" in
         --changed)
             [ $# -ge 2 ] || { echo "✗ --changed 要帶起點（commit／分支），或 - 從 stdin 讀清單" >&2; exit 2; }
             _SEL_CHANGED="$2"; shift 2 ;;
+        --shard)
+            [[ ${2:-} =~ ^([1-9][0-9]?)/([1-9][0-9]?)$ ]] && [ "${BASH_REMATCH[1]}" -le "${BASH_REMATCH[2]}" ] \
+                || { echo "✗ --shard 要寫成 <第幾份>/<共幾份>，例：--shard 1/8" >&2; exit 2; }
+            _SEL_SHARD="$2"; shift 2 ;;
+        --no-map)  _SEL_NOMAP=1; shift ;;
         --dry-run) _SEL_DRY=1; shift ;;
         --full)    _SEL_FULL=1; shift ;;
         --list)    _SEL_LIST=1; shift ;;
@@ -97,6 +106,12 @@ while [ $# -gt 0 ]; do
 done
 if [ -n "$_SEL_CHANGED" ] && [ ${#_SEL_KEYS[@]} -gt 0 ]; then
     echo "✗ --changed 與節關鍵字不能同時用" >&2; exit 2
+fi
+if [ -n "$_SEL_SHARD" ] && [ -n "$_SEL_CHANGED${_SEL_KEYS[*]:-}" ]; then
+    echo "✗ --shard 不能跟 --changed 或節關鍵字同時用" >&2; exit 2
+fi
+if [ "$_SEL_NOMAP" = 1 ] && [ -z "$_SEL_SHARD" ]; then
+    echo "✗ --no-map 只能跟 --shard 一起用" >&2; exit 2
 fi
 
 _SEC_TITLES=() _SEC_BODIES=() _SEC_ON=() _SEC_START=() _EPI_LINE=0
@@ -177,6 +192,32 @@ _sel_self_diff() {
     return 0
 }
 
+# 專案地圖的節：Windows 上佔掉大半時間，壞了只是圖畫錯，所以平常只在 Ubuntu 跑。
+# 現況分頁靠的節（一頁現況、目前任務分組、--live、本機伺服器、#now）不在這裡，Windows 照跑
+_is_map_section() {
+    case "$1" in
+        "overview.sh — 專案地圖"*|"overview fixture"*|"overview-scan.sh"*|"overview.sh — 說明層"*|"overview.sh — 模組展開"*|"overview 地圖排版"*) return 0 ;;
+    esac
+    return 1
+}
+
+# _sel_shard <i> <n> —— 選第 i 份。由重到輕，每節放進目前最輕的那份；重量用斷言數估
+_sel_shard() {
+    local __i __k __b __w __min
+    local -a __load=()
+    for ((__k = 1; __k <= $2; __k++)); do __load[__k]=0; done
+    while read -r __w __i; do
+        __min=1
+        for ((__k = 2; __k <= $2; __k++)); do [ "${__load[__k]}" -lt "${__load[__min]}" ] && __min=$__k; done
+        __load[__min]=$((__load[__min] + __w))
+        [ "$__min" = "$1" ] && _SEC_ON[$__i]=1
+    done < <(for __i in "${!_SEC_BODIES[@]}"; do
+                 [ "$_SEL_NOMAP" = 1 ] && _is_map_section "${_SEC_TITLES[$__i]}" && continue
+                 __b="${_SEC_BODIES[$__i]//expect_/}"
+                 echo "$(( (${#_SEC_BODIES[$__i]} - ${#__b}) / 7 + 1 )) $__i"
+             done | sort -k1,1nr -k2,2n)
+}
+
 _in_worktree() {
     case "$(git -C "$_root" rev-parse --git-dir 2>/dev/null)" in */worktrees/*) return 0 ;; esac
     return 1
@@ -251,6 +292,13 @@ elif [ ${#_SEL_KEYS[@]} -gt 0 ]; then
     if [ ${#_miss[@]} -gt 0 ]; then
         echo "✗ 沒有任何節的標題含：${_miss[*]}（--list 看全部）" >&2; exit 2
     fi
+    _SEL_MODE=1
+elif [ -n "$_SEL_SHARD" ]; then
+    _load_sections
+    if [ "${_SEL_SHARD#*/}" -gt "${#_SEC_TITLES[@]}" ]; then
+        echo "✗ 只有 ${#_SEC_TITLES[@]} 節，拆不成 ${_SEL_SHARD#*/} 份" >&2; exit 2
+    fi
+    _sel_shard "${_SEL_SHARD%/*}" "${_SEL_SHARD#*/}"
     _SEL_MODE=1
 fi
 
@@ -347,7 +395,7 @@ finish_tests() {
 # 不必自己處理引號與 heredoc。變數只收「整行就是一個指派」的：`X=1 cmd` 這種前綴指派會執行
 # cmd，值裡有 $( 或反引號也會執行東西（`$(printf …)` 例外），兩者都不收。
 _hoist_defs() {
-    local __l __o="" __fn=0 __r
+    local __l __o="" __fn=0 __r __eof=""
     local __dq='"[^"]*"' __sq="'[^']*'" __bare='[^[:space:];"'"'"'`]*' __pf='\$\(printf [^`]*\)'
     local __re="^    [A-Za-z_][A-Za-z0-9_]*=($__dq|$__sq|$__bare|$__pf);\$"
     eval "__hoist_probe() {
@@ -356,7 +404,13 @@ $1
     while IFS= read -r __l; do
         if [ "$__fn" = 1 ]; then
             __o+="$__l"$'\n'
-            [[ $__l =~ ^\ {4}\}\;?$ ]] && __fn=0
+            if [ -n "$__eof" ]; then
+                [ "$__l" = "$__eof" ] && { __fn=0; __eof=""; }
+            elif [[ $__l =~ ^\ {4}\}\ *\<\<-?(.+)$ ]]; then
+                __eof=${BASH_REMATCH[1]%;}; __eof=${__eof//[\'\"\\]/}   # 函式以 heredoc 結尾時，declare -f 把 heredoc 印在 } 後面
+            elif [[ $__l =~ ^\ {4}\}\;?$ ]]; then
+                __fn=0
+            fi
             continue
         fi
         if [[ $__l =~ ^\ {4}(function\ )?[A-Za-z_][A-Za-z0-9_]*\ \(\)\ *$ ]]; then
@@ -376,7 +430,9 @@ if [ "$_SEL_MODE" = 1 ]; then
     for _si in "${!_SEC_TITLES[@]}"; do
         if [ "${_SEC_ON[$_si]}" = 1 ]; then
             section "${_SEC_TITLES[$_si]}"
+            _sec_t0=$SECONDS
             eval "${_SEC_BODIES[$_si]}"
+            printf '  \033[90m耗時 %d 秒\033[0m\n' $((SECONDS - _sec_t0))
         else
             _hoist_defs "${_SEC_BODIES[$_si]}"
         fi
@@ -1419,6 +1475,11 @@ fi
 [ -f "$NEWPROJ/app/.claude/scripts/check-counts.sh" ] && ok "新專案有 .claude/scripts/check-counts.sh（排除沒誤傷 .claude/scripts/）" \
     || ng "新專案有 .claude/scripts/check-counts.sh（排除沒誤傷 .claude/scripts/）" "存在" "不存在"
 [ ! -e "$NEWPROJ/app/CLAUDE_TEMPLATE.md" ] && ok "新專案沒有 CLAUDE_TEMPLATE.md（哨兵已廢除）"     || ng "新專案沒有 CLAUDE_TEMPLATE.md（哨兵已廢除）" "不存在" "存在"
+for f in elk.bundled.js elkjs-LICENSE.md elkjs-SOURCE.md; do
+    cmp -s "$HOOK_DIR/../templates/overview/$f" "$NEWPROJ/app/.claude/templates/overview/$f" \
+        && ok "新專案有 .claude/templates/overview/$f（與模板相同）" \
+        || ng "新專案有 .claude/templates/overview/$f（與模板相同）" "cmp 相同" "不同或不存在"
+done
 # 換成一定過期的來源資料：真實的 _sources.json 哪天全部剛同步過，下面的反向測試就會變成空跑
 printf '{"sources":[{"id":"voltagent","repo":"VoltAgent/awesome-design-md","last_synced":null}]}\n' \
     > "$NEWPROJ/app/.claude/ui/_sources.json" 2>/dev/null
@@ -1668,6 +1729,8 @@ mkdir -p "${RT_FAKE%/*}" "$RT_PROBE"
     'section "甲 — 定義"' \
     '# 甲-mark' \
     'helper_a() { echo A; }' \
+    'helper_h() {' '    cat <<EOF' '}' 'EOF' '}' \
+    'helper_q() {' "    cat <<'E-O F'" '}' 'E-O F' '}' \
     'VAR_A="va"' \
     'HOIST_X=1 touch "$RT_PROBE/prefix-ran"' \
     'VAR_B=$(touch "$RT_PROBE/subst-ran"; echo b)' \
@@ -1693,6 +1756,24 @@ printf '%s' "$RT_OUT" | grep -qE '通過 [0-9]' && ng "部分執行的結尾抓�
 RT_OUT=$(RT_PROBE="$RT_PROBE" bash "$RT_FAKE" 2>&1)
 expect_contains "不帶參數照舊跑整套"                     "通過 6 ・ 失敗 0" "$RT_OUT"
 expect_not_contains "整套的結尾不寫部分執行"             "部分執行"         "$RT_OUT"
+
+# --shard：CI 把整套拆成 n 份同時跑。漏掉一節是靜默的，所以釘住「每節恰好在一份裡」
+RT_ALL=""; for _i in 1 2 3 4 5 6 7 8; do RT_ALL+=$(bash "$RT" --shard "$_i/8" --dry-run 2>&1 | sed -n 's/^  - //p')$'\n'; done
+expect_eq "--shard 1/8…8/8 合起來 → 每一節恰好出現一次" "$(bash "$RT" --list | sed 's/^ *[0-9]*  //' | sort)" "$(printf '%s' "$RT_ALL" | sed '/^$/d' | sort)"
+RT_NM=""; for _i in 1 2 3 4 5 6 7 8; do RT_NM+=$(bash "$RT" --shard "$_i/8" --no-map --dry-run 2>&1 | sed -n 's/^  - //p')$'\n'; done
+RT_CUT=$(comm -23 <(printf '%s' "$RT_ALL" | sed '/^$/d' | sort) <(printf '%s' "$RT_NM" | sed '/^$/d' | sort))
+expect_eq "--shard 加 --no-map → 少掉的都是專案地圖的節，而且真的有少" "1 0" \
+    "$([ -n "$RT_CUT" ] && echo 1 || echo 0) $(grep -cvE '^(overview\.sh — (專案地圖|說明層|模組展開)|overview fixture|overview-scan\.sh|overview 地圖排版)' <<< "$RT_CUT")"
+expect_eq "--shard 加 --no-map → 現況靠的五節仍在" 5 \
+    "$(printf '%s' "$RT_NM" | grep -cE '一頁現況$|目前任務分組|--live — 即時聚合|^overview-serve\.sh|^overview 現況分頁')"
+bash "$RT" --no-map --dry-run >/dev/null 2>&1; expect_eq "--no-map 沒配 --shard → exit 2" 2 "$?"
+RT_OUT="$(RT_PROBE="$RT_PROBE" bash "$RT_FAKE" --shard 1/2 2>&1)$(RT_PROBE="$RT_PROBE" bash "$RT_FAKE" --shard 2/2 2>&1)"
+expect_eq "--shard 兩份的通過數加起來等於整套" 6 "$(grep -oE '通過數 [0-9]+' <<< "$RT_OUT" | awk '{n += $2} END {print n}')"
+for _t in 0/2 3/2 1/9 x 1/0; do
+    bash "$RT_FAKE" --shard "$_t" --dry-run >/dev/null 2>&1; expect_eq "--shard $_t 不合理 → exit 2" 2 "$?"
+done
+bash "$RT_FAKE" --shard 1/2 乙 --dry-run >/dev/null 2>&1; expect_eq "--shard 與節關鍵字並用 → exit 2" 2 "$?"
+expect_contains "每節結束印出耗時" "耗時" "$RT_OUT"
 
 # 改到本檔：用 git diff -U0 的行號只挑改到的節。迷你測試檔放進一個真的 repo
 RG="$SANDBOX/rtrepo"; RGF="$RG/.claude/hooks/tests/run-tests.sh"; RGW="$SANDBOX/rtwt"
@@ -2319,6 +2400,8 @@ section "merge --no-ff 閘門 — 合併本地 topic 分支必須留下 merge co
 # `fork/main` 是遠端 ref 而 `feat/x` 是本地分支）。merge --no-ff 不屬於
 # git-backup-gate 管的四種 destructive 指令，兩者不會互相干擾。
 
+# 單獨跑或拆份跑時上一節不會執行，沙箱還不是 repo
+[ -d "$SANDBOX/.git" ] || git -c init.defaultBranch=main init -q "$SANDBOX" >/dev/null 2>&1
 gitq remote add fork https://example.invalid/fork.git
 gbg_untag
 reset
@@ -3481,11 +3564,29 @@ dsx ask  PowerShell 'Remove-Item wt -Recurse'
 dsx none PowerShell 'Remove-Item wt/feat/b -Recurse'
 dsx ask  PowerShell 'Remove-Item w* -Recurse'
 dsx none PowerShell 'Remove-Item d* -Recurse'
+# 登記的 worktree 路徑與專案根寫法不同（symlink；Windows 的 8.3 短檔名）也要認得
+if ln -s "$DSP" "$SANDBOX/dsl" 2>/dev/null && [ -L "$SANDBOX/dsl" ]; then
+    printf '%s/wt/feat/a/.git\n' "$SANDBOX/dsl" > "$DSP/.git/worktrees/a/gitdir"
+    expect_eq "worktree 登記在連結路徑底下：刪上層目錄 → ask" ask "$(ds PowerShell 'Remove-Item wt -Recurse')"
+    expect_eq "worktree 登記在連結路徑底下：刪裡面的目錄 → ask" ask "$(ds PowerShell 'Remove-Item wt/feat/a/src -Recurse')"
+    expect_eq "worktree 登記在連結路徑底下：萬用字元 → ask" ask "$(ds PowerShell 'Remove-Item w* -Recurse')"
+else for _t in 1 2 3; do ok "（建不出連結，略過）"; done; fi
+rm -rf "$SANDBOX/dsl"
+# 反過來：worktree 搬到專案外、原處留連結。解出來的位置在外面，仍要認得登記的位置
+mkdir -p "$DSP/far/x" "$DSO/wtm" "$DSP/.git/worktrees/far"; : > "$DSO/wtm/.git"
+if [ "${OSTYPE:-}" = msys ]; then
+    cmd //c mklink //J "$(cygpath -w "$DSP/far/x/wt")" "$(cygpath -w "$DSO/wtm")" >/dev/null 2>&1
+else ln -s "$DSO/wtm" "$DSP/far/x/wt"; fi
+printf '%s/far/x/wt/.git\n' "$DSPM" > "$DSP/.git/worktrees/far/gitdir"
+if [ -L "$DSP/far/x/wt" ]; then expect_eq "worktree 原處是指到專案外的連結：刪上層目錄 → ask" ask "$(ds PowerShell 'Remove-Item far -Recurse')"
+else ok "（建不出連結，略過）"; fi
+rm -f "$DSP/far/x/wt"; rm -rf "$DSP/far" "$DSP/.git/worktrees/far"
 # hook 逾時等於放行：外部行程數不能隨目標數增加。PATH 上放會計數的假 readlink
 mkdir -p "$SANDBOX/cntbin"
 printf '#!/bin/bash\necho x >> "%s/cnt"\nexec %s "$@"\n' "$SANDBOX" "$(command -v readlink)" > "$SANDBOX/cntbin/readlink"; chmod +x "$SANDBOX/cntbin/readlink"
 SPX="/tmp/claude-0/hook-test-$$/s1/scratchpad"; mkdir -p "$SPX"
-SPL=""; for _i in $(seq 15); do mkdir -p "$SPX/d$_i"; SPL+=",$SPX/d$_i/f"; done
+SPXM="$SPX"; command -v cygpath >/dev/null 2>&1 && SPXM=$(cygpath -m "$SPX")   # PowerShell 的 `/tmp/…` 是目前磁碟的根，一律問
+SPL=""; for _i in $(seq 15); do mkdir -p "$SPX/d$_i"; SPL+=",'$SPXM/d$_i/f'"; done
 : > "$SANDBOX/cnt"
 expect_eq "PowerShell 刪 15 個 scratchpad 目標 → 不表態" none "$(PATH="$SANDBOX/cntbin:$PATH" ds PowerShell "Remove-Item ${SPL#,}")"
 expect_eq "刪 15 個 scratchpad 目標只開一次 readlink" 1 "$(wc -l < "$SANDBOX/cnt" | tr -d ' ')"
@@ -3569,13 +3670,14 @@ expect_contains "被問的原因寫進 hooks.log" "delete gate [project] ask" "$
 rm -rf "$DSP" "$DSO"   # 留在沙箱會被專案地圖那節當成模組
 
 # =========================================================================
-section "overview.sh — 專案地圖"
+section "overview.sh — 專案地圖：背景模式、模組狀態、架構解析、兩份產出"
 # =========================================================================
 # 產生器在沙箱裡跑：把 overview.sh 與畫面原檔複製進沙箱的 .claude（post-write 找的是
 # $MAIN_CLAUDE/scripts/overview.sh，而沙箱就是主 checkout），改原檔的測試才不會碰到真的範本。
 OV_SRC="$HOOK_DIR/../scripts/overview.sh"
 OV_SCAN="$HOOK_DIR/../scripts/overview-scan.sh"
 OV_TPL="$HOOK_DIR/../templates/overview/index.html"
+OV_ELK="$HOOK_DIR/../templates/overview/elk.bundled.js"
 OVD="$SANDBOX/.claude/taskmaster-data"
 OVO="$OVD/overview"
 
@@ -3604,17 +3706,18 @@ ov_reset() {
     cp "$OV_SRC" "$SANDBOX/.claude/scripts/overview.sh"
     cp "$OV_SCAN" "$SANDBOX/.claude/scripts/overview-scan.sh"
     cp "$OV_TPL" "$SANDBOX/.claude/templates/overview/index.html"
+    cp "$OV_ELK" "$SANDBOX/.claude/templates/overview/elk.bundled.js"
 }
 ov()      { bash "$SANDBOX/.claude/scripts/overview.sh" "$SANDBOX" >/dev/null 2>&1; }
 ov_data() { sed -n 's/^window\.OVERVIEW = //; s/;$//p' "$OVO/data.js" 2>/dev/null; }
 ovq()     { ov_data | jq -r "$1" 2>/dev/null; }
 ov_proj() { printf '{"name":"測試專案","mode":"%s"}\n' "${1:-mvp}" > "$OVD/project.json"; }
 # 架構文件：5.1 三個節點（web→api→db）、5.5 三列。$1 附加在 mermaid 內、$2 附加在模組表後
-# （造不一致用）；OV_ARCH_HEAD 放在檔頭（草稿標記用）
+# （造不一致用）；OV_ARCH_HEAD 放在檔頭（草稿標記用）；OV_ARCH_GRAPH 取代 mermaid 的開頭（可多行）
 ov_arch() {
     {
         echo "${OV_ARCH_HEAD:-}"
-        echo "# 架構"; echo; echo "### 5.1 容器圖"; echo; echo '```mermaid'; echo "graph TD"
+        echo "# 架構"; echo; echo "### 5.1 容器圖"; echo; echo '```mermaid'; echo "${OV_ARCH_GRAPH:-graph TD}"
         echo '    subgraph g1["用戶端"]'; echo "        web[Web App]"; echo "    end"
         echo '    subgraph g2["服務層"]'; echo "        api[API 服務]"; echo "    end"
         echo '    subgraph g3["資料層"]'; echo "        db[(資料庫)]"; echo "    end"
@@ -3661,14 +3764,24 @@ expect_contains "overview.md 含 class web todo" "class web todo" "$(cat "$OVO/o
 expect_contains "產生的 mermaid 連線箭頭兩端留空格" "  web --> api" "$(cat "$OVO/overview.md" 2>/dev/null)"
 expect_eq "版面依 5.1 群組排欄（web／api／db 各一欄）" "0 1 2" "$(ovq '[.modules[].pos.col] | map(tostring) | join(" ")')"
 
-ov_wbs "1.1|api|✅ 11-01" "1.2|api|🔄 進行中"; ov
-expect_eq "api 有 ✅ 與 🔄 → wip" wip "$(ovq '.modules[] | select(.id == "api") | .status')"
+# ---- mermaid 開頭的 frontmatter
+ov_groups=$(ovq '[.modules[] | "\(.id)=\(.group)"] | join(" ")')
+OV_ARCH_GRAPH=$'---\nconfig:\n  layout: elk\n---\nflowchart LR' ov_arch '    web --- db'; ov
+expect_eq "frontmatter 之後的 web --- db 仍是一條連線" 1 "$(ovq '[.edges[] | select(.from == "web" and .to == "db")] | length')"
+expect_eq "5.1 開頭有 frontmatter → 分組與拿掉時相同" "$ov_groups" "$(ovq '[.modules[] | "\(.id)=\(.group)"] | join(" ")')"
+expect_eq "5.1 開頭有 frontmatter → 沒有模組是 _ungrouped" "3 0" "$(ovq '"\(.modules | length) \([.modules[] | select(.group == "_ungrouped")] | length)"')"
+OV_ARCH_GRAPH=$'%%{init: {"layout": "elk"}}%%\nflowchart LR' ov_arch; ov
+expect_eq "5.1 第一行是 %%{init}%% → 分組相同" "$ov_groups" "$(ovq '[.modules[] | "\(.id)=\(.group)"] | join(" ")')"
+OV_ARCH_GRAPH=$'---\nconfig:\n  layout: elk\nflowchart LR' ov_arch; ov; rc=$?
+expect_eq "frontmatter 沒有收尾 → exit 0、該區塊不當容器圖" "0 1" \
+    "$rc $(ovq '[.notices[] | select(.text | test("沒有可解析的容器圖"))] | length')"
+ov_arch
 
-ov_wbs "1.1|api|✅ 11-01" "1.3|db|🚫 阻塞"; ov
+# 三個模組的狀態互不影響（燈號只看自己那一欄的任務）→ 一份 WBS 產一次
+ov_wbs "1.1|api|✅ 11-01" "1.2|api|🔄 進行中" "1.3|db|🚫 阻塞" "2.1|web|✅ 11-01" "2.2|web|⏭️ 跳過"; ov
+expect_eq "api 有 ✅ 與 🔄 → wip" wip "$(ovq '.modules[] | select(.id == "api") | .status')"
 expect_eq       "db 只有 🚫 → issue"          issue "$(ovq '.modules[] | select(.id == "db") | .status')"
 expect_contains "issue 的 statusReason 含 1.3" "1.3"  "$(ovq '.modules[] | select(.id == "db") | .statusReason')"
-
-ov_wbs "2.1|web|✅ 11-01" "2.2|web|⏭️ 跳過"; ov
 expect_eq "全 ✅／⏭️（至少一個 ✅）→ done" done "$(ovq '.modules[] | select(.id == "web") | .status')"
 
 OV_NOCOL=1 ov_wbs "1.1||✅ 11-01" "1.2||⏳ 待處理"; ov; rc=$?
@@ -3714,17 +3827,35 @@ ov
 [ ! -e "$OVO/.last-error" ] && ok "下一次成功 → .last-error 被清掉" || ng "下一次成功 → .last-error 被清掉" "沒有 .last-error" "還在"
 expect_eq "下一次成功 → data.js 反映新輸入" issue "$(ovq '.modules[] | select(.id == "web") | .status')"
 
+# =========================================================================
+section "overview.sh — 專案地圖：範本複製、data.js 快取、畫面重畫、鎖"
+# =========================================================================
+ov_reset; ov_proj; ov_arch; ov_wbs "1.1|api|✅ 11-01"; ov
 cmp -s "$OV_TPL" "$OVO/index.html" && ok "overview/index.html 與畫面原檔相同" \
     || ng "overview/index.html 與畫面原檔相同" "cmp 相同" "不同或不存在"
-echo "<!-- v2 -->" >> "$SANDBOX/.claude/templates/overview/index.html"; ov
-cmp -s "$SANDBOX/.claude/templates/overview/index.html" "$OVO/index.html" && ok "畫面原檔改了 → 下一次被覆蓋成新版" \
-    || ng "畫面原檔改了 → 下一次被覆蓋成新版" "cmp 相同" "仍是舊版"
-touch -d '2000-01-01' "$OVO/index.html"; touch -d '2010-01-01' "$SANDBOX/.claude/templates/overview/index.html"; ov
-[ "$OVO/index.html" -nt "$SANDBOX/.claude/templates/overview/index.html" ] && ok "畫面原檔內容沒變、只有時間較新 → index.html 仍更新時間（開 session 才不會每次重產）" \
+OVT="$SANDBOX/.claude/templates/overview"
+cmp -s "$OVT/elk.bundled.js" "$OVO/elk.bundled.js" && ok "overview/elk.bundled.js 與範本相同" \
+    || ng "overview/elk.bundled.js 與範本相同" "cmp 相同" "不同或不存在"
+# 畫面原檔與 ELK 各自比對、互不影響：「內容沒變」同一次跑驗完；「內容改了」一次只改一個，才看得出兩者互不牽動
+touch -d '2000-01-01' "$OVO/index.html" "$OVO/elk.bundled.js"; touch -d '2010-01-01' "$OVT/index.html"; ov
+[ "$OVO/index.html" -nt "$OVT/index.html" ] && ok "畫面原檔內容沒變、只有時間較新 → index.html 仍更新時間（開 session 才不會每次重產）" \
     || ng "畫面原檔內容沒變、只有時間較新 → index.html 仍更新時間" "index.html 比原檔新" "仍比原檔舊"
+expect_eq "ELK 範本沒變 → 再跑一次不動、不 touch（mtime 仍是 2000-01-01）" 2000-01-01 "$(date -r "$OVO/elk.bundled.js" +%F 2>/dev/null)"
+echo "<!-- v2 -->" >> "$OVT/index.html"; ov
+cmp -s "$OVT/index.html" "$OVO/index.html" && ok "畫面原檔改了 → 下一次被覆蓋成新版" \
+    || ng "畫面原檔改了 → 下一次被覆蓋成新版" "cmp 相同" "仍是舊版"
+echo "// v2" >> "$OVT/elk.bundled.js"; ov
+cmp -s "$OVT/elk.bundled.js" "$OVO/elk.bundled.js" && ok "ELK 範本改了 → 下一次被覆蓋成新版" \
+    || ng "ELK 範本改了 → 下一次被覆蓋成新版" "cmp 相同" "不同或不存在"
 expect_contains "--print-path 印出 file:// 路徑" "taskmaster-data/overview/index.html" \
     "$(bash "$SANDBOX/.claude/scripts/overview.sh" --print-path "$SANDBOX" 2>/dev/null)"
-
+rm -f "$OVT/elk.bundled.js" "$OVO/elk.bundled.js" "$OVO/index.html" "$OVO/data.js"
+ov; rc=$?
+expect_eq "範本目錄沒有 elk.bundled.js → exit 0、照常產出 index.html 與 data.js、輸出沒有 elk" "0 1 1 0" \
+    "$rc $([ -f "$OVO/index.html" ] && echo 1 || echo 0) $([ -f "$OVO/data.js" ] && echo 1 || echo 0) $([ -e "$OVO/elk.bundled.js" ] && echo 1 || echo 0)"
+cp "$OV_ELK" "$OVT/elk.bundled.js"
+# 留一個未追蹤的程式檔：改動清單與掃描結果都不是空的，下面的「不重寫」才驗得到它們
+mkdir -p "$SANDBOX/src/api"; echo x > "$SANDBOX/src/api/new.ts"
 # data.js 內容沒變就不重寫（畫面輪詢靠它判斷要不要重畫）；易變欄位 generatedAt、scan.ms、scan.cached 不算內容
 ov_wbs "1.1|api|✅ 11-01"; ov
 touch -d '2000-01-01' "$OVO/data.js"; cp "$OVO/data.js" "$OVO/ov-js1.keep"
@@ -3806,6 +3937,9 @@ rm -f "$OVO/data.js" "$OVO/.dirty"; mkdir -p "$OVO/.lock"; date +%s > "$OVO/.loc
     || ng "鎖還新 → 讓位、留下 .dirty" "沒有 data.js、有 .dirty" "$(ls -a "$OVO")"
 rm -rf "$OVO/.lock"
 
+# =========================================================================
+section "overview.sh — 專案地圖：架構草稿、5.1 與 5.5 不一致"
+# =========================================================================
 ov_reset; ov_proj; OV_ARCH_HEAD='<!-- overview: draft -->' ov_arch; ov_wbs
 mkdir -p "$SANDBOX/src/web"; echo 'export const a = 1' > "$SANDBOX/src/web/a.ts"; echo 'export const b = 2' > "$SANDBOX/src/web/b.ts"
 ov
@@ -3817,17 +3951,19 @@ rm -rf "$SANDBOX/src"
 expect_contains "架構草稿 → notices 為「架構草稿待確認」" "架構草稿待確認" "$(ovq '[.notices[].text] | join("\n")')"
 
 ov_reset; ov_proj; ov_wbs
-ov_arch "    api --> cache[(快取)]" '| search | 搜尋 | `src/search/**` | — | 搜尋 | — | — |'
+ov_arch $'    api --> cache[(快取)]\n    mq -- 讀取 --> db' '| search | 搜尋 | `src/search/**` | — | 搜尋 | — | — |'
 ov
 expect_eq       "5.1 有、5.5 沒有的節點照畫並標成未宣告" false "$(ovq '.modules[] | select(.id == "cache") | .declared')"
 expect_contains "5.1 有、5.5 沒有 → notices 列出"        "cache" "$(ovq '[.notices[].text] | join("\n")')"
 expect_eq       "5.5 有、5.1 沒有 → 放進未分組"          _ungrouped "$(ovq '.modules[] | select(.id == "search") | .group')"
 expect_eq       "未分組群組存在且標為「未分組」"          未分組 "$(ovq '.groups[] | select(.id == "_ungrouped") | .label')"
 
-ov_reset; ov_proj; ov_wbs; ov_arch "    cache -- 讀取 --> db"; ov
-expect_eq "「a -- 文字 --> b」畫成連線，文字不會變成節點名稱" "1 cache" \
-    "$(ovq '"\([.edges[] | select(.from == "cache" and .to == "db")] | length) \(.modules[] | select(.id == "cache") | .name)"')"
+expect_eq "「a -- 文字 --> b」畫成連線，文字不會變成節點名稱" "1 mq" \
+    "$(ovq '"\([.edges[] | select(.from == "mq" and .to == "db")] | length) \(.modules[] | select(.id == "mq") | .name)"')"
 
+# =========================================================================
+section "overview.sh — 專案地圖：post-write 觸發、節流、worktree"
+# =========================================================================
 # post-write 觸發段（OVERVIEW_SYNC=1 讓它前景跑，才能斷言）
 ov_reset; ov_proj; ov_arch; ov_wbs
 out=$(run post-write.sh "$(w "$SANDBOX/.claude/taskmaster-data/plans/1.2-x.md")" OVERVIEW_SYNC=1)
@@ -3919,6 +4055,9 @@ expect_contains "主 checkout 路徑含中文與空格 → --print-path 保留�
 ( cd "$OVCJK" && git worktree remove --force "$OVCJKWT" ) >/dev/null 2>&1
 rm -rf "$SANDBOX/中文 目錄"
 
+# =========================================================================
+section "overview.sh — 專案地圖：任務圖的部件狀態、帳本、--actual"
+# =========================================================================
 # ---- 任務圖（階段 4）
 # 獨立的假專案、每個案例重開 repo（沙箱根目錄有別節留下的檔，會混進「計畫外」）。
 # 路徑刻意含中文與空格：jq 讀中文絕對路徑會失敗（context/learned/2026-11-04-jq-windows-non-ascii-path.md）。
@@ -4094,6 +4233,9 @@ tg_bad_markers "兩組區塊" '<!-- overview:actual:start -->' 'a' '<!-- overvie
     '<!-- overview:actual:start -->' 'b' '<!-- overview:actual:end -->'
 tg_bad_markers "end 在 start 前" '<!-- overview:actual:end -->' '中間' '<!-- overview:actual:start -->'
 
+# =========================================================================
+section "overview.sh — 專案地圖：本次任務、worktree 疊層、已歸檔"
+# =========================================================================
 tg_reset; tg_plan 1.2-x.md ⏳ ⏳; echo 1.2 > "$TGD/.current-task"; tg_ov
 expect_eq "主 checkout 的 .current-task 是 1.2 → 任務 1.2 的模組 current:true" true "$(tgq '.modules[] | select(.id == "api") | .current')"
 rm -f "$TGD/.current-task"
@@ -4197,6 +4339,9 @@ expect_eq "wbs-archive 舊節無模組欄不報錯；api 已歸檔完成 3（0.9
     "ok 3 1 4" "$([ -e "$TGO/.last-error" ] && echo err || echo ok) $(tgq '"\(.modules[] | select(.id == "api") | .counts.archivedDone) \(.archived.unmapped) \(.archived.done)"')"
 expect_contains "overview.md 說明已歸檔任務有幾個沒標模組" "1 個沒有標模組" "$(cat "$TGO/overview.md" 2>/dev/null)"
 
+# =========================================================================
+section "overview.sh — 專案地圖：大量改動的彙總與 data.js 大小上限"
+# =========================================================================
 # 改動超過 200 個：plan 與地圖都只列前 200（依檔名排序），其餘依第一層目錄彙總
 tg_reset; tg_plan 1.2-x.md 🔄 ⏳; echo 1.2 > "$TGD/.current-task"; mkdir -p "$TG/lib" "$TG/src/gen"
 for i in $(seq 1 100); do echo x > "$TG/lib/l$i.ts"; done
@@ -4216,6 +4361,9 @@ expect_eq "超過上限、另有非本次 plan → 放得下、本次 plan 明�
     "$([ "$(wc -c < "$TGO/data.js")" -le 40000 ] && echo 1 || echo 0) $(tgp '.changes | length') $(tgp '.changes | length' 1.3-y.md) $(tgq '[.notices[].level] | any(. == "warn")')"
 rm -f "$TGD/plans/1.3-y.md" "$TGD/.current-task"
 
+# =========================================================================
+section "overview.sh — 專案地圖：300 任務的大量資料"
+# =========================================================================
 # 提案階段 5 驗收 1 的量級：300 個任務、20 份 plan、每份 500 個改動
 tg_reset
 OV_ROWS=(); for i in $(seq 1 300); do OV_ROWS+=("9.$i|api|⏳ 待處理"); done
@@ -4227,12 +4375,16 @@ mkdir -p "$TG/src/big"; for i in $(seq 1 500); do echo x > "$TG/src/big/f$i.ts";
 tg_git add -A; tg_git commit -qm big; tg_ov
 expect_eq "300 任務・20 份 plan・每份 500 個改動 → data.js ≤ 512KB、truncated、20 份都是 changes ≤ 200 且明細＋彙總＝500" \
     "1 true 20" "$([ "$(wc -c < "$TGO/data.js" 2>/dev/null || echo 999999999)" -le 524288 ] && echo 1 || echo 0) $(tgq '.truncated') $(tgq '[.plans[] | select((.changes | length) <= 200 and ((.changes | length) + ([.changesRollup[].files] | add // 0)) == 500)] | length')"
-OVERVIEW_MAX_BYTES=60000 tg_ov
+tg_t0=$SECONDS; OVERVIEW_MAX_BYTES=60000 tg_ov
+printf '  \033[90mℹ\033[0m OVERVIEW_MAX_BYTES=60000 那次產生耗時 %d 秒\n' $((SECONDS - tg_t0))
 expect_eq "縮到非本次 plan 變 stub → stub 仍帶 changesFrom（不會在畫面上變回「找不到比較基準」）" "true true" \
     "$(tgq '[.plans[] | select(.stub)] | "\(length > 0) \(all(.changesFrom != null))"')"
 expect_eq "縮到非本次 plan 變 stub → stub 仍帶 plannedModules" "true true" \
     "$(tgq '[.plans[] | select(.stub)] | "\(length > 0) \(all(.plannedModules | type == "array"))"')"
 
+# =========================================================================
+section "overview.sh — 專案地圖：沒有 jq、--print-path 的提示"
+# =========================================================================
 # 沒有 jq：PATH 拿掉 jq 所在的目錄。jq 跟 bash 同一個目錄（Linux 的 /usr/bin）時，
 # 改放一個除了 jq 以外全部 symlink 過去的目錄頂替
 # 每個含 jq 的目錄各做一個複本：jq 同時在 ~/.local/bin 與 /usr/bin 時，共用一個複本會讓 /usr/bin 的 bash、sed 一起消失
@@ -4278,6 +4430,9 @@ printf '{"name":"x","mode":"demo"}\n' > "$TGD/project.json"
 expect_eq "--print-path：demo 沒有架構是正常的 → 不提示" 0 "$(tg_pp | grep -c '^提示：')"
 rm -rf "$SANDBOX/任務 圖"
 
+# =========================================================================
+section "overview.sh — 專案地圖：開 session 補產"
+# =========================================================================
 # 舊專案 update-template 之後還沒寫過 wbs／plan：開 session 就補產，使用者不用手動做任何事
 ov_reset; ov_proj; ov_arch; ov_wbs "1.1|api|✅ 11-01"
 out=$(run session-start.sh '{}' OVERVIEW_SYNC=1)
@@ -4292,6 +4447,14 @@ expect_eq "畫面原檔比現有的新（update-template 帶來新版畫面）�
 rm -f "$OVO/data.js"
 run session-start.sh '{}' OVERVIEW_SYNC=1 OVERVIEW=off >/dev/null
 [ ! -e "$OVO/data.js" ] && ok "OVERVIEW=off → 開 session 不補產" || ng "OVERVIEW=off → 開 session 不補產" "沒有 data.js" "有"
+ov; rm -f "$OVO/elk.bundled.js"; echo sentinel > "$OVO/data.js"
+touch -d '2000-01-01' "$SANDBOX/.claude/templates/overview/index.html"
+run session-start.sh '{}' OVERVIEW_SYNC=1 >/dev/null
+expect_eq "範本有 elk、輸出沒有（畫面原檔不比輸出新）→ 開 session 重產並補上" "2 1" \
+    "$(ovq '.schema') $([ -f "$OVO/elk.bundled.js" ] && echo 1 || echo 0)"
+rm -f "$OVO/elk.bundled.js" "$SANDBOX/.claude/templates/overview/elk.bundled.js"; echo sentinel > "$OVO/data.js"
+run session-start.sh '{}' OVERVIEW_SYNC=1 >/dev/null
+expect_eq "範本與輸出都沒有 elk → 開 session 不重產" sentinel "$(cat "$OVO/data.js" 2>/dev/null)"
 
 # =========================================================================
 section "overview fixture — 測試資料產生器"
@@ -4364,6 +4527,7 @@ rm -rf "$SANDBOX/任務 圖"
 
 out=$(printf '%s\n' .claude/scripts/overview-scan.sh | bash "$HOOK_DIR/tests/run-tests.sh" --changed - --dry-run 2>&1)
 expect_contains "--changed：overview-scan.sh 挑到 overview 的節（不是 NONE）" "overview fixture" "$out"
+expect_contains "--changed：overview-scan.sh 挑到架構草稿節（驗掃描結果，但內文沒寫到腳本檔名）" "架構草稿、5.1 與 5.5 不一致" "$out"
 out=$(printf '%s\n' .claude/hooks/tests/fixtures/overview/make-fixture.sh | bash "$HOOK_DIR/tests/run-tests.sh" --changed - --dry-run 2>&1)
 expect_contains "--changed：fixtures/overview 底下的檔挑到 overview 的節（含地圖節）" "overview.sh — 專案地圖" "$out"
 
@@ -4600,19 +4764,19 @@ expect_eq "WBS 標 api、plan files: 只有 src/web/** → taskModuleMismatch �
 expect_eq "WBS 明標 api → 即使 plan files: 在別處，該任務 inferred 不是 true" false "$(ds_q cd '.tasks[] | select(.id == "1.2") | .inferred')"
 expect_contains "有落差 → overview.md 有「## 落差」" "## 落差" "$(ds_md cd)"
 expect_contains "有落差 → overview.md 的落差節列出各類數量（search、pay 兩個 5.5 沒寫）" "2 項" "$(ds_md cd | sed -n '/^## 落差/,/^## 任務圖/p' | grep search)"
-ds_arch cd '| legacy | 舊系統 | `src/legacy/**` | 停用 |'; ds_ov cd
+# 第二次產生一起驗三件事：5.5 多一列（落差看架構文件）、1.2 的 plan 改碰兩邊（看 1.2）、
+# 1.3／1.4 的模組欄（各看自己那列任務），彼此不讀對方的輸入
+ds_arch cd '| legacy | 舊系統 | `src/legacy/**` | 停用 |'
+ds_wbs cd "1.2|api|🔄 進行中" "1.3|payment|⏳ 待處理" "1.4|—|⏳ 待處理"
+ds_plan cd 1.2 "src/web/** src/api/**"; ds_plan cd 1.3 "src/pay/**"; ds_plan cd 1.4 "src/pay/**"; ds_ov cd
 expect_eq "5.5 寫了 src/legacy/**、沒有對應檔 → drift.docNotInCode 含 legacy" true "$(ds_q cd '[.drift.docNotInCode[].module] | index("legacy") != null')"
-ds_plan cd 1.2 "src/web/** src/api/**"; ds_ov cd
 expect_eq "plan 同時碰 web 與 api（WBS 標 api）→ taskModuleMismatch 沒有 1.2" 0 "$(ds_q cd '[.drift.taskModuleMismatch[] | select(.task == "1.2")] | length')"
-
 # ---- wbsUnknownModule
-ds_wbs cd "1.2|api|🔄 進行中" "1.3|payment|⏳ 待處理"; ds_plan cd 1.3 "src/pay/**"; ds_ov cd
 expect_eq "WBS 模組欄寫 payment、骨架沒有、plan files: 在 src/pay/** → wbsUnknownModule 有 payment、suggest pay" "1.3 payment pay" \
     "$(ds_q cd '.drift.wbsUnknownModule[] | select(.module == "payment") | "\(.task) \(.module) \(.suggest)"')"
-ds_wbs cd "1.2|api|🔄 進行中" "1.3|—|⏳ 待處理"; ds_ov cd
-expect_eq "WBS 模組欄寫 — → wbsUnknownModule 沒有 1.3" 0 "$(ds_q cd '[.drift.wbsUnknownModule[] | select(.task == "1.3")] | length')"
+expect_eq "WBS 模組欄寫 — → wbsUnknownModule 沒有 1.4" 0 "$(ds_q cd '[.drift.wbsUnknownModule[] | select(.task == "1.4")] | length')"
 expect_eq "WBS 模組欄寫 —、plan files: 在 src/pay/** → 推斷成 pay（plan-files）" "pay true plan-files" \
-    "$(ds_q cd '.tasks[] | select(.id == "1.3") | "\(.modules | join(",")) \(.inferred) \(.inferredBy)"')"
+    "$(ds_q cd '.tasks[] | select(.id == "1.4") | "\(.modules | join(",")) \(.inferred) \(.inferredBy)"')"
 
 ds_new eight; ds_two eight src/m1 src/m2 src/m3 src/m4 src/m5 src/m6 src/m7 src/m8; ds_git eight; ds_ov eight
 expect_eq "沒有架構文件、掃到 8 個模組 → codeNotInDoc 為空陣列" "8 []" "$(ds_q eight '"\(.modules | length) \(.drift.codeNotInDoc | tojson)"')"
@@ -4659,14 +4823,28 @@ expect_eq "shop-clean → drift 五類全空、tasks[] 沒有 inferred、overvie
 # ---- plan 疊層（A3）：shop-clean 的 .current-task 是 1.2
 DS_CP=2 ds_plan shop 1.2 "src/services/a/**" ✅ 🔄 🔄 ⏳; ds_ov shop
 expect_eq "本次任務 plan 的 files: 只有 src/services/a/** → 只有 svc-a 是 planned" "svc-a" "$(ds_q shop '[.modules[] | select(.planned) | .id] | join(",")')"
-ds_plan shop 1.7 "src/web/**"; ds_ov shop
-expect_eq "兩份 plan（files: src/services/a/**、src/web/**，本次是 1.2）→ plannedModules 各為 [svc-a]、[web]，planned 仍只有 svc-a" '["svc-a"] ["web"] svc-a' \
-    "$(ds_q shop '"\([.plans[] | select(.task == "1.2") | .plannedModules] | first | tojson) \([.plans[] | select(.task == "1.7") | .plannedModules] | first | tojson) \([.modules[] | select(.planned) | .id] | join(","))"')"
-rm -f "$DS/shop/.claude/taskmaster-data/plans/1.7-x.md"
+# ---- 一頁現況（--status）：同一份資料（進行中 plan 的階段 2、3 平行；1.5 本來就是 🚫），此時還沒有 brief
+st=$(bash "$OV_SRC" --status "$DS/shop" 2>/dev/null | tr -d '\r')
+expect_eq "--status 在 shop-clean 上 → ≤ 30 行，含「進行中」「阻塞」「下一個」「落差」" "1 1 1 1 1" \
+    "$([ "$(printf '%s\n' "$st" | wc -l)" -le 30 ] && [ -n "$st" ] && echo 1 || echo 0) $(for k in 進行中 阻塞 下一個 落差; do printf '%s\n' "$st" | grep -q "$k" && printf '1 ' || printf '0 '; done | sed 's/ $//')"
+expect_eq "overview.md 第一個二級標題是 ## 現況" 1 "$(ds_md shop | grep -m1 '^## ' | grep -c '^## 現況')"
+expect_contains "進行中任務的 plan activePhases 為 [2,3]、共 4 階段 →「進行中」那行含 第 2、3／4 階段" "第 2、3／4 階段" "$(printf '%s\n' "$st" | grep 進行中)"
+expect_contains "--status 的「阻塞」列出 🚫 任務 1.5" "1.5" "$(printf '%s\n' "$st" | grep 阻塞)"
+expect_eq "沒有 docs/00_brief.md → --status 照常輸出、沒有一句話" "1 0" "$([ -n "$st" ] && echo 1 || echo 0) $(printf '%s\n' "$st" | grep -c '賣東西給大家')"
 expect_eq "plan 的階段 2、3 標題都是 🔄 → currents[].activePhases 為 [2,3]、phases 4、phase 取 current_phase" "[2,3] 4 2" \
     "$(ds_q shop '.currents[0] | "\(.activePhases | tojson) \(.phases) \(.phase)"')"
 expect_eq "四段格式 plan（階段標題下一行是「依賴」）→ 階段名稱不含「依賴」、階段數等於 ### 階段 的數量、部件表照舊抽得到" "false 4 true" \
     "$(ds_q shop '.plans[] | select(.task == "1.2") | "\([.phases[].name] | any(test("依賴"))) \(.phases | length) \(.hasParts)"')"
+# 第二份 plan 與 brief 同一次產生：一個看 plans[].plannedModules，一個看「一句話」
+ds_plan shop 1.7 "src/web/**"
+printf '# 簡介\n\n## 一句話\n\n賣東西給大家\n\n## 要解決的問題\n' > "$DS/shop/docs/00_brief.md"; ds_ov shop
+expect_eq "兩份 plan（files: src/services/a/**、src/web/**，本次是 1.2）→ plannedModules 各為 [svc-a]、[web]，planned 仍只有 svc-a" '["svc-a"] ["web"] svc-a' \
+    "$(ds_q shop '"\([.plans[] | select(.task == "1.2") | .plannedModules] | first | tojson) \([.plans[] | select(.task == "1.7") | .plannedModules] | first | tojson) \([.modules[] | select(.planned) | .id] | join(","))"')"
+expect_contains "有 docs/00_brief.md → --status 有「## 一句話」那一句" "賣東西給大家" "$(bash "$OV_SRC" --status "$DS/shop" 2>/dev/null)"
+expect_eq "跑完後 data.js 的 status 不是 null" true "$(ds_q shop '.status != null and (.status | type) == "object"')"
+expect_eq "跑完後 data.js 的 status.line 是非空字串（畫面頁首用，X17）" "true M1 基礎 4/7・進行中 1 項・阻塞 1 項" \
+    "$(ds_q shop '"\((.status.line | type) == "string" and (.status.line | length) > 0) \(.status.line | sub("・落差.*$"; ""))"')"
+rm -f "$DS/shop/.claude/taskmaster-data/plans/1.7-x.md"
 DS_CP=1 ds_plan shop 1.2 "" ✅ ⏳ ⏳ ⏳; ds_ov shop
 expect_eq "plan 沒有 files: → 沒有任何模組 planned" 0 "$(ds_q shop '[.modules[] | select(.planned)] | length')"
 expect_eq "plan 沒有 files: → plannedModules 是 []" "[]" "$(ds_q shop '.plans[] | select(.task == "1.2") | .plannedModules | tojson')"
@@ -4753,20 +4931,6 @@ expect_eq "掃到超過 60 條邊 → 自動段的 mermaid 只含跨分組的邊
     "$(ds_q big '[.edges[] | select(.source == "import" or .source == "http")] as $e | (.modules | map({key: .id, value: .group}) | from_entries) as $g | "\($e | length > 60) \([$e[] | select($g[.from] != $g[.to])] | length) \(.modules | length)"')" \
     "true $(ds_region "$DS/big/docs/architecture.md" | grep -c ' --> ') $(( $(ds_region "$DS/big/docs/architecture.md" | grep -c '^| ') - 1 ))"
 
-# ---- 一頁現況（--status）：shop-clean 加一份進行中 plan（階段 2、3 平行）；1.5 本來就是 🚫
-DS_CP=2 ds_plan shop 1.2 "src/services/a/**" ✅ 🔄 🔄 ⏳; ds_ov shop
-st=$(bash "$OV_SRC" --status "$DS/shop" 2>/dev/null | tr -d '\r')
-expect_eq "--status 在 shop-clean 上 → ≤ 30 行，含「進行中」「阻塞」「下一個」「落差」" "1 1 1 1 1" \
-    "$([ "$(printf '%s\n' "$st" | wc -l)" -le 30 ] && [ -n "$st" ] && echo 1 || echo 0) $(for k in 進行中 阻塞 下一個 落差; do printf '%s\n' "$st" | grep -q "$k" && printf '1 ' || printf '0 '; done | sed 's/ $//')"
-expect_eq "overview.md 第一個二級標題是 ## 現況" 1 "$(ds_md shop | grep -m1 '^## ' | grep -c '^## 現況')"
-expect_contains "進行中任務的 plan activePhases 為 [2,3]、共 4 階段 →「進行中」那行含 第 2、3／4 階段" "第 2、3／4 階段" "$(printf '%s\n' "$st" | grep 進行中)"
-expect_contains "--status 的「阻塞」列出 🚫 任務 1.5" "1.5" "$(printf '%s\n' "$st" | grep 阻塞)"
-expect_eq "沒有 docs/00_brief.md → --status 照常輸出、沒有一句話" "1 0" "$([ -n "$st" ] && echo 1 || echo 0) $(printf '%s\n' "$st" | grep -c '賣東西給大家')"
-printf '# 簡介\n\n## 一句話\n\n賣東西給大家\n\n## 要解決的問題\n' > "$DS/shop/docs/00_brief.md"; ds_ov shop
-expect_contains "有 docs/00_brief.md → --status 有「## 一句話」那一句" "賣東西給大家" "$(bash "$OV_SRC" --status "$DS/shop" 2>/dev/null)"
-expect_eq "跑完後 data.js 的 status 不是 null" true "$(ds_q shop '.status != null and (.status | type) == "object"')"
-expect_eq "跑完後 data.js 的 status.line 是非空字串（畫面頁首用，X17）" "true M1 基礎 4/7・進行中 1 項・阻塞 1 項" \
-    "$(ds_q shop '"\((.status.line | type) == "string" and (.status.line | length) > 0) \(.status.line | sub("・落差.*$"; ""))"')"
 expect_eq "task-status.md 含 overview.sh --sync-arch 與 overview.sh --status" "1 1" \
     "$(grep -q 'overview.sh --sync-arch' "$HOOK_DIR/../commands/task-status.md" && echo 1 || echo 0) $(grep -q 'overview.sh --status' "$HOOK_DIR/../commands/task-status.md" && echo 1 || echo 0)"
 
@@ -5175,12 +5339,11 @@ expect_eq "測試檔（orders/test_api.py）不進 inner：不是節點、它的
     "$(mx_in x orders '"\(.nodes | index("test_api.py") != null) \([.out[] | select(.[1] == "pkg:pytest")] | length)"')"
 expect_eq "框外依「其他模組 → 資料庫 → 外部套件」排序（pages：m、m、pkg；orders：db 在 pkg 前）" "m m pkg|db pkg pkg pkg" \
     "$(mx_in x pages '[.out[][1] | split(":")[0]] | join(" ")')|$(mx_in x orders '[.out[][1] | split(":")[0]] | join(" ")')"
+expect_eq "沒設 overview.scan.dbPackages → import mydb 歸成 pkg:mydb" "1 0" \
+    "$(mx_in x orders '"\([.out[] | select(.[1] == "pkg:mydb")] | length) \([.out[] | select(.[1] == "db:mydb")] | length)"')"
 OVERVIEW_INNER_MAX_OUT=2 mx_ov x
 expect_eq "OVERVIEW_INNER_MAX_OUT=2 → orders 的 out 只留 2 筆（db 優先、同類同次數依名稱）、其餘 2 個目標計入 outMore" "2|db:sqlalchemy,pkg:fastapi|2" \
     "$(mx_in x orders '"\(.out | length)|\([.out[][1]] | join(","))|\(.outMore)"')"
-mx_ov x
-expect_eq "沒設 overview.scan.dbPackages → import mydb 歸成 pkg:mydb" "1 0" \
-    "$(mx_in x orders '"\([.out[] | select(.[1] == "pkg:mydb")] | length) \([.out[] | select(.[1] == "db:mydb")] | length)"')"
 echo '{"name":"展開","mode":"mvp","overview":{"scan":{"dbPackages":["mydb"]}}}' > "$MX/x/.claude/taskmaster-data/project.json"; mx_ov x
 expect_eq "project.json 設 overview.scan.dbPackages: [\"mydb\"]、程式寫 import mydb → inner.out 含 db:mydb、不含 pkg:mydb" "1 0" \
     "$(mx_in x orders '"\([.out[] | select(.[1] == "db:mydb")] | length) \([.out[] | select(.[1] == "pkg:mydb")] | length)"')"
@@ -5547,6 +5710,7 @@ if [ -f "$CC_SRC" ] && [ -f "$CC_DS" ] && [ -d "$HOOK_DIR/../skills/project-docs
     printf -- '- project-docs\n- node-package-manager\n- api-design\n- plan-format\n' > "$CC/.claude/skills/INDEX.md"
     cp "$HOOK_DIR/../templates/overview/index.html" "$CC/.claude/templates/overview/"
     cp "$HOOK_DIR/../templates/wbs.template.md" "$CC/.claude/templates/"
+    cp "$HOOK_DIR/../templates/overview/elk.bundled.js" "$HOOK_DIR/../templates/overview/elkjs-LICENSE.md" "$HOOK_DIR/../templates/overview/elkjs-SOURCE.md" "$CC/.claude/templates/overview/"
     CC_NOTES=.claude/skills/project-docs/module-notes.md
     CC_T05=.claude/skills/project-docs/templates/architecture-and-design.md
     cc_run() {
@@ -5581,12 +5745,25 @@ if [ -f "$CC_SRC" ] && [ -f "$CC_DS" ] && [ -d "$HOOK_DIR/../skills/project-docs
     cc_case "架構文件範本的「## 5. 資料流」改成「## 5. 跨服務流程」" "$CC_T05" 's/^## 5\. 資料流/## 5. 跨服務流程/' OVERVIEW_FLOW_SECTION
     cc_case "overview.sh 的 OVERVIEW_FLOW_SECTION 改成 \"流程\"" .claude/scripts/overview.sh \
         's/^OVERVIEW_FLOW_SECTION="資料流"/OVERVIEW_FLOW_SECTION="流程"/' OVERVIEW_FLOW_SECTION
+    for f in elk.bundled.js elkjs-LICENSE.md elkjs-SOURCE.md; do
+        ccf=.claude/templates/overview/$f
+        mv "$CC/$ccf" "$CC_BAK/f"; cc_run
+        [ "$CC_RC" = 1 ] && printf '%s\n' "$CC_OUT" | grep '✗' | grep -qF -- "$ccf" \
+            && ok "範本目錄缺 $f → check-counts 失敗並指出路徑" \
+            || ng "範本目錄缺 $f → check-counts 失敗並指出路徑" "exit 1、✗ 行含 $ccf" "exit $CC_RC：$(printf '%s\n' "$CC_OUT" | grep '✗' | head -3 | tr '\n' ' ')"
+        mv "$CC_BAK/f" "$CC/$ccf"
+    done
     # 畫面大小上限 128KB（ADR-2026-11-12-001）：補空白到指定 bytes（在假模板的複本上，不碰真範本）
-    cc_pad() { cp "$CC/.claude/templates/overview/index.html" "$CC_BAK/idx"; printf '\n<!--' >> "$CC/.claude/templates/overview/index.html"
-        head -c $(( $1 - $(wc -c < "$CC/.claude/templates/overview/index.html") - 3 )) /dev/zero | tr '\0' ' ' >> "$CC/.claude/templates/overview/index.html"
-        printf -- '-->' >> "$CC/.claude/templates/overview/index.html"; }
-    cc_pad 100000; cc_run
-    expect_eq "範本補到 100000 bytes → check-counts 的畫面大小守門通過" "exit 0" "exit $CC_RC"
+    cc_pad() {
+        local idx="$CC/.claude/templates/overview/index.html" n
+        cp "$idx" "$CC_BAK/idx"
+        n=$(( $1 - $(wc -c < "$idx") - 8 ))
+        # head -c 收到負數會一直讀 /dev/zero，把磁碟寫滿
+        [ "$n" -ge 0 ] || { ng "cc_pad $1" "範本小於 $1 bytes" "已經超過"; return; }
+        { printf '\n<!--'; printf '%*s' "$n" ''; printf -- '-->'; } >> "$idx"
+    }
+    cc_pad 120000; cc_run
+    expect_eq "範本補到 120000 bytes → check-counts 的畫面大小守門通過" "exit 0" "exit $CC_RC"
     cp "$CC_BAK/idx" "$CC/.claude/templates/overview/index.html"
     cc_pad 131072; cc_run
     expect_eq "範本剛好 131072 bytes → 通過" "exit 0" "exit $CC_RC"
@@ -5968,79 +6145,102 @@ expect_eq "code-quality-specialist 的 readonly 與 AGENT_INFLIGHT_READONLY 名�
 sed -i 's/^AGENT_INFLIGHT_READONLY="/AGENT_INFLIGHT_READONLY="implementer /' "$LV/.claude/hooks/lib/agent-inflight.sh"; lv_run
 expect_eq "改 lib 的名單（加 implementer）→ implementer 的 lane 跟著變 readonly true" true "$(lvq '.lanes[] | select(.id == "r3") | .readonly')"
 
-# --- session lanes
-lv_reset; lv_ev -300 PostToolUse s9 "" "" main '{"tool":"Bash","act":"跑 ls"}'; lv_run
+# 多個互不相干的情境放同一份事件檔（各用自己的 sid／aid），再依 id 各查各的；
+# 每次聚合另外斷言整份清單，多出任何一筆也會紅
+lv_ss()   { lv_ev "$1" SessionStart "$2" "" "" main "{\"ss\":\"$3\"}"; }
+lv_n()    { lvq "[.lanes[] | select(.id == \"$1\")] | length"; }
+lv_l()    { lvq ".lanes[] | select(.id == \"$1\") | $2"; }
+lv_fa()   { lvq "[.feed[] | select(.id == \"$1\")][0] | $2"; }      # 該 agent 最新的一筆
+lv_cuts() { lvq "[.feed[] | select(.kind == \"agent_cut\" and .id == \"$1\")] | length"; }
+lv_nd()   { lvq "[.needs[] | select(.id | startswith(\"$1|\"))] | $2"; }   # $1 = "sid|aid"
+lv_fd()   { lvq "[.feed[] | select(.id | startswith(\"$1|\"))] | $2"; }
+lv_ids()      { lvq '[.lanes[].id] | sort | join(",")'; }
+lv_need_ids() { lvq '[.needs[].id | split("|") | .[:2] | join("|")] | sort | join(",")'; }
+
+# --- session lanes（含閒置主 session）
+lv_reset
+lv_ev -300 PostToolUse s9 "" "" main '{"tool":"Bash","act":"跑 ls"}'
+lv_ev -1200 UserPromptSubmit s20 "" "" main
+lv_ev -300 PostToolUse s21 "" "" main '{"tool":"Bash","act":"跑 測試"}'; lv_ev -200 Stop s21 "" "" main; lv_ev -60 UserPromptSubmit s21 "" "" main
+lv_ev -60 UserPromptSubmit s8 "" "" worktree:wt-b
+lv_ev -900 PostToolUse i1 "" "" main '{"tool":"Bash","act":"跑 ls"}'; lv_ev -800 Stop i1 "" "" main
+lv_ev -660 Notification i1 "" "" main '{"need":"reply","nt":"idle_prompt","text":"Claude 在等你的輸入"}'
+lv_ss -60 i2 startup
+lv_ss -300 i3 startup; lv_ev -200 UserPromptSubmit i3 "" "" main; lv_ss -100 i3 compact
+lv_run
+expect_eq "session 情境合在一起：lanes 恰為該列的四個、needs 恰為閒置那一筆" "i3,s21,s8,s9 i1|" "$(lv_ids) $(lv_need_ids)"
 expect_eq "主 session 5 分鐘前有事件、最後一筆不是 Stop → lane 1 筆、who 為主 session、doing 為 act" "1 主 session 跑 ls s9" \
-    "$(lvq '"\(.lanes | length) \(.lanes[0].who) \(.lanes[0].doing) \(.lanes[0].id)"')"
-lv_ev -200 Stop s9 "" "" main; lv_run
-expect_eq "最後一筆是 Stop → 不列" 0 "$(lvq '.lanes | length')"
-lv_reset; lv_ev -1200 UserPromptSubmit s9 "" "" main; lv_run
-expect_eq "最近一筆事件在 20 分鐘前 → 不列" 0 "$(lvq '.lanes | length')"
-lv_reset; lv_ev -300 PostToolUse s9 "" "" main '{"tool":"Bash","act":"跑 測試"}'; lv_ev -200 Stop s9 "" "" main
-lv_ev -60 UserPromptSubmit s9 "" "" main; lv_run
+    "$(lv_n s9) $(lv_l s9 '"\(.who) \(.doing) \(.id)"')"
+expect_eq "最近一筆事件在 20 分鐘前 → 不列" 0 "$(lv_n s20)"
 expect_eq "session：跑 測試 → Stop → UserPromptSubmit → lane 的 doing 只看 Stop 之後（不是「跑 測試」）、since 為 UserPromptSubmit 的 t" "null $((LV_NOW - 60))" \
-    "$(lvq '"\(.lanes[0].doing) \(.lanes[0].since)"')"
-lv_reset; lv_ev -60 UserPromptSubmit s8 "" "" worktree:wt-b; lv_run
-expect_eq "worktree 的 session → who 為 worktree session、group 照 src 歸組" "worktree session plans/3.1-y.md" "$(lvq '.lanes[0] | "\(.who) \(.group)"')"
+    "$(lv_l s21 '"\(.doing) \(.since)"')"
+expect_eq "worktree 的 session → who 為 worktree session、group 照 src 歸組" "worktree session plans/3.1-y.md" "$(lv_l s8 '"\(.who) \(.group)"')"
+expect_eq "主 session：PostToolUse → Stop → idle_prompt（11 分鐘前）→ lanes 沒有 s1；needs 有 1 筆 reply" "0 1 reply" \
+    "$(lv_n i1) $(lv_nd 'i1|' length) $(lv_nd 'i1|' '.[0].kind')"
+expect_eq "主 session 只有一筆 SessionStart startup → lanes 沒有 s1" 0 "$(lv_n i2)"
+expect_eq "UserPromptSubmit 之後有 SessionStart compact → 仍在 lanes（略過 SessionStart 看最後一筆）、since 為 UserPromptSubmit 的 t" "1 $((LV_NOW - 200))" \
+    "$(lv_n i3) $(lv_l i3 .since)"
+lv_ev -200 Stop s9 "" "" main; lv_run
+expect_eq "最後一筆是 Stop → 不列" "0 i3,s21,s8" "$(lv_n s9) $(lv_ids)"
 
 # --- needs
 LV_PR='{"need":"approve","tool":"Bash","text":"Bash：跑 部署"}'
-lv_reset; lv_ev -60 PermissionRequest s1 a1 implementer main "$LV_PR"; lv_run
-expect_eq "PermissionRequest（s1、a1）→ needs 1 筆 approve，who 為 agent 類型、text 為批准什麼" "1 approve implementer Bash：跑 部署 $((LV_NOW - 60))" \
-    "$(lvq '"\(.needs | length) \(.needs[0].kind) \(.needs[0].who) \(.needs[0].text) \(.needs[0].since)"')"
-lv_ev -50 PostToolUse s1 a1 implementer main '{"tool":"Bash"}'; lv_run
-expect_eq "之後一筆 s1／a1 的 PostToolUse → needs 0 筆" 0 "$(lvq '.needs | length')"
-expect_eq "feed：need 出現與處理都有，新的在前" "need_done need_open" "$(lvq '[.feed[].kind] | join(" ")')"
-
-lv_reset; lv_ev -60 PermissionRequest s1 a1 implementer main "$LV_PR"; lv_ev -40 PostToolUse s1 a2 implementer main '{"tool":"Bash"}'; lv_ev -30 PostToolUse s2 a1 implementer main '{"tool":"Bash"}'; lv_run
-expect_eq "別的 aid（a2）的事件不關 a1 的 need" 1 "$(lvq '.needs | length')"
-lv_ev -20 SubagentStop s1 a1 implementer main; lv_run
-expect_eq "該 agent SubagentStop → need 關閉" 0 "$(lvq '.needs | length')"
-lv_reset; lv_ev -60 PermissionRequest s1 a1 implementer main "$LV_PR"; lv_ev -20 SubagentStop s2 a1 implementer main; lv_run
-expect_eq "同一個 aid 的 SubagentStop 換了 sid → need 也關閉，feed 有 need_done" "0 need_done" "$(lvq '"\(.needs | length) \([.feed[] | select(.kind | startswith("need")) | .kind] | first)"')"
-lv_reset; lv_ev -60 PermissionRequest s1 a1 implementer main '{"need":"approve","tool":"WebFetch","text":"WebFetch"}'
-lv_ev -40 PostToolUse s1 a1 implementer main '{"tool":"WebFetch","act":"用 WebFetch"}'; lv_run
-expect_eq "PermissionRequest 後一筆同 sid／aid 的 WebFetch PostToolUse → need 關閉" 0 "$(lvq '.needs | length')"
-
-lv_reset; lv_ev -60 Notification s1 "" "" main '{"need":"reply","nt":"idle_prompt","text":"Claude 在等你的輸入"}'; lv_run
-expect_eq "Notification idle_prompt（s1、無 aid）→ 1 筆 reply、who 為主 session" "1 reply 主 session" "$(lvq '"\(.needs | length) \(.needs[0].kind) \(.needs[0].who)"')"
-lv_ev -10 UserPromptSubmit s1 "" "" main; lv_run
-expect_eq "之後 UserPromptSubmit s1 → 0 筆" 0 "$(lvq '.needs | length')"
-
-lv_reset; lv_ev -60 PreToolUse s1 "" "" main '{"need":"reply","tool":"AskUserQuestion","text":"要用哪個資料庫？"}'; lv_run
-expect_eq "PreToolUse AskUserQuestion → 1 筆 reply、text 為題目" "1 reply 要用哪個資料庫？" "$(lvq '"\(.needs | length) \(.needs[0].kind) \(.needs[0].text)"')"
-lv_ev -10 PostToolUse s1 "" "" main '{"tool":"AskUserQuestion"}'; lv_run
-expect_eq "PostToolUse AskUserQuestion → 0 筆" 0 "$(lvq '.needs | length')"
-
-lv_reset; lv_ev -60 PermissionRequest s1 a1 implementer main "$LV_PR"
-lv_ev -57 Notification s1 a1 implementer main '{"need":"approve","nt":"permission_prompt","text":"Claude needs your permission to use Bash"}'; lv_run
-expect_eq "PermissionRequest 後 3 秒同 s1／a1 的 Notification permission_prompt → 仍只 1 筆（text 取 PermissionRequest、since 取較早的）" \
-    "1 Bash：跑 部署 $((LV_NOW - 60))" "$(lvq '"\(.needs | length) \(.needs[0].text) \(.needs[0].since)"')"
-lv_reset; lv_ev -60 PreToolUse s1 "" "" main '{"need":"reply","tool":"AskUserQuestion","text":"第一題"}'
-lv_ev -30 PreToolUse s1 "" "" main '{"need":"reply","tool":"AskUserQuestion","text":"第二題"}'; lv_run
-expect_eq "同 sid／aid 兩個開啟者 → 只留最新一筆" "1 第二題" "$(lvq '"\(.needs | length) \(.needs[0].text)"')"
-expect_eq "被取代的那筆在 feed 記 need_done（新的在前）" "need_open need_done need_open" "$(lvq '[.feed[].kind] | join(" ")')"
-
+# 第 X 種情境用 sid nX、agent bX（主 session 的情境沒有 aid）；先放全部開啟者聚合一次，
+# 再補上各自的關閉者聚合一次。斷言名稱裡的 s1／a1／a2 指「該情境的那一個」
 lv_reset
-lv_ev -60 PermissionRequest s1 a1 implementer main "$(printf '%s' "$LV_PR" | jq -c '. + {ms: 300}')"
-lv_ev -60 PreToolUse s1 a1 implementer main '{"tool":"Bash","act":"跑 部署","ms":100}'
+lv_ev -60 PermissionRequest nA bA implementer main "$LV_PR"
+lv_ev -60 PermissionRequest nB bB implementer main "$LV_PR"; lv_ev -40 PostToolUse nB bBx implementer main '{"tool":"Bash"}'; lv_ev -30 PostToolUse nBx bB implementer main '{"tool":"Bash"}'
+lv_ev -60 PermissionRequest nC bC implementer main "$LV_PR"; lv_ev -20 SubagentStop nCx bC implementer main
+lv_ev -60 PermissionRequest nD bD implementer main '{"need":"approve","tool":"WebFetch","text":"WebFetch"}'
+lv_ev -40 PostToolUse nD bD implementer main '{"tool":"WebFetch","act":"用 WebFetch"}'
+lv_ev -60 Notification nE "" "" main '{"need":"reply","nt":"idle_prompt","text":"Claude 在等你的輸入"}'
+lv_ev -60 PreToolUse nF "" "" main '{"need":"reply","tool":"AskUserQuestion","text":"要用哪個資料庫？"}'
+lv_ev -60 PermissionRequest nG bG implementer main "$LV_PR"
+lv_ev -57 Notification nG bG implementer main '{"need":"approve","nt":"permission_prompt","text":"Claude needs your permission to use Bash"}'
+lv_ev -60 PreToolUse nH "" "" main '{"need":"reply","tool":"AskUserQuestion","text":"第一題"}'
+lv_ev -30 PreToolUse nH "" "" main '{"need":"reply","tool":"AskUserQuestion","text":"第二題"}'
+lv_ev -60 PermissionRequest nI bI implementer main "$(printf '%s' "$LV_PR" | jq -c '. + {ms: 300}')"
+lv_ev -60 PreToolUse nI bI implementer main '{"tool":"Bash","act":"跑 部署","ms":100}'
+lv_ev -60 PermissionRequest nJ bJ implementer main "$LV_PR"; lv_ev -60 PostToolUse nJ bJ implementer main '{"tool":"Bash"}'
+lv_ev -60 PostToolUse nK bK implementer main '{"tool":"Bash"}'; lv_ev -60 PermissionRequest nK bK implementer main "$LV_PR"
+lv_ev -60 Notification nL "" "" main '{"nt":"auth_success","text":"登入成功"}'
+lv_ev -60 Notification nM "" "" main '{"need":"reply","nt":"idle_prompt","text":"等你"}'
+lv_ev -50 Notification nM "" "" main '{"nt":"auth_success","text":"登入成功"}'
+lv_ev $((-5 * 3600)) PermissionRequest nN bN implementer main "$LV_PR"
 lv_run
-expect_eq "PreToolUse Bash（ms 100）與 PermissionRequest（同一秒、ms 300）以相反順序寫進檔案 → needs 1 筆" 1 "$(lvq '.needs | length')"
-lv_reset
-lv_ev -60 PermissionRequest s1 a1 implementer main "$LV_PR"; lv_ev -60 PostToolUse s1 a1 implementer main '{"tool":"Bash"}'; lv_run
-expect_eq "(t, ms) 相同時依檔案行序：PermissionRequest 在前、PostToolUse 在後 → 已處理" 0 "$(lvq '.needs | length')"
-lv_reset
-lv_ev -60 PostToolUse s1 a1 implementer main '{"tool":"Bash"}'; lv_ev -60 PermissionRequest s1 a1 implementer main "$LV_PR"; lv_run
-expect_eq "(t, ms) 相同時依檔案行序：PostToolUse 在前、PermissionRequest 在後 → 仍開著" 1 "$(lvq '.needs | length')"
-
-lv_reset; lv_ev -60 Notification s1 "" "" main '{"nt":"auth_success","text":"登入成功"}'; lv_run
-expect_eq "Notification auth_success（s1）→ 不開 need" 0 "$(lvq '.needs | length')"
-lv_reset; lv_ev -60 Notification s1 "" "" main '{"need":"reply","nt":"idle_prompt","text":"等你"}'
-lv_ev -50 Notification s1 "" "" main '{"nt":"auth_success","text":"登入成功"}'; lv_run
-expect_eq "auth_success 出現在 s1 的 idle_prompt 之後 → 該 need 關閉" 0 "$(lvq '.needs | length')"
-
-lv_reset; lv_ev $((-5 * 3600)) PermissionRequest s1 a1 implementer main "$LV_PR"; lv_run
-expect_eq "5 小時前開啟、之後沒事件的 need → 不列" 0 "$(lvq '.needs | length')"
+expect_eq "need 情境合在一起：needs 恰為還開著的八筆" "nA|bA,nB|bB,nE|,nF|,nG|bG,nH|,nI|bI,nK|bK" "$(lv_need_ids)"
+expect_eq "PermissionRequest（s1、a1）→ needs 1 筆 approve，who 為 agent 類型、text 為批准什麼" "1 approve implementer Bash：跑 部署 $((LV_NOW - 60))" \
+    "$(lv_nd 'nA|bA' length) $(lv_nd 'nA|bA' '.[0] | "\(.kind) \(.who) \(.text) \(.since)"')"
+expect_eq "別的 aid（a2）的事件不關 a1 的 need" 1 "$(lv_nd 'nB|bB' length)"
+expect_eq "同一個 aid 的 SubagentStop 換了 sid → need 也關閉，feed 有 need_done" "0 need_done" \
+    "$(lv_nd 'nC|bC' length) $(lv_fd 'nC|bC' 'map(.kind) | first')"
+expect_eq "PermissionRequest 後一筆同 sid／aid 的 WebFetch PostToolUse → need 關閉" 0 "$(lv_nd 'nD|bD' length)"
+expect_eq "Notification idle_prompt（s1、無 aid）→ 1 筆 reply、who 為主 session" "1 reply 主 session" \
+    "$(lv_nd 'nE|' length) $(lv_nd 'nE|' '.[0] | "\(.kind) \(.who)"')"
+expect_eq "PreToolUse AskUserQuestion → 1 筆 reply、text 為題目" "1 reply 要用哪個資料庫？" \
+    "$(lv_nd 'nF|' length) $(lv_nd 'nF|' '.[0] | "\(.kind) \(.text)"')"
+expect_eq "PermissionRequest 後 3 秒同 s1／a1 的 Notification permission_prompt → 仍只 1 筆（text 取 PermissionRequest、since 取較早的）" \
+    "1 Bash：跑 部署 $((LV_NOW - 60))" "$(lv_nd 'nG|bG' length) $(lv_nd 'nG|bG' '.[0] | "\(.text) \(.since)"')"
+expect_eq "同 sid／aid 兩個開啟者 → 只留最新一筆" "1 第二題" "$(lv_nd 'nH|' length) $(lv_nd 'nH|' '.[0].text')"
+expect_eq "被取代的那筆在 feed 記 need_done（新的在前）" "need_open need_done need_open" "$(lv_fd 'nH|' 'map(.kind) | join(" ")')"
+expect_eq "PreToolUse Bash（ms 100）與 PermissionRequest（同一秒、ms 300）以相反順序寫進檔案 → needs 1 筆" 1 "$(lv_nd 'nI|bI' length)"
+expect_eq "(t, ms) 相同時依檔案行序：PermissionRequest 在前、PostToolUse 在後 → 已處理" 0 "$(lv_nd 'nJ|bJ' length)"
+expect_eq "(t, ms) 相同時依檔案行序：PostToolUse 在前、PermissionRequest 在後 → 仍開著" 1 "$(lv_nd 'nK|bK' length)"
+expect_eq "Notification auth_success（s1）→ 不開 need" 0 "$(lv_nd 'nL|' length)"
+expect_eq "auth_success 出現在 s1 的 idle_prompt 之後 → 該 need 關閉" 0 "$(lv_nd 'nM|' length)"
+expect_eq "5 小時前開啟、之後沒事件的 need → 不列" 0 "$(lv_nd 'nN|bN' length)"
+lv_ev -50 PostToolUse nA bA implementer main '{"tool":"Bash"}'
+lv_ev -20 SubagentStop nB bB implementer main
+lv_ev -10 UserPromptSubmit nE "" "" main
+lv_ev -10 PostToolUse nF "" "" main '{"tool":"AskUserQuestion"}'
+lv_run
+expect_eq "補上關閉者 → needs 恰剩沒被關的四筆、feed 未達 50 筆上限（逐 id 查 feed 才可靠）" "nG|bG,nH|,nI|bI,nK|bK true" \
+    "$(lv_need_ids) $(lvq '(.feed | length) < 50')"
+expect_eq "之後一筆 s1／a1 的 PostToolUse → needs 0 筆" 0 "$(lv_nd 'nA|bA' length)"
+expect_eq "feed：need 出現與處理都有，新的在前" "need_done need_open" "$(lv_fd 'nA|bA' 'map(.kind) | join(" ")')"
+expect_eq "該 agent SubagentStop → need 關閉" 0 "$(lv_nd 'nB|bB' length)"
+expect_eq "之後 UserPromptSubmit s1 → 0 筆" 0 "$(lv_nd 'nE|' length)"
+expect_eq "PostToolUse AskUserQuestion → 0 筆" 0 "$(lv_nd 'nF|' length)"
 
 # --- 壞行與版本
 lv_reset; lv_ev -600 SubagentStart s1 a1 implementer main
@@ -6136,24 +6336,30 @@ expect_eq "curGroups 變了（沒有目前任務）→ 重產後 lane 的 group 
     "$(sed -n 's/^window\.OVERVIEW_LIVE = //; s/;$//p' "$TGO/live.js" 2>/dev/null | jq -r '.lanes[0].group' 2>/dev/null)"
 
 # --- 被中斷的 agent（2026-11-16）：restart／silent、閒置主 session、feed 上限
-lv_ss() { lv_ev "$1" SessionStart "$2" "" "" main "{\"ss\":\"$3\"}"; }
-lv_reset; lv_ev -600 SubagentStart s1 a1 implementer main; lv_ev -590 PostToolUse s1 a1 implementer main '{"tool":"Bash"}'; lv_ss -500 s1 resume; lv_run
+# SessionStart 的各種情境放同一份事件檔：第 N 種用 sid cN、agent aN（中斷判定只看同 sid），
+# 斷言名稱裡的 a1／s1／s2 指「該情境的那一個」
+lv_reset; lv_act a1 "實作階段"
+lv_ev -600 SubagentStart c1 a1 implementer main; lv_ev -590 PostToolUse c1 a1 implementer main '{"tool":"Bash"}'; lv_ss -500 c1 resume
+lv_ev -600 SubagentStart c2 a2 implementer main; lv_ss -500 c2 clear
+lv_ev -600 SubagentStart c3 a3 implementer main; lv_ss -500 c3 startup
+lv_ev -600 SubagentStart c4 a4 implementer main; lv_ss -500 c4 compact
+lv_ev -600 SubagentStart c5 a5 implementer main; lv_ss -500 c5 resume; lv_ev -400 PostToolUse c5 a5 implementer main '{"tool":"Bash"}'
+lv_ev -600 SubagentStart c6 a6 implementer main; lv_ss -500 c6x resume
+lv_ss -700 c7 resume; lv_ev -600 SubagentStart c7 a7 implementer main
+lv_ev -600 SubagentStart c8 a8 implementer main; lv_ev -500 PermissionRequest c8 a8 implementer main "$LV_PR"; lv_ss -400 c8 resume
+lv_run
+expect_eq "SessionStart 情境合在一起：lanes 恰為不該中斷的四個、needs 為空" "a4,a5,a6,a7 " "$(lv_ids) $(lv_need_ids)"
 expect_eq "a1 Start、PostToolUse、之後同 sid SessionStart resume、a1 沒再有事件 → lanes 不含 a1，feed 第一筆是 agent_cut（restart、t 為 SessionStart 的 t）" \
-    "0 agent_cut a1 restart $((LV_NOW - 500))" "$(lvq '"\(.lanes | length) \(.feed[0].kind) \(.feed[0].id) \(.feed[0].why) \(.feed[0].t)"')"
-expect_eq "agent_cut 的欄位：who、where、text 為 description" "implementer main 實作階段" \
-    "$(lv_act a1 "實作階段"; lv_run; lvq '.feed[0] | "\(.who) \(.where) \(.text)"')"
-lv_reset; lv_ev -600 SubagentStart s1 a1 implementer main; lv_ss -500 s1 clear; lv_run
-expect_eq "SessionStart clear 也算 restart" "0 restart" "$(lvq '"\(.lanes | length) \(.feed[0].why)"')"
-lv_reset; lv_ev -600 SubagentStart s1 a1 implementer main; lv_ss -500 s1 startup; lv_run
-expect_eq "SessionStart startup 也算 restart" "0 restart" "$(lvq '"\(.lanes | length) \(.feed[0].why)"')"
-lv_reset; lv_ev -600 SubagentStart s1 a1 implementer main; lv_ss -500 s1 compact; lv_run
-expect_eq "SessionStart compact 不算 → a1 仍在 lanes、feed 沒有 agent_cut" "1 0" "$(lvq '"\(.lanes | length) \([.feed[] | select(.kind == "agent_cut")] | length)"')"
-lv_reset; lv_ev -600 SubagentStart s1 a1 implementer main; lv_ss -500 s1 resume; lv_ev -400 PostToolUse s1 a1 implementer main '{"tool":"Bash"}'; lv_run
-expect_eq "SessionStart 之後 a1 還有事件 → 仍在 lanes" "1 0" "$(lvq '"\(.lanes | length) \([.feed[] | select(.kind == "agent_cut")] | length)"')"
-lv_reset; lv_ev -600 SubagentStart s1 a1 implementer main; lv_ss -500 s2 resume; lv_run
-expect_eq "SessionStart 的 sid 是 s2（不同 session）→ a1 仍在 lanes" "1 0" "$(lvq '"\(.lanes | length) \([.feed[] | select(.kind == "agent_cut")] | length)"')"
-lv_reset; lv_ss -700 s1 resume; lv_ev -600 SubagentStart s1 a1 implementer main; lv_run
-expect_eq "SessionStart 在 a1 開始之前 → 不影響 a1" 1 "$(lvq '.lanes | length')"
+    "0 agent_cut a1 restart $((LV_NOW - 500))" "$(lv_n a1) $(lv_fa a1 '"\(.kind) \(.id) \(.why) \(.t)"')"
+expect_eq "agent_cut 的欄位：who、where、text 為 description" "implementer main 實作階段" "$(lv_fa a1 '"\(.who) \(.where) \(.text)"')"
+expect_eq "SessionStart clear 也算 restart" "0 restart" "$(lv_n a2) $(lv_fa a2 .why)"
+expect_eq "SessionStart startup 也算 restart" "0 restart" "$(lv_n a3) $(lv_fa a3 .why)"
+expect_eq "SessionStart compact 不算 → a1 仍在 lanes、feed 沒有 agent_cut" "1 0" "$(lv_n a4) $(lv_cuts a4)"
+expect_eq "SessionStart 之後 a1 還有事件 → 仍在 lanes" "1 0" "$(lv_n a5) $(lv_cuts a5)"
+expect_eq "SessionStart 的 sid 是 s2（不同 session）→ a1 仍在 lanes" "1 0" "$(lv_n a6) $(lv_cuts a6)"
+expect_eq "SessionStart 在 a1 開始之前 → 不影響 a1" 1 "$(lv_n a7)"
+expect_eq "a1 有未處理的 approve、之後 SessionStart resume → needs 0 筆，feed 有該 need 的 need_done" "0 1" \
+    "$(lv_nd 'c8|a8' length) $(lv_fd 'c8|a8' 'map(select(.kind == "need_done")) | length')"
 
 # smartwork 實例：planner A 開始後最後事件、同 session resume、planner B 開始又完成
 lv_reset
@@ -6164,49 +6370,37 @@ expect_eq "smartwork 重現：lanes 0 筆；feed 有 A 的 agent_cut 與 B 的 a
     "$(lvq '"\(.lanes | length) \([.feed[] | select(.kind == "agent_cut") | .id] | first) \([.feed[] | select(.kind == "agent_done") | .id] | first)"')"
 expect_eq "中斷的 aA 不算進 doneToday.agents（只有 aB）" 1 "$(lvq '.doneToday.agents')"
 
-# silent
-lv_reset; lv_ev -1900 SubagentStart s1 a1 implementer main; lv_ev -1860 PostToolUse s1 a1 implementer main '{"tool":"Read"}'; lv_run
+# silent 與「不該判中斷」的九種情境放同一份事件檔：第 N 種用 sid sN、agent aN
+# （斷言名稱裡的 a1／s1 指「該情境的那一個」）
+lv_reset
+lv_ev -1900 SubagentStart s1 a1 implementer main; lv_ev -1860 PostToolUse s1 a1 implementer main '{"tool":"Read"}'
+lv_ev -3000 SubagentStart s2 a2 implementer main; lv_ev -3000 PostToolUse s2 a2 implementer main '{"tool":"Read"}'
+lv_ev -3030 SubagentStart s3 a3 implementer main; lv_ev -3030 PostToolUse s3 a3 implementer main '{"tool":"Read"}'
+lv_ev -600 SubagentStart s4 a4 implementer main; lv_ss -500 s4 resume
+lv_ev -1740 SubagentStart s5 a5 implementer main; lv_ev -1740 PostToolUse s5 a5 implementer main '{"tool":"Read"}'
+lv_ev -3000 SubagentStart s6 a6 implementer main; lv_ev -3000 PreToolUse s6 a6 implementer main '{"tool":"Bash","act":"跑 整套測試"}'
+lv_ev -3000 SubagentStart s7 a7 implementer main; lv_ev -3000 PreToolUse s7 a7 implementer main '{"tool":"PowerShell","act":"跑 測試"}'
+lv_ev -3000 SubagentStart s8 a8 implementer main; lv_ev -3000 PostToolUse s8 a8 implementer main '{"tool":"Bash"}'
+lv_ev -3000 SubagentStart s9 a9 implementer main; lv_ev -2800 PermissionRequest s9 a9 implementer main "$LV_PR"
+lv_run
+expect_eq "九種情境合在一起：lanes 恰為不該中斷的四個、needs 恰為等批准那一筆" "a5,a6,a7,a9 s9|a9" "$(lv_ids) $(lv_need_ids)"
 expect_eq "最後一筆 PostToolUse 距今 31 分鐘 → 不在 lanes，feed 有 why silent（t 為最後一筆 + 30 分鐘）" "0 agent_cut silent $((LV_NOW - 1860 + 1800))" \
-    "$(lvq '"\(.lanes | length) \(.feed[0].kind) \(.feed[0].why) \(.feed[0].t)"')"
-lv_reset; lv_ev -3000 SubagentStart s1 a1 implementer main; lv_ev -3000 PostToolUse s1 a1 implementer main '{"tool":"Read"}'; lv_run
-expect_eq "silent 的 agent_cut 帶 idle＝最後一筆距今的整數分鐘（50）" "silent 50" "$(lvq '"\(.feed[0].why) \(.feed[0].idle)"')"
-lv_reset; lv_ev -3030 SubagentStart s1 a1 implementer main; lv_ev -3030 PostToolUse s1 a1 implementer main '{"tool":"Read"}'; lv_run
-expect_eq "idle 向下取整（3030 秒 → 50 分鐘）" 50 "$(lvq '.feed[0].idle')"
-lv_reset; lv_ev -600 SubagentStart s1 a1 implementer main; lv_ss -500 s1 resume; lv_run
-expect_eq "restart 的 agent_cut 不帶 idle（null）" "restart null" "$(lvq '"\(.feed[0].why) \(.feed[0].idle)"')"
-lv_reset; lv_ev -1740 SubagentStart s1 a1 implementer main; lv_ev -1740 PostToolUse s1 a1 implementer main '{"tool":"Read"}'; lv_run
-expect_eq "距今 29 分鐘 → 仍在 lanes" 1 "$(lvq '.lanes | length')"
-lv_reset; lv_ev -3000 SubagentStart s1 a1 implementer main; lv_ev -3000 PreToolUse s1 a1 implementer main '{"tool":"Bash","act":"跑 整套測試"}'; lv_run
-expect_eq "最後一筆是 PreToolUse Bash、距今 50 分鐘 → 仍在 lanes" 1 "$(lvq '.lanes | length')"
-lv_reset; lv_ev -3000 SubagentStart s1 a1 implementer main; lv_ev -3000 PreToolUse s1 a1 implementer main '{"tool":"PowerShell","act":"跑 測試"}'; lv_run
-expect_eq "最後一筆是 PreToolUse PowerShell、距今 50 分鐘 → 仍在 lanes" 1 "$(lvq '.lanes | length')"
-lv_reset; lv_ev -3000 SubagentStart s1 a1 implementer main; lv_ev -3000 PostToolUse s1 a1 implementer main '{"tool":"Bash"}'; lv_run
-expect_eq "最後一筆是 PostToolUse Bash、距今 50 分鐘 → 判中斷（指令已跑完）" "0 silent" "$(lvq '"\(.lanes | length) \(.feed[0].why)"')"
+    "$(lv_n a1) $(lv_fa a1 '"\(.kind) \(.why) \(.t)"')"
+expect_eq "silent 的 agent_cut 帶 idle＝最後一筆距今的整數分鐘（50）" "silent 50" "$(lv_fa a2 '"\(.why) \(.idle)"')"
+expect_eq "idle 向下取整（3030 秒 → 50 分鐘）" 50 "$(lv_fa a3 .idle)"
+expect_eq "restart 的 agent_cut 不帶 idle（null）" "restart null" "$(lv_fa a4 '"\(.why) \(.idle)"')"
+expect_eq "距今 29 分鐘 → 仍在 lanes" 1 "$(lv_n a5)"
+expect_eq "最後一筆是 PreToolUse Bash、距今 50 分鐘 → 仍在 lanes" 1 "$(lv_n a6)"
+expect_eq "最後一筆是 PreToolUse PowerShell、距今 50 分鐘 → 仍在 lanes" 1 "$(lv_n a7)"
+expect_eq "最後一筆是 PostToolUse Bash、距今 50 分鐘 → 判中斷（指令已跑完）" "0 silent" "$(lv_n a8) $(lv_fa a8 .why)"
+expect_eq "最後一筆是等批准、距今 47 分鐘 → 不判 silent，仍在 lanes、need 留在「需要你」" "1 1 0" \
+    "$(lv_n a9) $(lv_nd 's9|a9' length) $(lv_cuts a9)"
 lv_reset; lv_ev -360 SubagentStart s1 a1 implementer main; lv_ev -360 PostToolUse s1 a1 implementer main '{"tool":"Read"}'
 env TZ=UTC OVERVIEW_NOW="$LV_NOW" OVERVIEW_LIVE_CUT_MIN=5 bash "$LV/.claude/scripts/overview.sh" --live "$LV" >/dev/null 2>&1
 expect_eq "OVERVIEW_LIVE_CUT_MIN=5、距今 6 分鐘 → 判中斷" "0 silent" "$(lvq '"\(.lanes | length) \(.feed[0].why)"')"
 lv_reset; lv_ev -360 SubagentStart s1 a1 implementer main; lv_ev -360 PostToolUse s1 a1 implementer main '{"tool":"Read"}'
 env TZ=UTC OVERVIEW_NOW="$LV_NOW" OVERVIEW_LIVE_CUT_MIN=abc bash "$LV/.claude/scripts/overview.sh" --live "$LV" >/dev/null 2>&1
 expect_eq "OVERVIEW_LIVE_CUT_MIN 不是整數 → 退回 30 分鐘（6 分鐘仍在 lanes）" 1 "$(lvq '.lanes | length')"
-
-# 中斷的 agent 還開著的 need
-lv_reset; lv_ev -600 SubagentStart s1 a1 implementer main; lv_ev -500 PermissionRequest s1 a1 implementer main "$LV_PR"; lv_ss -400 s1 resume; lv_run
-expect_eq "a1 有未處理的 approve、之後 SessionStart resume → needs 0 筆，feed 有該 need 的 need_done" "0 1" \
-    "$(lvq '"\(.needs | length) \([.feed[] | select(.kind == "need_done")] | length)"')"
-lv_reset; lv_ev -3000 SubagentStart s1 a1 implementer main; lv_ev -2800 PermissionRequest s1 a1 implementer main "$LV_PR"; lv_run
-expect_eq "最後一筆是等批准、距今 47 分鐘 → 不判 silent，仍在 lanes、need 留在「需要你」" "1 1 0" \
-    "$(lvq '"\(.lanes | length) \(.needs | length) \([.feed[] | select(.kind == "agent_cut")] | length)"')"
-
-# 閒置主 session
-lv_reset; lv_ev -900 PostToolUse s1 "" "" main '{"tool":"Bash","act":"跑 ls"}'; lv_ev -800 Stop s1 "" "" main
-lv_ev -660 Notification s1 "" "" main '{"need":"reply","nt":"idle_prompt","text":"Claude 在等你的輸入"}'; lv_run
-expect_eq "主 session：PostToolUse → Stop → idle_prompt（11 分鐘前）→ lanes 沒有 s1；needs 有 1 筆 reply" "0 1 reply" \
-    "$(lvq '"\(.lanes | length) \(.needs | length) \(.needs[0].kind)"')"
-lv_reset; lv_ss -60 s1 startup; lv_run
-expect_eq "主 session 只有一筆 SessionStart startup → lanes 沒有 s1" 0 "$(lvq '.lanes | length')"
-lv_reset; lv_ss -300 s1 startup; lv_ev -200 UserPromptSubmit s1 "" "" main; lv_ss -100 s1 compact; lv_run
-expect_eq "UserPromptSubmit 之後有 SessionStart compact → 仍在 lanes（略過 SessionStart 看最後一筆）、since 為 UserPromptSubmit 的 t" "1 $((LV_NOW - 200))" \
-    "$(lvq '"\(.lanes | length) \(.lanes[0].since)"')"
 
 # feed 上限 50
 lv_reset
@@ -7027,6 +7221,459 @@ if grep -qF "'Claude Code'" "$AN_CLS" 2>/dev/null || grep -qF '"Claude Code"' "$
     ok "漂移：classify.ts 有引號包住的 Claude Code"
 else
     ng "漂移：classify.ts 有引號包住的 Claude Code" "找得到 'Claude Code'" "找不到"
+fi
+
+# =========================================================================
+section "overview 地圖排版 — 線不穿框（headless chrome）"
+# =========================================================================
+# 計畫 adhoc-2026-12-17-overview-elk-layout。edge-check.js 是量線的尺；資料用 jq 現造（跑 overview.sh 造 40 模組在 Windows 上太慢），
+# 每個模組的 pos 照 overview.sh 的分欄給，index.html 的退路版面才會跟真實資料一樣穿框。
+EL="$SANDBOX/地圖 排版"; EL_TPL="$HOOK_DIR/../templates/overview/index.html"; EL_EC="$HOOK_DIR/tests/fixtures/overview/edge-check.js"
+EL_ELK="$HOOK_DIR/../templates/overview/elk.bundled.js"
+EL_CHROME="${OV_CHROME:-$(ls -d "$HOME"/.cache/ms-playwright/chromium-*/chrome-linux/chrome 2>/dev/null | tail -1)}"
+[ -z "$EL_CHROME" ] && EL_CHROME=$(command -v chromium chromium-browser google-chrome 2>/dev/null | head -1)
+# el_data <D1|D2|D3|D4> <目錄> [檔名] [jq 後處理]
+#   D1：web→api→db 的鏈，6 模組／3 群組／5 線
+#   D2：40 模組／6 群組／52 線。相鄰群的扇出樹 33 條＋固定的 19 條（多在群內）。這組邊是挑過的：
+#       ELK 分群排版（INCLUDE_CHILDREN）的交叉最小化偏弱，密一點的圖就算畫得出 0 交叉它也排不到
+#   D3：D2 ＋ m21↔m22 雙向、m20→m27→m34→m20 循環、hub 被 s0…s9 十條線指向
+#       （每群超過 8 個模組，退路版面的群組框會重疊，所以來源分兩群）
+#   D4：D2 的模組與群組，連線改由固定公式產生、沒有挑過；ELK 不保證交叉 0，用來跟退路版面比
+el_data() {
+    jq -nc --arg set "$1" '
+      def chain($ids): [range(($ids | length) - 1) as $i | {from: $ids[$i], to: $ids[$i + 1]}];
+      def two: tostring | if length < 2 then "0" + . else . end;
+      [[0, 7], [7, 14], [14, 20], [20, 27], [27, 34], [34, 40]] as $span
+      | [$span | to_entries[] | {id: "g\(.key)", ids: [range(.value[0]; .value[1]) | "m" + two]}] as $g2
+      | ([range(5) as $i | $g2[$i].ids as $a | $g2[$i + 1].ids | to_entries[] | {from: $a[.key / 2 | floor], to: .value}]
+         + [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [9, 10], [10, 11], [20, 21], [21, 22], [22, 23], [29, 30], [32, 33],
+            [4, 6], [9, 11], [11, 13], [13, 15], [3, 6] | {from: ("m" + (.[0] | two)), to: ("m" + (.[1] | two))}]) as $e2
+      | (if $set == "D1" then
+           [{id: "web", ids: ["web1", "web2"]}, {id: "api", ids: ["api1", "api2"]}, {id: "db", ids: ["db1", "db2"]}]
+           | {g: ., e: chain([.[].ids[]])}
+         elif $set == "D2" then {g: $g2, e: $e2}
+         elif $set == "D4" then
+           {g: $g2, e: ([range(40) as $i | ($i + 1 + $i * 7 % 11, $i + 2 + $i * 5 % 13) | select(. < 40) | [$i, .]] | unique
+             | map({from: ("m" + (.[0] | two)), to: ("m" + (.[1] | two))}))}
+         else [range(10) | "s\(.)"] as $s
+           | {g: ($g2 + [{id: "src1", ids: $s[:5]}, {id: "src2", ids: $s[5:]}, {id: "sink", ids: ["hub"]}]),
+              e: ($e2 + [{from: "m22", to: "m21"}, {from: "m34", to: "m20"}] + [$s[] | {from: ., to: "hub"}])}
+         end) as $d
+      | {schema: 2, generatedAt: "2026-12-29T10:00:00.000+08:00", project: {name: $set}, groups: [$d.g[] | {id, label: .id}],
+         modules: [$d.g | to_entries[] | .key as $gn | .value.id as $gid | .value.ids | to_entries[]
+           | {id: .value, name: .value, group: $gid, pos: {col: ($gn * 2 + (.key / 4 | floor)), row: (.key % 4)}, status: "todo", tasks: [], paths: []}],
+         edges: $d.e} | '"${4:-.}" | sed 's/^/window.OVERVIEW = /; s/$/;/' > "$2/${3:-data.js}"
+}
+# el_page <目錄> <elk|noelk|reject|reject2|nowrap|slow> <情境 js>：範本複本塞進量線腳本與情境。
+# 情境裡可用 until(條件, 接著做)、ready()（地圖畫好且排版有結果）、swap（下一次輪詢改讀的檔）、done(結果)（寫進 <pre id="result">）。
+# noelk：目錄裡不放 elk.bundled.js；nowrap：折行排版一律失敗；reject／slow：在它之後換掉 window.ELK（slow 的第一次 layout() 晚 7 秒、之後晚 2 秒）
+el_page() {
+    mkdir -p "$1"; rm -f "$1/elk.bundled.js" "$1"/data*.js
+    [ "$2" = noelk ] || cp "$EL_ELK" "$1/elk.bundled.js"
+    cat > "$1/early.js" <<'EOJS'
+var errs = [], logged = [];
+window.onerror = function (m) { errs.push(String(m)); };
+console.error = function () { logged.push([].join.call(arguments, ' ')); };
+EOJS
+    case "$2" in
+        reject) echo 'window.ELK = function () { this.layout = function () { return Promise.reject(new Error("測試用的失敗")); }; };' ;;
+        nowrap) cat <<'EOJS'
+var WrapELK = window.ELK;
+window.ELK = function () {
+  var real = new WrapELK();
+  this.layout = function (g) { return g.layoutOptions['elk.layered.wrapping.strategy'] === 'MULTI_EDGE' ? Promise.reject(new Error("測試用的折行失敗")) : real.layout(g); };
+};
+EOJS
+        ;;
+        reject2) cat <<'EOJS'
+var LaterELK = window.ELK, laterCalls = 0;
+window.ELK = function () {
+  var real = new LaterELK();
+  this.layout = function (g) { return laterCalls++ ? Promise.reject(new Error("測試用的失敗")) : real.layout(g); };
+};
+EOJS
+        ;;
+        slow) cat <<'EOJS'
+var RealELK = window.ELK, slowCalls = 0;
+window.ELK = function () {
+  var real = new RealELK();
+  this.layout = function (g) {
+    var wait = slowCalls++ ? 2000 : 7000;
+    return new Promise(function (ok) { setTimeout(function () { ok(real.layout(g)); }, wait); });
+  };
+};
+EOJS
+        ;;
+    esac > "$1/stub.js"
+    { echo 'var edgeCheck ='; cat "$EL_EC"; echo ';'; echo 'var qaCheck ='; cat "$HOOK_DIR/tests/fixtures/overview/qa-check.js" | sed '/^\/\//d'; echo ';'
+      cat <<'EOJS'
+var swap = null, append = document.head.appendChild.bind(document.head), html = document.documentElement;
+document.head.appendChild = function (n) {
+  if (swap && n.tagName === 'SCRIPT' && /^data\.js/.test(n.getAttribute('src') || '')) n.src = swap + '?t=' + Date.now();
+  return append(n);
+};
+function $(i) { return document.getElementById(i); }
+function all(s) { return [].slice.call(document.querySelectorAll(s)); }
+function until(cond, then) { var t = setInterval(function () { if (cond()) { clearInterval(t); then(); } }, 100); }
+function ready() { return !!document.querySelector('#world .mod') && /^(elk|fallback)$/.test(html.dataset.layout); }
+function scale() { return $('world').transform.baseVal.consolidate().matrix.a; }
+function paths() { return all('#world .edge').map(function (p) { return p.getAttribute('d'); }); }
+function done(o) {
+  var p = document.createElement('pre'); p.id = 'result';
+  p.textContent = JSON.stringify(Object.assign({layout: html.dataset.layout || null, runs: Number(html.dataset.elkRuns || 0),
+    modCount: all('#world .mod').length, errs: errs.length, logged: logged.length}, o));
+  document.body.appendChild(p);
+}
+function six(r) { return [r.through, r.crossings, r.edgeOverlap, r.loose, r.modOverlap, r.groupOverlap].join(' '); }
+function boxes(sel) {
+  return all(sel).map(function (e) {
+    var b = e.getBBox(), m = e.transform && e.transform.baseVal.consolidate();
+    return {id: e.dataset.id, x: b.x, y: b.y, w: b.width, h: b.height, at: m && {x: m.matrix.e, y: m.matrix.f}};
+  });
+}
+function mods() { return all('#world .mod').map(function (e) { var m = e.transform.baseVal.consolidate().matrix, r = e.querySelector('rect.box'); return {id: e.dataset.id, x: m.e, y: m.f, w: +r.getAttribute('width'), h: +r.getAttribute('height')}; }); }
+// 層＝框左緣 x 由小到大的名次；回傳「逐層、層內由上到下」的模組 id
+function ranks() {
+  var ms = mods(), xs = ms.map(function (m) { return Math.round(m.x); }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort(function (a, b) { return a - b; });
+  return JSON.stringify(xs.map(function (x) { return ms.filter(function (m) { return Math.round(m.x) === x; }).sort(function (a, b) { return a.y - b.y; }).map(function (m) { return m.id; }); }));
+}
+function groupBoxes() { return all('#world rect.grp').map(function (r) { return {label: r.parentNode.querySelector('text').textContent, x: +r.getAttribute('x'), y: +r.getAttribute('y')}; }); }
+function pan() { var m = $('world').transform.baseVal.consolidate().matrix; return {x: m.e, y: m.f}; }
+function ptr(type, x, y) { $('stage').dispatchEvent(new PointerEvent(type, {pointerId: 1, clientX: x, clientY: y, bubbles: true})); }
+function mid(sel) { var b = document.querySelector(sel).getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }
+function key(k, o) { document.body.dispatchEvent(new KeyboardEvent('keydown', Object.assign({key: k, bubbles: true}, o))); }
+EOJS
+      printf '%s\n' "$3"
+    } > "$1/inject.js"
+    awk -v early="$1/early.js" -v stub="$1/stub.js" -v inj="$1/inject.js" '
+        function put(f,   l) { print "<script>"; while ((getline l < f) > 0) print l; close(f); print "</script>" }
+        /<meta charset=/ { print; put(early); next }
+        /<script src="elk\.bundled\.js"><\/script>/ { print; put(stub); next }
+        /<\/body>/ { put(inj) }
+        { print }' "$EL_TPL" > "$1/index.html"
+}
+el_run() {
+    "$EL_CHROME" --headless=new --no-sandbox --disable-gpu --user-data-dir="$EL/prof" --window-size=1440,1000 --virtual-time-budget=30000 "${@:2}" \
+        --dump-dom "file://$1/index.html#map" 2>/dev/null | sed -n 's/.*<pre id="result">\(.*\)<\/pre>.*/\1/p' | sed 's/&quot;/"/g; s/&lt;/</g; s/&gt;/>/g; s/&amp;/\&/g'
+}
+rm -rf "$EL"; mkdir -p "$EL"
+
+if command -v node >/dev/null 2>&1; then
+    # 每個案例：[名稱, {mods, groups, edges}]；框的寫法 [id, x, y, w, h]，線 [from, to, [點…]]
+    EL_UNIT=$(cat <<'EOJS' | node - "$EL_EC" 2>&1
+const fs = require('fs');
+const check = eval(fs.readFileSync(process.argv[2], 'utf8'));
+const box = ([id, x, y, w = 100, h = 80]) => ({id, x, y, w, h});
+const geo = (mods, edges, groups = []) => ({mods: mods.map(box), groups: groups.map(box), edges: edges.map(([from, to, pts]) => ({from, to, pts}))});
+const row = [['A', 0, 0], ['B', 200, 0], ['C', 400, 0]];
+const corners = [['A', 0, 0, 20, 20], ['B', 200, 0, 20, 20], ['C', 0, 200, 20, 20], ['D', 200, 200, 20, 20]];
+const x = [['A', 'D', [[20, 20], [200, 200]]], ['B', 'C', [[200, 20], [20, 200]]]];
+const seven = Array.from({length: 7}, (_, i) => ['M' + i, 200 + i * 200, 0]);
+const cases = {
+  straight: geo(row, [['A', 'C', [[100, 40], [400, 40]]]]),
+  around: geo(row, [['A', 'C', [[100, 40], [150, 40], [150, -20], [350, -20], [350, 40], [400, 40]]]]),
+  own: geo([row[0], row[2]], [['A', 'C', [[50, 40], [450, 40]]]]),
+  cross: geo(corners, x),
+  near: geo([...corners, ['E', 112, 100, 30, 20]], x),
+  away: geo([...corners, ['E', 115, 100, 30, 20]], x),
+  vertex: geo(corners, [['A', 'D', [[20, 20], [110, 110], [200, 200]]], ['B', 'C', [[200, 20], [110, 110], [20, 200]]]]),
+  trunk: geo(corners, [['A', 'B', [[20, 110], [200, 110]]], ['A', 'D', [[20, 110], [110, 110], [110, 190]]]]),
+  shared: geo(corners, [['A', 'B', [[20, 110], [150, 110]]], ['C', 'D', [[100, 110.5], [200, 110.5]]]]),
+  merged: geo(corners, [['A', 'D', [[20, 110], [150, 110]]], ['C', 'D', [[100, 110], [150, 110]]]]),
+  pieces: geo(corners, [['A', 'B', Array.from({length: 17}, (_, i) => [20 + i * 10, 110])], ['C', 'D', Array.from({length: 17}, (_, i) => [60 + i * 5, 110])]]),
+  chain: geo(corners, [['A', 'B', [[20, 110], [150, 110]]], ['B', 'C', [[150, 110], [50, 110]]]]),
+  loose: geo([row[0], row[2]], [['A', 'C', [[100, 40], [396, 40]]], ['A', 'C', [[100, 40], [390, 40]]], ['A', 'C', [[900, 900], [990, 900]]]]),
+  lanes: geo(corners, [['A', 'B', [[20, 110], [150, 110]]], ['C', 'D', [[100, 113], [200, 113]]]]),
+  overlap: geo([['A', 0, 0], ['B', 99, 0]], []),
+  touch: geo([['A', 0, 0], ['B', 100, 0]], []),
+  groups: geo([], [], [['g1', 0, 0], ['g2', 50, 40]]),
+  seven: geo([['S', 0, 0], ...seven, ['T', 1600, 0]], [['S', 'T', [[100, 40], [1600, 40]]]])
+};
+const out = {};
+for (const k in cases) out[k] = check(cases[k]);
+console.log(JSON.stringify(out));
+EOJS
+)
+    elq() { printf '%s' "$EL_UNIT" | jq -r "$1" 2>/dev/null | tr -d '\r'; }
+    expect_eq "水平線從 A 直穿 B 到 C → through 1、throughList 是 A->C 穿 B" "1 A->C 穿 B" "$(elq '"\(.straight.through) \(.straight.throughList | join(","))"')"
+    expect_eq "同樣起訖、L 形折線從 B 上方繞過 → through 0" 0 "$(elq '.around.through')"
+    expect_eq "線的端點落在自己的起訖框內 → 不算穿框" 0 "$(elq '.own.through')"
+    expect_eq "兩線 X 交叉、交點離所有框超過 4px → crossings 1" 1 "$(elq '.cross.crossings')"
+    expect_eq "交點在某框外 2px → crossings 0；5px → 1" "0 1" "$(elq '"\(.near.crossings) \(.away.crossings)"')"
+    expect_eq "交叉點剛好是兩條折線的頂點（曲線切段後的中點）→ crossings 1" 1 "$(elq '.vertex.crossings')"
+    expect_eq "兩線共用一段主幹後分開 → 不算交叉" 0 "$(elq '.trunk.crossings')"
+    expect_eq "起訖都不同的兩條線疊著走 50px → edgeOverlap 1；同一終點的合併入口 → 0；平行相距 3px → 0" "1 0 0" "$(elq '"\(.shared.edgeOverlap) \(.merged.edgeOverlap) \(.lanes.edgeOverlap)"')"
+    expect_eq "曲線切成短段的疊線照樣算；頭尾相接（a→b、b→c）疊著走也算" "1 1" "$(elq '"\(.pieces.edgeOverlap) \(.chain.edgeOverlap)"')"
+    expect_eq "線端離自己的框 4px 內 → 有接上；10px 或整條畫在空白處 → loose 各算一條" 2 "$(elq '.loose.loose')"
+    expect_eq "模組框重疊 1px → modOverlap 1；只共用一條邊 → 0" "1 0" "$(elq '"\(.overlap.modOverlap) \(.touch.modOverlap)"')"
+    expect_eq "兩個群組框重疊 → groupOverlap 1" 1 "$(elq '.groups.groupOverlap')"
+    expect_eq "穿 7 個框 → through 7、throughList 只留 6 筆；回傳帶 mods／edges 個數" "7 6 9 1" "$(elq '.seven | "\(.through) \(.throughList | length) \(.mods) \(.edges)"')"
+else
+    printf '  \033[90mℹ\033[0m 沒有 node，略過 edge-check 幾何判法測試（不計入通過數）\n'
+fi
+
+if [ -n "$EL_CHROME" ] && [ -x "$EL_CHROME" ]; then
+    elr() { printf '%s' "$EL_RES" | jq -r "$1" 2>/dev/null | tr -d '\r'; }
+    el_static='until(ready, function () { var r = edgeCheck(); done({mods: r.mods, edges: r.edges, six: six(r), qa: qaCheck(), r: r, k: scale()}); });'
+    el_add='.modules += [{id: "m40", name: "m40", group: "g5", pos: {col: 11, row: 2}, status: "todo", tasks: [], paths: []}] | .edges += [{from: "m34", to: "m40"}]'
+    el_new="$el_add"' | .generatedAt = "2026-12-29T11:00:00.000+08:00" | .project.name = "b"'
+    el_same='.generatedAt = "2026-12-29T11:00:00.000+08:00" | .project.name = "b"'
+
+    # 退路版面（沒有 elk.bundled.js）：尺量得到現況的問題，也是 D4 交叉數的比較基準
+    el_page "$EL/no" noelk "$el_static"
+    el_data D1 "$EL/no"; EL_K1=$(el_run "$EL/no" | jq -r '.k' 2>/dev/null | tr -d '\r')
+    el_data D2 "$EL/no"; EL_RES=$(el_run "$EL/no")
+    expect_eq "沒有 elk.bundled.js → data-layout=fallback、40 個 .mod、52 線、window.onerror 沒被觸發" "fallback 40 52 0" "$(elr '"\(.layout) \(.modCount) \(.edges) \(.errs)"')"
+    expect_eq "沒有 elk.bundled.js → console.error 一次、不呼叫 ELK" "1 0" "$(elr '"\(.logged) \(.runs)"')"
+    expect_eq "退路版面載入 D2 → through ≥ 1（尺量得到現況的問題）" true "$(elr '.r.through >= 1')"
+    EL_K2=$(elr '.k')
+    el_data D3 "$EL/no"; EL_RES=$(el_run "$EL/no")
+    EL_K3=$(elr '.k')
+    expect_eq "D3 退路版面 → 尺讀到 51 模組、63 線（雙向的 m21↔m22 併成一條）" "51 63" "$(elr '"\(.mods) \(.edges)"')"
+    el_data D4 "$EL/no"; EL_RES=$(el_run "$EL/no")
+    expect_eq "退路版面載入 D4 → 40 模組、66 線都接在框上；穿框、交叉、疊線都量得到" "40 66 0 true true true" "$(elr '.r | "\(.mods) \(.edges) \(.loose) \(.through >= 1) \(.crossings >= 1) \(.edgeOverlap >= 1)"')"
+    EL_BASE=$(elr '.r.crossings'); EL_K4=$(elr '.k')
+
+    el_page "$EL/elk" elk "$el_static"
+    el_data D1 "$EL/elk"; EL_RES=$(el_run "$EL/elk")
+    expect_eq "D1 開頁 → data-layout=elk、6 模組、5 線、ELK 只跑一次" "elk 6 5 1" "$(elr '"\(.layout) \(.mods) \(.edges) \(.runs)"')"
+    expect_eq "D1 開頁 → 六項都是 0（座標讀錯，線會穿框或接不到框）" "0 0 0 0 0 0" "$(elr '.six')"
+    expect_eq "D1 全圖倍率不低於退路版面（${EL_K1}）" true "$(elr ".k >= ${EL_K1:-9}")"
+    el_data D2 "$EL/elk"; EL_RES=$(el_run "$EL/elk")
+    expect_eq "D2 開頁 → data-layout=elk、40 模組、52 線" "elk 40 52" "$(elr '"\(.layout) \(.mods) \(.edges)"')"
+    expect_eq "D2 開頁 → 六項都是 0" "0 0 0 0 0 0" "$(elr '.six')"
+    expect_eq "第一次開頁、ELK 算完 → qa-check 的 offStage 0（自動縮放成全圖）" 0 "$(elr '.qa.offStage')"
+    expect_eq "D2 全圖倍率不低於退路版面（${EL_K2}）" true "$(elr ".k >= ${EL_K2:-9}")"
+    el_data D3 "$EL/elk"; EL_RES=$(el_run "$EL/elk")
+    expect_eq "D3 全圖倍率不低於退路版面（${EL_K3}）" true "$(elr ".k >= ${EL_K3:-9}")"
+    el_data D4 "$EL/elk"; EL_RES=$(el_run "$EL/elk")
+    expect_eq "D4 開頁 → data-layout=elk、40 模組、66 線" "elk 40 66" "$(elr '"\(.layout) \(.mods) \(.edges)"')"
+    expect_eq "D4 開頁 → through、edgeOverlap、loose、modOverlap、groupOverlap 都是 0" "0 0 0 0 0" "$(elr '.r | "\(.through) \(.edgeOverlap) \(.loose) \(.modOverlap) \(.groupOverlap)"')"
+    expect_eq "D4 開頁 → crossings ≤ 62，也少於退路版面（${EL_BASE}）" true "$(elr ".r.crossings <= 62 and .r.crossings < ${EL_BASE:-0}")"
+    expect_eq "D4 全圖倍率不低於退路版面（${EL_K4}）" true "$(elr ".k >= ${EL_K4:-9}")"
+
+    el_page "$EL/reject" reject 'until(ready, function () { swap = "data2.js"; until(function () { return $("title").textContent.slice(-1) === "b"; }, function () { done({}); }); });'
+    el_data D2 "$EL/reject"; el_data D2 "$EL/reject" data2.js "$el_same"; EL_RES=$(el_run "$EL/reject")
+    expect_eq "layout() 會 reject 的 ELK → data-layout=fallback、40 個 .mod" "fallback 40" "$(elr '"\(.layout) \(.modCount)"')"
+    expect_eq "reject 後再輪詢一份同樣的圖 → 不重算、console.error 只有一次、沒有 onerror" "1 1 0" "$(elr '"\(.runs) \(.logged) \(.errs)"')"
+
+    el_page "$EL/nowrap" nowrap "$el_static"
+    el_data D2 "$EL/nowrap"; EL_RES=$(el_run "$EL/nowrap")
+    expect_eq "折行排版失敗 → 改用不折行的 ELK 版面，不退回 pos" "elk 1 0 0 0 0 0 0 0" "$(elr '"\(.layout) \(.runs) \(.logged) \(.six)"')"
+
+    el_page "$EL/poll" elk 'until(ready, function () {
+  var before = paths(), o = {first: html.dataset.layout};
+  swap = "data2.js";
+  until(function () { return $("title").textContent.slice(-1) === "b" && ready(); }, function () {
+    o.sameRuns = Number(html.dataset.elkRuns); o.sameD = before.length > 0 && JSON.stringify(before) === JSON.stringify(paths());
+    swap = "data3.js";
+    until(function () { return all("#world .mod").length === 41 && ready(); }, function () { var r = edgeCheck(); o.edges = r.edges; o.six = six(r); done(o); });
+  });
+});'
+    el_data D2 "$EL/poll"; el_data D2 "$EL/poll" data2.js "$el_same"
+    el_data D2 "$EL/poll" data3.js "$el_add"' | .generatedAt = "2026-12-29T12:00:00.000+08:00"'
+    EL_RES=$(el_run "$EL/poll")
+    expect_eq "輪詢換一份只改 generatedAt 的 data.js → data-elk-runs 仍是 1" "elk 1" "$(elr '"\(.first) \(.sameRuns)"')"
+    expect_eq "輪詢換一份只改 generatedAt 的 data.js → 每條 .edge 的 d 不變" true "$(elr '.sameD')"
+    expect_eq "輪詢換一份多一個模組的 data.js → data-elk-runs 變成 2、41 模組、53 線" "elk 2 41 53" "$(elr '"\(.layout) \(.runs) \(.modCount) \(.edges)"')"
+    expect_eq "多一個模組重排後 → 六項仍是 0" "0 0 0 0 0 0" "$(elr '.six')"
+
+    el_page "$EL/zoom" elk 'until(ready, function () {
+  var r = $("stage").getBoundingClientRect(), fit = scale();
+  $("stage").dispatchEvent(new WheelEvent("wheel", {deltaY: -600, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true}));
+  var zoomed = scale(), tf = $("world").getAttribute("transform");
+  swap = "data2.js";
+  until(function () { return all("#world .mod").length === 41 && ready(); }, function () {
+    done({zoomedIn: zoomed > fit, keptK: scale() === zoomed, keptT: $("world").getAttribute("transform") === tf});
+  });
+});'
+    el_data D2 "$EL/zoom"; el_data D2 "$EL/zoom" data2.js "$el_new"; EL_RES=$(el_run "$EL/zoom")
+    expect_eq "滾輪放大後換一份多一個模組的 data.js → 重排完縮放倍率與平移不變" "elk 2 true true true" "$(elr '"\(.layout) \(.runs) \(.zoomedIn) \(.keptK) \(.keptT)"')"
+
+    el_inner='(.modules[] | select(.id == "m00")) += {inner: {root: "src/m00", nodes: ["a.js", "b.js"], edges: [[0, 1, 1]], out: [], folded: 0}}'
+    el_page "$EL/inner" slow 'until(function () { return !!document.querySelector("#world .mod"); }, function () {
+  var o = {early: html.dataset.layout || null, earlyMods: all("#world .mod").length};
+  var b = document.querySelector("#world .mod[data-id=m00]").getBoundingClientRect();
+  $("stage").dispatchEvent(new MouseEvent("dblclick", {clientX: b.left + b.width / 2, clientY: b.top + b.height / 2, bubbles: true}));
+  setTimeout(function () {
+    $("pexp").click();
+    o.opened = html.classList.contains("v-inner") && html.dataset.layout === "pending";
+    until(function () { return html.dataset.layout === "elk"; }, function () {
+      setTimeout(function () {
+        o.inner = html.classList.contains("v-inner"); o.nodes = all("#world .nd").length; o.modsWhileInner = all("#world .mod").length;
+        $("cfull").click();
+        o.six = six(edgeCheck());
+        done(o);
+      }, 500);
+    });
+  }, 600);
+});'
+    el_data D2 "$EL/inner" data.js "$el_inner"; EL_RES=$(el_run "$EL/inner")
+    expect_eq "ELK 還沒算完 → data-layout=pending、先畫退路版面" "pending 40" "$(elr '"\(.early) \(.earlyMods)"')"
+    expect_eq "ELK resolve 前展開內部圖 → resolve 之後仍是內部圖" "true true 2 0" "$(elr '"\(.opened) \(.inner) \(.nodes) \(.modsWhileInner)"')"
+    expect_eq "回全圖 → 套用算好的 ELK 版面、不重算" "elk 1 0 0 0 0 0 0" "$(elr '"\(.layout) \(.runs) \(.six)"')"
+
+    el_page "$EL/stale" slow 'until(function () { return !!document.querySelector("#world .mod"); }, function () {
+  swap = "data2.js";
+  setTimeout(function () { var r = edgeCheck(); done({edges: r.edges, six: six(r)}); }, 9000);
+});'
+    el_data D2 "$EL/stale"; el_data D2 "$EL/stale" data2.js "$el_new"; EL_RES=$(el_run "$EL/stale")
+    expect_eq "算到一半資料又變、舊結果比新結果晚到 → 舊的丟掉，畫面是新資料的版面" "elk 2 41 53 0 0 0 0 0 0" "$(elr '"\(.layout) \(.runs) \(.modCount) \(.edges) \(.six)"')"
+
+    el_page "$EL/d1x" elk 'until(ready, function () { done({x: groupBoxes().map(function (g) { return g.label + ":" + g.x; })}); });'
+    el_data D1 "$EL/d1x"; EL_RES=$(el_run "$EL/d1x")
+    expect_eq "D1（web→api→db）→ 群組框左緣 x 由小到大是 web、api、db" "web api db" "$(elr '.x | map(split(":")) | sort_by(.[1] | tonumber) | map(.[0]) | join(" ")')"
+
+    # 階段 5：位置穩定。8 個檔＝框的最大高度（6 列＋「還有 N 個」）
+    el_stable='until(ready, function () {
+  var tall = function () { return mods().filter(function (m) { return m.id === TALL; })[0].h; };
+  var before = ranks(), h = tall();
+  swap = "data2.js";
+  until(function () { return $("title").textContent.slice(-1) === "b" && ready(); }, function () {
+    done({taller: tall() > h, same: before === ranks(), six: six(edgeCheck())});
+  });
+});'
+    for el_case in "D2 m03 6" "D3 m00 6" "D3 m07 8" "D3 m22 6" "D4 m00 8"; do
+        read -r el_set el_mod el_n <<<"$el_case"
+        # D4 不保證交叉 0，只量其他五項
+        el_want="0 0 0 0 0 0"; el_js="$el_stable"
+        [ "$el_set" = D4 ] && el_want="0 0 0 0 0" && el_js=${el_stable/'six: six(edgeCheck())'/'six: [edgeCheck()].map(function (r) { return [r.through, r.edgeOverlap, r.loose, r.modOverlap, r.groupOverlap].join(" "); })[0]'}
+        el_tall=".changes = [range($el_n) as \$i | {module: \"$el_mod\", file: \"src/f\\(\$i).js\", summary: \"改\", added: 1, removed: 0}]"
+        el_page "$EL/stable" elk "$el_js"
+        sed -i "s/^var swap = null,/var TALL = \"$el_mod\", swap = null,/" "$EL/stable/index.html"
+        el_data "$el_set" "$EL/stable" data.js '.changes = []'; el_data "$el_set" "$EL/stable" data2.js "$el_same | $el_tall"; EL_RES=$(el_run "$EL/stable")
+        expect_eq "$el_set 的 $el_mod 改動檔 0→$el_n（框變高）→ 層與同層上下順序不變、六項仍合格" "elk 2 true true $el_want" "$(elr '"\(.layout) \(.runs) \(.taller) \(.same) \(.six)"')"
+    done
+
+    el_page "$EL/order" elk 'until(ready, function () {
+  var gs = groupBoxes().sort(function (a, b) { return Math.abs(a.y - b.y) < 40 ? a.x - b.x : a.y - b.y; });
+  done({order: gs.map(function (g) { return g.label; }).join(" ")});
+});'
+    el_data D1 "$EL/order" data.js '.edges = []'; EL_RES=$(el_run "$EL/order")
+    expect_eq "三個群組之間沒有連線 → 群組框閱讀順序照 data.groups" "web api db" "$(elr '.order')"
+    el_data D2 "$EL/order" data.js '.edges |= map(select((.from | ltrimstr("m") | tonumber) < 7 and (.to | ltrimstr("m") | tonumber) < 7))'; EL_RES=$(el_run "$EL/order")
+    expect_eq "六個群組只有 g0 內部有連線 → 群組框閱讀順序照 data.groups" "g0 g1 g2 g3 g4 g5" "$(elr '.order')"
+
+    # 循環線、箭頭間距、同層間距
+    el_page "$EL/d3" elk 'until(ready, function () {
+  var r = edgeCheck(), b = $("world").getBBox(), ms = mods(), gap = 1e9;
+  var pair = all("#world .edge").filter(function (p) { return /^(m21 m22|m22 m21)$/.test(p.dataset.from + " " + p.dataset.to); });
+  var ends = all("#world .edge[data-to=hub]").map(function (p) { return p.getPointAtLength(p.getTotalLength()); });
+  var min = 1e9, max = 0;
+  ends.forEach(function (a, i) { ends.slice(i + 1).forEach(function (c) { var d = Math.hypot(a.x - c.x, a.y - c.y); min = Math.min(min, d); max = Math.max(max, d); }); });
+  var g = {}; window.OVERVIEW.modules.forEach(function (m) { g[m.id] = m.group; });
+  var gn = function (id) { return g[id]; };
+  ms.forEach(function (a) { ms.forEach(function (c) { if (a !== c && gn(a.id) === gn(c.id) && Math.abs(a.x - c.x) < 1 && c.y >= a.y) gap = Math.min(gap, c.y - a.y - a.h); }); });
+  var full = {w: b.width, h: b.height};
+  var o = {six: six(r), pair: pair.length, both: pair.map(function (p) { return !!p.getAttribute("marker-start") && !!p.getAttribute("marker-end"); }).join(),
+    single: all("#world .edge[marker-start]").length, hubs: ends.length, spread: min >= 12 || max < 0.5, gap: gap};
+  swap = "data2.js";
+  until(function () { return $("title").textContent.slice(-1) === "b" && ready(); }, function () {
+    var n = $("world").getBBox();
+    o.ratio = Math.max(full.w / n.width, full.h / n.height);
+    done(o);
+  });
+});'
+    el_data D3 "$EL/d3"; el_data D3 "$EL/d3" data2.js "$el_same"' | .edges |= map(select(.from != "m34" or .to != "m20"))'
+    EL_RES=$(el_run "$EL/d3")
+    expect_eq "D3（雙向、三角循環、hub）開頁 → 六項都是 0" "0 0 0 0 0 0" "$(elr '.six')"
+    expect_eq "a→b 與 b→a 同時存在 → 只有 1 條線，兩端都有箭頭；其他線沒有起點箭頭" "1 true 1" "$(elr '"\(.pair) \(.both) \(.single)"')"
+    expect_eq "三角循環 → 全圖寬、高各不超過拿掉 c→a 的 1.3 倍" true "$(elr '.ratio <= 1.3')"
+    expect_eq "hub 的 10 條線 → 箭頭端點兩兩 ≥ 12px 或併成一點" "10 true" "$(elr '"\(.hubs) \(.spread)"')"
+    expect_eq "同群組同層的兩個框 → 上下間距 ≥ 36px" true "$(elr '.gap >= 35.9 and .gap < 1000')"
+
+    # 階段 4 審查的 4 點
+    el_page "$EL/keys" slow 'until(function () { return !!document.querySelector("#world .mod"); }, function () {
+  var o = {}, k = scale();
+  key("-", {ctrlKey: true}); key("-", {metaKey: true});
+  o.ctrl = scale() === k;
+  document.querySelector(".tabs button[data-v=now]").click();
+  key("-"); key("+");
+  document.querySelector(".tabs button[data-v=map]").click();
+  until(ready, function () { o.refit = scale() > k + 0.005; done(o); });
+});'
+    el_data D2 "$EL/keys"; EL_RES=$(el_run "$EL/keys")
+    expect_eq "Ctrl／⌘ 加 -、= 不動地圖縮放" true "$(elr '.ctrl')"
+    expect_eq "地圖沒顯示時按 -、+ → ELK 算完照樣自動縮放成全圖" "elk true" "$(elr '"\(.layout) \(.refit)"')"
+
+    el_page "$EL/back" slow 'until(function () { return !!document.querySelector("#world .mod"); }, function () {
+  var c = mid("#world .mod[data-id=m00]"), k = scale();
+  ptr("pointerdown", c[0], c[1]); ptr("pointerup", c[0], c[1]);
+  $("pexp").click();
+  var o = {pending: html.classList.contains("v-inner") && html.dataset.layout === "pending"};
+  until(function () { return html.dataset.layout === "elk"; }, function () {
+    setTimeout(function () { $("cfull").click(); o.refit = scale() > k + 0.005; done(o); }, 300);
+  });
+});'
+    el_data D2 "$EL/back" data.js "$el_inner"; EL_RES=$(el_run "$EL/back")
+    expect_eq "單擊開面板、內部圖開著時算完 → 回全圖自動縮放成全圖" "true true" "$(elr '"\(.pending) \(.refit)"')"
+
+    for el_op in drag focus; do
+        el_page "$EL/$el_op" elk 'until(ready, function () {
+  var c = mid("#stage"), fit = scale(), x0 = pan().x;
+  if (OP === "drag") { ptr("pointerdown", c[0], c[1]); ptr("pointermove", c[0] + 80, c[1] + 40); ptr("pointerup", c[0] + 80, c[1] + 40); }
+  else { var m = mid("#world .mod[data-id=m00]"); $("stage").dispatchEvent(new MouseEvent("dblclick", {clientX: m[0], clientY: m[1], bubbles: true})); }
+  setTimeout(function () {
+    var tf = $("world").getAttribute("transform"), acted = pan().x;
+    swap = "data2.js";
+    until(function () { return all("#world .mod").length === 41 && ready(); }, function () {
+      done({acted: OP === "drag" ? Math.abs(acted - x0 - 80) < 1 : scale() > fit, kept: $("world").getAttribute("transform") === tf});
+    });
+  }, 800);
+});'
+        sed -i "s/^var swap = null,/var OP = \"$el_op\", swap = null,/" "$EL/$el_op/index.html"
+        el_data D2 "$EL/$el_op"; el_data D2 "$EL/$el_op" data2.js "$el_new"
+        # 關掉聚焦的動畫：CI 忙的時候 800ms 內播不完，記到的是動畫中途的位置（2026-12-30 main 紅過一次）
+        EL_RES=$(el_run "$EL/$el_op" --force-prefers-reduced-motion)
+        expect_eq "$el_op 之後換一份多一個模組的 data.js → 重排完平移縮放不變" "elk 2 true true" "$(elr '"\(.layout) \(.runs) \(.acted) \(.kept)"')"
+    done
+
+    el_page "$EL/hold" slow 'until(function () { return !!document.querySelector("#world .mod"); }, function () {
+  var c = mid("#stage");
+  ptr("pointerdown", c[0], c[1]);
+  until(ready, function () {
+    var a = pan(), k = scale();
+    ptr("pointermove", c[0] + 100, c[1]);
+    var b = pan(); ptr("pointerup", c[0] + 100, c[1]);
+    done({dx: Math.round(b.x - a.x), dy: Math.round(b.y - a.y), sameK: scale() === k});
+  });
+});'
+    el_data D2 "$EL/hold"; EL_RES=$(el_run "$EL/hold")
+    expect_eq "按住滑鼠時 ELK 算完、接著拖 100px → 只平移 100px，畫面不跳" "100 0 true" "$(elr '"\(.dx) \(.dy) \(.sameK)"')"
+
+    # 第一次算好之後資料多了模組／群組：重算期間舊模組不動
+    el_grow='until(function () { return html.dataset.layout === "elk"; }, function () {
+  var at = function () { var o = {}; mods().forEach(function (m) { o[m.id] = m.x + "," + m.y; }); return o; };
+  var before = at();
+  swap = "data2.js";
+  until(function () { return $("title").textContent.slice(-1) === "b"; }, function () {
+    var now = at(), r = edgeCheck();
+    done({pending: html.dataset.layout, added: all("#world .mod").length, edges: r.edges, overlap: r.modOverlap,
+      same: Object.keys(before).every(function (id) { return before[id] === now[id]; })});
+  });
+});'
+    el_page "$EL/keep" slow "$el_grow"
+    el_data D2 "$EL/keep" data.js '.changes = []'; el_data D2 "$EL/keep" data2.js "$el_same | .changes = [range(6) as \$i | {module: \"m00\", file: \"src/f\\(\$i).js\", summary: \"改\", added: 1, removed: 0}]"; EL_RES=$(el_run "$EL/keep")
+    expect_eq "框變高、重算期間 → 沿用上一版座標，框不互相重疊" "pending 40 0 true" "$(elr '"\(.pending) \(.added) \(.overlap) \(.same)"')"
+    el_group='.groups += [{id: "g6", label: "g6"}] | .modules += [{id: "n0", name: "n0", group: "g6", status: "todo", tasks: [], paths: []}, {id: "n1", name: "n1", group: "g6", status: "todo", tasks: [], paths: []}] | .edges += [{from: "n0", to: "n1"}, {from: "m00", to: "n0"}]'
+    el_page "$EL/grow" slow "$el_grow"
+    el_data D2 "$EL/grow"; el_data D2 "$EL/grow" data2.js "$el_new"; EL_RES=$(el_run "$EL/grow")
+    expect_eq "多一個模組、重算期間 → 舊模組座標不變、新模組已出現且不疊到別的框" "pending 41 53 0 true" "$(elr '"\(.pending) \(.added) \(.edges) \(.overlap) \(.same)"')"
+    el_data D2 "$EL/grow" data2.js "$el_group | $el_same"; EL_RES=$(el_run "$EL/grow")
+    expect_eq "多一個群組、重算期間 → 舊模組座標不變、新模組已出現且不疊到別的框" "pending 42 54 0 true" "$(elr '"\(.pending) \(.added) \(.edges) \(.overlap) \(.same)"')"
+
+    el_page "$EL/later" reject2 'until(function () { return html.dataset.layout === "elk"; }, function () {
+  swap = "data2.js";
+  until(function () { return html.dataset.layout === "fallback"; }, function () {
+    var b = mid("#world .mod[data-id=m40]");
+    ptr("pointerdown", b[0], b[1]); ptr("pointerup", b[0], b[1]);
+    done({sel: all("#world .mod.sel").map(function (e) { return e.dataset.id; }).join()});
+  });
+});'
+    el_data D2 "$EL/later"; el_data D2 "$EL/later" data2.js "$el_new"; EL_RES=$(el_run "$EL/later")
+    expect_eq "有上一版版面、這次 ELK reject → 走退路畫出新模組，點得到" "fallback 41 m40 0" "$(elr '"\(.layout) \(.modCount) \(.sel) \(.errs)"')"
+else
+    printf '  \033[90mℹ\033[0m 沒有 chrome，略過地圖排版的畫面測試（不計入通過數）\n'
 fi
 
 # =========================================================================

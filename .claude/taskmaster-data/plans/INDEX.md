@@ -16,11 +16,12 @@
 | adhoc-2026-11-16 | 專案地圖：網址固定、斷線自動接回、中斷的 agent 不再卡住、動態可刪、Live Server 不閃；/tdd 階段完成時重算平行 | - | ✅ 完成（已歸檔）→ `archive/adhoc-2026-11-16-overview-stable-url.md` | 2026-11-16 |
 | adhoc-2026-12-08-a | 需要你時發通知、不把視窗拉到最上層（hook 回 OSC 777 → VS Code 擴充套件 → Windows 通知） | - | ✅ 完成（5/5 階段） | 2026-12-08 |
 | adhoc-2026-12-08-b | 需要你時把 VS Code 視窗拉到最上層：自己的擴充套件 `tools/vscode-claude-attention/`、hook 分辨權限確認與問問題 → `archive/adhoc-2026-12-08-attention-raise-window.md` | - | ✅ 完成（已歸檔） | 2026-12-08 |
-| adhoc-2026-12-17-a | 專案地圖改用 ELK 排版：線不穿框、不疊在一起（`adhoc-2026-12-17-overview-elk-layout.md`，分支 `feat/overview-elk-layout`） | - | ⏳ 未開始（0/6 階段） | 2026-12-17 |
+| adhoc-2026-12-17-a | 專案地圖改用 ELK 排版：線不穿框、不疊在一起（`archive/adhoc-2026-12-17-overview-elk-layout.md`，分支 `feat/overview-elk-layout`） | - | ✅ 完成（已歸檔） | 2026-12-30 |
+| adhoc-2026-12-29 | 專案地圖測試不要重複產生地圖（`archive/adhoc-2026-12-29-overview-tests-faster.md`，分支 `test/overview-faster`） | - | ✅ 完成（已歸檔） | 2026-12-30 |
 | adhoc-2026-12-17-b | 架構文件的圖：mermaid 正本＋手寫 SVG（`adhoc-2026-12-17-doc-diagram-svg.md`，分支 `claude/doc-diagram-svg-f0b0e7`） | - | ✅ 完成（4/4 階段） | 2026-12-29 |
-| adhoc-2026-12-28 | 刪除只防專案外：`RM_STATE_GATE` 加 `project` 檔位（`adhoc-2026-12-28-boundary-gate.md`，分支 `feat/project-boundary-gate`） | - | 🔄 階段 3/3，等 CI 的 Windows 測試 | 2026-12-29 |
-| adhoc-2026-12-29 | pstack 五項修正：可刪程式清理一次、嚴重問題附證據、重複的錯改成檢查、先實際執行再問人、測試兩問（`adhoc-2026-12-29-pstack-five-fixes.md`，分支 `feat/pstack-five-fixes`、`chore/integrate-doc-diagram`） | - | 🔄 階段 5/5 完成，等整套驗證 | 2026-12-29 |
-| adhoc-2026-12-29-b | `/verify` 畫面類驗收開瀏覽器操作並截圖（`adhoc-2026-12-29-verify-ui-evidence.md`，分支 `feat/verify-ui-evidence`） | - | 🔄 階段 3/3 完成，待合併 | 2026-12-29 |
+| adhoc-2026-12-28 | 刪除只防專案外：`RM_STATE_GATE` 加 `project` 檔位（`archive/adhoc-2026-12-28-boundary-gate.md`，分支 `feat/project-boundary-gate`） | - | ✅ 完成（已歸檔） | 2026-12-30 |
+| adhoc-2026-12-29 | pstack 五項修正：可刪程式清理一次、嚴重問題附證據、重複的錯改成檢查、先實際執行再問人、測試兩問（`archive/adhoc-2026-12-29-pstack-five-fixes.md`，分支 `feat/pstack-five-fixes`、`chore/integrate-doc-diagram`） | - | ✅ 完成（已歸檔） | 2026-12-30 |
+| adhoc-2026-12-29-b | `/verify` 畫面類驗收開瀏覽器操作並截圖（`archive/adhoc-2026-12-29-verify-ui-evidence.md`，分支 `feat/verify-ui-evidence`） | - | ✅ 完成（已歸檔） | 2026-12-30 |
 | adhoc-2026-12-29-c | 禁用規則起始包：垃圾寫法與多餘註解由機器擋下（`adhoc-2026-12-29-lint-starter.md`，等前兩條線合併後開工） | - | ⏳ 未開始（0/6 階段） | 2026-12-29 |
 | adhoc-2026-12-29-d | 一個指令 `gd`：把模板裝到新專案、更新到既有專案，並移除 `.mcp.json` 範本（`adhoc-2026-12-29-template-one-command.md`，分支 `feat/template-one-command`，階段 6 起等 `feat/overview-elk-layout` 合併） | - | 🔄 進行中（5/8 階段，等地圖合併） | 2026-12-29 |
 
