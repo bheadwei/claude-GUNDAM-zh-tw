@@ -2,8 +2,8 @@
 wbs_task: "none"
 slug: "overview-elk-layout"
 created: "2026-12-17"
-updated: "2026-12-29"
-status: "🔄 進行中"
+updated: "2026-12-30"
+status: "✅ 完成"
 current_phase: 6
 mode: "standard"
 files:
@@ -182,10 +182,10 @@ flowchart LR
   - D3 → edge-check 六項都是 0；D4 → `crossings` 以外五項是 0，`crossings` 不高於階段 4 完成時的數字
 - **注意**：1.3 倍、12px、36px 是規劃時的門檻；實測證明不合理要調，把新值與理由寫進「發現與決策」再改驗收，不要悄悄放寬。選項名稱已在 0.12.2 的 `elk.bundled.js` 裡確認存在，行為沒有查文件，以實測為準
 
-### 階段 6: 截圖審閱與說明 🔄
+### 階段 6: 截圖審閱與說明 ✅
 - **依賴**：階段 1, 5
-- [ ] 用 headless chrome 截 D1、D2、D3 與 messy-fullstack（`MAKE_FIXTURE_LARGE=1` 跑過 `overview.sh` 的真實輸出）四組 × 1440 寬淺色，再挑 D2 補 390 寬與深色各一張；每張跑 `qa-check.js` 與 `edge-check.js`，數字一起交給主模型 — 驗證：兩支的結果都全 0／false
-- [ ] 主模型用 `AskUserQuestion` 給使用者看截圖：確認（Recommended）／要改（直接輸入要改的地方）。結果寫 `.claude/qa-history/YYYY-MM-DD-HHMMSS-overview-elk-review.md` — 驗證：檔案存在
+- [x] 用 headless chrome 截 D1、D2、D3 與 messy-fullstack（`MAKE_FIXTURE_LARGE=1` 跑過 `overview.sh` 的真實輸出）四組 × 1440 寬淺色，再挑 D2 補 390 寬與深色各一張；每張跑 `qa-check.js` 與 `edge-check.js`，數字一起交給主模型 — 驗證：兩支的結果都全 0／false
+- [x] 主模型用 `AskUserQuestion` 給使用者看截圖：確認（Recommended）／要改（直接輸入要改的地方）。結果寫 `.claude/qa-history/YYYY-MM-DD-HHMMSS-overview-elk-review.md` — 驗證：檔案存在
 - [ ] `hooks/tests/README.md` 確認階段 3 的段落與最終行為一致 — 驗證：人讀。`.claude/README.md` 26、34 行補 `elk.bundled.js`（排版函式庫，EPL-2.0）**不在本線做**：文件線（`feat/doc-diagram-svg`）也改這個檔，留到兩條都合併後在主 checkout 補
 - [x] ADR 改由主模型在開工前於 main 寫一份兩條線合併的（`.claude/context/decisions/ADR-2026-12-17-001-diagram-clarity.md`），本線不另寫 — 使用者 2026-12-17 決定
 - **預估**：1h
@@ -236,3 +236,4 @@ flowchart LR
 - 2026-12-29 複審 R2 通過，已知小問題：縮放 55% 以上、改動檔數變多時，重排完成前（約一次排版的時間）檔名會超出舊框、蓋到下面的框。階段 6 若要改畫面就一起修，否則記技術債
 - 2026-12-29 階段 6 截圖：D1／D2／D3／messy-fullstack＋LARGE（11 模組）1440 淺色、D2 深色、D2 390 寬，六項線與七項畫面檢查全 0；開頁倍率 54／26／19／41%。390 寬要用內嵌框拍（Chrome 視窗最窄 500，直接截會看起來被切掉）
 - 2026-12-29 待使用者決定：低於 55% 時改成「放大模組名稱、狀態只留顏色圓點」（只做了截圖示意，沒改產品程式）
+- 2026-12-30 使用者決定地圖先做到這裡：新排版合併，放大模組名稱與深色框線不做（`.claude/qa-history/` 的 overview-elk-review）。LOW「重排期間檔名超出框」記為技術債；深色模式的模組框與群組底色接近，同樣不處理
