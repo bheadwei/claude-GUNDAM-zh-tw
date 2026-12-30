@@ -1,6 +1,6 @@
 # Claude Code 全面開發配置
 
-> **版本:** v6.1 | **更新:** 2026-12-09 | **平台:** Windows（需 Git Bash）/ Linux / macOS
+> **版本:** v6.2 | **更新:** 2026-12-30 | **平台:** Windows（需 Git Bash）/ Linux / macOS
 
 人類主導的文檔導向智能協作開發平台。
 
@@ -104,7 +104,7 @@ gd /path/to/project              # 先列出會改什麼，回答 y 才寫入
 ## 目錄結構
 
 ```
-claude_v2026/
+claude-GUNDAM-zh-tw/
 ├── CLAUDE.md                         # 模板本身的開發須知（不複製到新專案）
 ├── scripts/                          # gd（安裝與更新專案）、sync-ui-sources（不帶到專案）
 ├── tools/                            # VS Code 擴充套件 Claude Attention（通知＋拉視窗，vsix 進版控，每台電腦裝一次，不帶到專案）
@@ -347,16 +347,16 @@ hook 在背景更新，畫面每 3 秒自己重讀（現況分頁的即時資料
 
 | 文件 | 路徑 | 範本 |
 | :--- | :--- | :--- |
-| brief | `docs/00_brief.md` | `02` 上半 |
-| PRD | `docs/prd.md` | `02` 下半（編號情境＋用語表） |
-| 架構文件 | `docs/architecture.md` | `05`（第 1–3、5 節由 architect 撰寫；第 4 節由專案地圖從程式碼自動產生） |
+| brief | `docs/00_brief.md` | `project-brief-and-prd.md` 上半 |
+| PRD | `docs/prd.md` | `project-brief-and-prd.md` 下半（編號情境＋用語表） |
+| 架構文件 | `docs/architecture.md` | `architecture-and-design.md`（第 1–3、5 節由 architect 撰寫；第 4 節由專案地圖從程式碼自動產生） |
 | WBS | `.claude/taskmaster-data/wbs.md` | `.claude/templates/wbs.template.md` |
 | plan | `.claude/taskmaster-data/plans/` | `plan-format` skill |
-| ADR | `docs/decisions/` | `04` |
-| 威脅模型（條件式） | `docs/threat-model.md` | `20` |
-| runbook（選配） | `docs/runbook.md` | `14` |
+| ADR | `docs/decisions/` | `architecture-decision-record.md` |
+| 威脅模型（條件式） | `docs/threat-model.md` | `threat-model.md` |
+| runbook（選配） | `docs/runbook.md` | `deployment-and-operations.md` |
 
-`12`、`17` 屬 `/ui-site` 的 UI 鏈，不算文件體系。
+`frontend-architecture.md`、`frontend-information-architecture.md` 屬 `/ui-site` 的 UI 鏈，不算文件體系。
 
 ---
 
@@ -364,6 +364,7 @@ hook 在背景更新，畫面每 3 秒自己重讀（現況分頁的即時資料
 
 | 版本 | 日期 | 變更 |
 | :--- | :--- | :--- |
+| v6.2 | 2026-12-30 | **`gd` 一個指令安裝與更新專案**（先預覽再寫入、你改過的檔保留、動到的檔先備份；取代 `copy-template`／`update-template` 四支腳本）、**`gd --setup` 每台電腦設一次**（安裝 `gd` 指令，並把 context7、playwright、firecrawl 三個 MCP 設在電腦層級，不再附 `.mcp.json` 範本）、**架構圖另附手寫 SVG**（新增 `doc-diagrams` skill，mermaid 照留當正本，附重疊與穿線檢查，`/verify` 會提醒兩者不同版）、**專案地圖改用 ELK 排版**（線不再穿過框、交叉變少，載不到時沿用舊版面）、**刪除專案外的檔案先確認**（`find -delete`、`Remove-Item` 也管，遞迴刪根目錄或家目錄直接拒絕；`RM_STATE_GATE=project` 可讓專案內的刪除不再由 hook 詢問）、**`/verify` 對沒有測試的驗收先實際執行**（畫面類開瀏覽器操作並截圖，做不到才請你確認）、**審查的嚴重問題要附證據**（附不出來就降級、不擋進度）並列出可以刪掉的程式、CI 的 Windows 測試拆 8 份同時跑且平常不跑地圖測試、`gd` 在 Linux／Windows／macOS 都測、hooks 回歸測試 → 2177 案例 |
 | v6.1 | 2026-12-09 | **需要你時的通知＋拉視窗**（權限確認、問問題、長回合做完時跳系統通知，Windows 把發出通知的 VS Code 視窗拉到最上層，可關閉或逐項選）、自有擴充套件 `tools/vscode-claude-attention/`（vsix 進版控，每台電腦裝一次）、`copy-template` 排除 `tools/`、`pic/`、`.playwright-mcp/`、hooks 回歸測試 → 1718 案例 |
 | v6.0 | 2026-11-05 | **專案圖解**（`overview.sh` 產專案地圖與任務圖）、**hook 測試依改動挑節**（`--changed`，整套只在 `pre-pr` 與 CI 跑）、**平行開發只在最後一個合併跑整套**、平行開發閘門與 `conflict-resolver` agent、git 三條鐵律（先開分支、動 ref 前確認、destructive 前打 backup tag）、UI 風格 69→104 份、`tdd-guide` 改為 `tdd-workflow` skill、移除備份池 `custom-rule&skill/`、hooks 回歸測試 137→994 案例 |
 | v5.5 | 2026-09-07 | **worktree 平行開發修正**（hook 改用 `resolve-roots.sh` 分辨 worktree）、接上原生 worktree 支援與 `/worktree`、`.gitignore` 細分（規格與計畫進版控）、**CI**（`template-ci.yml`、`check-counts.sh`）、`spec-convergence` 規格收斂、`/task-init` 需求回述、`writing-extensions` skill、hooks 回歸測試 127→137 案例 |
