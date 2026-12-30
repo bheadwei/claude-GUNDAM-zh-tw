@@ -6097,79 +6097,102 @@ expect_eq "code-quality-specialist 的 readonly 與 AGENT_INFLIGHT_READONLY 名�
 sed -i 's/^AGENT_INFLIGHT_READONLY="/AGENT_INFLIGHT_READONLY="implementer /' "$LV/.claude/hooks/lib/agent-inflight.sh"; lv_run
 expect_eq "改 lib 的名單（加 implementer）→ implementer 的 lane 跟著變 readonly true" true "$(lvq '.lanes[] | select(.id == "r3") | .readonly')"
 
-# --- session lanes
-lv_reset; lv_ev -300 PostToolUse s9 "" "" main '{"tool":"Bash","act":"跑 ls"}'; lv_run
+# 多個互不相干的情境放同一份事件檔（各用自己的 sid／aid），再依 id 各查各的；
+# 每次聚合另外斷言整份清單，多出任何一筆也會紅
+lv_ss()   { lv_ev "$1" SessionStart "$2" "" "" main "{\"ss\":\"$3\"}"; }
+lv_n()    { lvq "[.lanes[] | select(.id == \"$1\")] | length"; }
+lv_l()    { lvq ".lanes[] | select(.id == \"$1\") | $2"; }
+lv_fa()   { lvq "[.feed[] | select(.id == \"$1\")][0] | $2"; }      # 該 agent 最新的一筆
+lv_cuts() { lvq "[.feed[] | select(.kind == \"agent_cut\" and .id == \"$1\")] | length"; }
+lv_nd()   { lvq "[.needs[] | select(.id | startswith(\"$1|\"))] | $2"; }   # $1 = "sid|aid"
+lv_fd()   { lvq "[.feed[] | select(.id | startswith(\"$1|\"))] | $2"; }
+lv_ids()      { lvq '[.lanes[].id] | sort | join(",")'; }
+lv_need_ids() { lvq '[.needs[].id | split("|") | .[:2] | join("|")] | sort | join(",")'; }
+
+# --- session lanes（含閒置主 session）
+lv_reset
+lv_ev -300 PostToolUse s9 "" "" main '{"tool":"Bash","act":"跑 ls"}'
+lv_ev -1200 UserPromptSubmit s20 "" "" main
+lv_ev -300 PostToolUse s21 "" "" main '{"tool":"Bash","act":"跑 測試"}'; lv_ev -200 Stop s21 "" "" main; lv_ev -60 UserPromptSubmit s21 "" "" main
+lv_ev -60 UserPromptSubmit s8 "" "" worktree:wt-b
+lv_ev -900 PostToolUse i1 "" "" main '{"tool":"Bash","act":"跑 ls"}'; lv_ev -800 Stop i1 "" "" main
+lv_ev -660 Notification i1 "" "" main '{"need":"reply","nt":"idle_prompt","text":"Claude 在等你的輸入"}'
+lv_ss -60 i2 startup
+lv_ss -300 i3 startup; lv_ev -200 UserPromptSubmit i3 "" "" main; lv_ss -100 i3 compact
+lv_run
+expect_eq "session 情境合在一起：lanes 恰為該列的四個、needs 恰為閒置那一筆" "i3,s21,s8,s9 i1|" "$(lv_ids) $(lv_need_ids)"
 expect_eq "主 session 5 分鐘前有事件、最後一筆不是 Stop → lane 1 筆、who 為主 session、doing 為 act" "1 主 session 跑 ls s9" \
-    "$(lvq '"\(.lanes | length) \(.lanes[0].who) \(.lanes[0].doing) \(.lanes[0].id)"')"
-lv_ev -200 Stop s9 "" "" main; lv_run
-expect_eq "最後一筆是 Stop → 不列" 0 "$(lvq '.lanes | length')"
-lv_reset; lv_ev -1200 UserPromptSubmit s9 "" "" main; lv_run
-expect_eq "最近一筆事件在 20 分鐘前 → 不列" 0 "$(lvq '.lanes | length')"
-lv_reset; lv_ev -300 PostToolUse s9 "" "" main '{"tool":"Bash","act":"跑 測試"}'; lv_ev -200 Stop s9 "" "" main
-lv_ev -60 UserPromptSubmit s9 "" "" main; lv_run
+    "$(lv_n s9) $(lv_l s9 '"\(.who) \(.doing) \(.id)"')"
+expect_eq "最近一筆事件在 20 分鐘前 → 不列" 0 "$(lv_n s20)"
 expect_eq "session：跑 測試 → Stop → UserPromptSubmit → lane 的 doing 只看 Stop 之後（不是「跑 測試」）、since 為 UserPromptSubmit 的 t" "null $((LV_NOW - 60))" \
-    "$(lvq '"\(.lanes[0].doing) \(.lanes[0].since)"')"
-lv_reset; lv_ev -60 UserPromptSubmit s8 "" "" worktree:wt-b; lv_run
-expect_eq "worktree 的 session → who 為 worktree session、group 照 src 歸組" "worktree session plans/3.1-y.md" "$(lvq '.lanes[0] | "\(.who) \(.group)"')"
+    "$(lv_l s21 '"\(.doing) \(.since)"')"
+expect_eq "worktree 的 session → who 為 worktree session、group 照 src 歸組" "worktree session plans/3.1-y.md" "$(lv_l s8 '"\(.who) \(.group)"')"
+expect_eq "主 session：PostToolUse → Stop → idle_prompt（11 分鐘前）→ lanes 沒有 s1；needs 有 1 筆 reply" "0 1 reply" \
+    "$(lv_n i1) $(lv_nd 'i1|' length) $(lv_nd 'i1|' '.[0].kind')"
+expect_eq "主 session 只有一筆 SessionStart startup → lanes 沒有 s1" 0 "$(lv_n i2)"
+expect_eq "UserPromptSubmit 之後有 SessionStart compact → 仍在 lanes（略過 SessionStart 看最後一筆）、since 為 UserPromptSubmit 的 t" "1 $((LV_NOW - 200))" \
+    "$(lv_n i3) $(lv_l i3 .since)"
+lv_ev -200 Stop s9 "" "" main; lv_run
+expect_eq "最後一筆是 Stop → 不列" "0 i3,s21,s8" "$(lv_n s9) $(lv_ids)"
 
 # --- needs
 LV_PR='{"need":"approve","tool":"Bash","text":"Bash：跑 部署"}'
-lv_reset; lv_ev -60 PermissionRequest s1 a1 implementer main "$LV_PR"; lv_run
-expect_eq "PermissionRequest（s1、a1）→ needs 1 筆 approve，who 為 agent 類型、text 為批准什麼" "1 approve implementer Bash：跑 部署 $((LV_NOW - 60))" \
-    "$(lvq '"\(.needs | length) \(.needs[0].kind) \(.needs[0].who) \(.needs[0].text) \(.needs[0].since)"')"
-lv_ev -50 PostToolUse s1 a1 implementer main '{"tool":"Bash"}'; lv_run
-expect_eq "之後一筆 s1／a1 的 PostToolUse → needs 0 筆" 0 "$(lvq '.needs | length')"
-expect_eq "feed：need 出現與處理都有，新的在前" "need_done need_open" "$(lvq '[.feed[].kind] | join(" ")')"
-
-lv_reset; lv_ev -60 PermissionRequest s1 a1 implementer main "$LV_PR"; lv_ev -40 PostToolUse s1 a2 implementer main '{"tool":"Bash"}'; lv_ev -30 PostToolUse s2 a1 implementer main '{"tool":"Bash"}'; lv_run
-expect_eq "別的 aid（a2）的事件不關 a1 的 need" 1 "$(lvq '.needs | length')"
-lv_ev -20 SubagentStop s1 a1 implementer main; lv_run
-expect_eq "該 agent SubagentStop → need 關閉" 0 "$(lvq '.needs | length')"
-lv_reset; lv_ev -60 PermissionRequest s1 a1 implementer main "$LV_PR"; lv_ev -20 SubagentStop s2 a1 implementer main; lv_run
-expect_eq "同一個 aid 的 SubagentStop 換了 sid → need 也關閉，feed 有 need_done" "0 need_done" "$(lvq '"\(.needs | length) \([.feed[] | select(.kind | startswith("need")) | .kind] | first)"')"
-lv_reset; lv_ev -60 PermissionRequest s1 a1 implementer main '{"need":"approve","tool":"WebFetch","text":"WebFetch"}'
-lv_ev -40 PostToolUse s1 a1 implementer main '{"tool":"WebFetch","act":"用 WebFetch"}'; lv_run
-expect_eq "PermissionRequest 後一筆同 sid／aid 的 WebFetch PostToolUse → need 關閉" 0 "$(lvq '.needs | length')"
-
-lv_reset; lv_ev -60 Notification s1 "" "" main '{"need":"reply","nt":"idle_prompt","text":"Claude 在等你的輸入"}'; lv_run
-expect_eq "Notification idle_prompt（s1、無 aid）→ 1 筆 reply、who 為主 session" "1 reply 主 session" "$(lvq '"\(.needs | length) \(.needs[0].kind) \(.needs[0].who)"')"
-lv_ev -10 UserPromptSubmit s1 "" "" main; lv_run
-expect_eq "之後 UserPromptSubmit s1 → 0 筆" 0 "$(lvq '.needs | length')"
-
-lv_reset; lv_ev -60 PreToolUse s1 "" "" main '{"need":"reply","tool":"AskUserQuestion","text":"要用哪個資料庫？"}'; lv_run
-expect_eq "PreToolUse AskUserQuestion → 1 筆 reply、text 為題目" "1 reply 要用哪個資料庫？" "$(lvq '"\(.needs | length) \(.needs[0].kind) \(.needs[0].text)"')"
-lv_ev -10 PostToolUse s1 "" "" main '{"tool":"AskUserQuestion"}'; lv_run
-expect_eq "PostToolUse AskUserQuestion → 0 筆" 0 "$(lvq '.needs | length')"
-
-lv_reset; lv_ev -60 PermissionRequest s1 a1 implementer main "$LV_PR"
-lv_ev -57 Notification s1 a1 implementer main '{"need":"approve","nt":"permission_prompt","text":"Claude needs your permission to use Bash"}'; lv_run
-expect_eq "PermissionRequest 後 3 秒同 s1／a1 的 Notification permission_prompt → 仍只 1 筆（text 取 PermissionRequest、since 取較早的）" \
-    "1 Bash：跑 部署 $((LV_NOW - 60))" "$(lvq '"\(.needs | length) \(.needs[0].text) \(.needs[0].since)"')"
-lv_reset; lv_ev -60 PreToolUse s1 "" "" main '{"need":"reply","tool":"AskUserQuestion","text":"第一題"}'
-lv_ev -30 PreToolUse s1 "" "" main '{"need":"reply","tool":"AskUserQuestion","text":"第二題"}'; lv_run
-expect_eq "同 sid／aid 兩個開啟者 → 只留最新一筆" "1 第二題" "$(lvq '"\(.needs | length) \(.needs[0].text)"')"
-expect_eq "被取代的那筆在 feed 記 need_done（新的在前）" "need_open need_done need_open" "$(lvq '[.feed[].kind] | join(" ")')"
-
+# 第 X 種情境用 sid nX、agent bX（主 session 的情境沒有 aid）；先放全部開啟者聚合一次，
+# 再補上各自的關閉者聚合一次。斷言名稱裡的 s1／a1／a2 指「該情境的那一個」
 lv_reset
-lv_ev -60 PermissionRequest s1 a1 implementer main "$(printf '%s' "$LV_PR" | jq -c '. + {ms: 300}')"
-lv_ev -60 PreToolUse s1 a1 implementer main '{"tool":"Bash","act":"跑 部署","ms":100}'
+lv_ev -60 PermissionRequest nA bA implementer main "$LV_PR"
+lv_ev -60 PermissionRequest nB bB implementer main "$LV_PR"; lv_ev -40 PostToolUse nB bBx implementer main '{"tool":"Bash"}'; lv_ev -30 PostToolUse nBx bB implementer main '{"tool":"Bash"}'
+lv_ev -60 PermissionRequest nC bC implementer main "$LV_PR"; lv_ev -20 SubagentStop nCx bC implementer main
+lv_ev -60 PermissionRequest nD bD implementer main '{"need":"approve","tool":"WebFetch","text":"WebFetch"}'
+lv_ev -40 PostToolUse nD bD implementer main '{"tool":"WebFetch","act":"用 WebFetch"}'
+lv_ev -60 Notification nE "" "" main '{"need":"reply","nt":"idle_prompt","text":"Claude 在等你的輸入"}'
+lv_ev -60 PreToolUse nF "" "" main '{"need":"reply","tool":"AskUserQuestion","text":"要用哪個資料庫？"}'
+lv_ev -60 PermissionRequest nG bG implementer main "$LV_PR"
+lv_ev -57 Notification nG bG implementer main '{"need":"approve","nt":"permission_prompt","text":"Claude needs your permission to use Bash"}'
+lv_ev -60 PreToolUse nH "" "" main '{"need":"reply","tool":"AskUserQuestion","text":"第一題"}'
+lv_ev -30 PreToolUse nH "" "" main '{"need":"reply","tool":"AskUserQuestion","text":"第二題"}'
+lv_ev -60 PermissionRequest nI bI implementer main "$(printf '%s' "$LV_PR" | jq -c '. + {ms: 300}')"
+lv_ev -60 PreToolUse nI bI implementer main '{"tool":"Bash","act":"跑 部署","ms":100}'
+lv_ev -60 PermissionRequest nJ bJ implementer main "$LV_PR"; lv_ev -60 PostToolUse nJ bJ implementer main '{"tool":"Bash"}'
+lv_ev -60 PostToolUse nK bK implementer main '{"tool":"Bash"}'; lv_ev -60 PermissionRequest nK bK implementer main "$LV_PR"
+lv_ev -60 Notification nL "" "" main '{"nt":"auth_success","text":"登入成功"}'
+lv_ev -60 Notification nM "" "" main '{"need":"reply","nt":"idle_prompt","text":"等你"}'
+lv_ev -50 Notification nM "" "" main '{"nt":"auth_success","text":"登入成功"}'
+lv_ev $((-5 * 3600)) PermissionRequest nN bN implementer main "$LV_PR"
 lv_run
-expect_eq "PreToolUse Bash（ms 100）與 PermissionRequest（同一秒、ms 300）以相反順序寫進檔案 → needs 1 筆" 1 "$(lvq '.needs | length')"
-lv_reset
-lv_ev -60 PermissionRequest s1 a1 implementer main "$LV_PR"; lv_ev -60 PostToolUse s1 a1 implementer main '{"tool":"Bash"}'; lv_run
-expect_eq "(t, ms) 相同時依檔案行序：PermissionRequest 在前、PostToolUse 在後 → 已處理" 0 "$(lvq '.needs | length')"
-lv_reset
-lv_ev -60 PostToolUse s1 a1 implementer main '{"tool":"Bash"}'; lv_ev -60 PermissionRequest s1 a1 implementer main "$LV_PR"; lv_run
-expect_eq "(t, ms) 相同時依檔案行序：PostToolUse 在前、PermissionRequest 在後 → 仍開著" 1 "$(lvq '.needs | length')"
-
-lv_reset; lv_ev -60 Notification s1 "" "" main '{"nt":"auth_success","text":"登入成功"}'; lv_run
-expect_eq "Notification auth_success（s1）→ 不開 need" 0 "$(lvq '.needs | length')"
-lv_reset; lv_ev -60 Notification s1 "" "" main '{"need":"reply","nt":"idle_prompt","text":"等你"}'
-lv_ev -50 Notification s1 "" "" main '{"nt":"auth_success","text":"登入成功"}'; lv_run
-expect_eq "auth_success 出現在 s1 的 idle_prompt 之後 → 該 need 關閉" 0 "$(lvq '.needs | length')"
-
-lv_reset; lv_ev $((-5 * 3600)) PermissionRequest s1 a1 implementer main "$LV_PR"; lv_run
-expect_eq "5 小時前開啟、之後沒事件的 need → 不列" 0 "$(lvq '.needs | length')"
+expect_eq "need 情境合在一起：needs 恰為還開著的八筆" "nA|bA,nB|bB,nE|,nF|,nG|bG,nH|,nI|bI,nK|bK" "$(lv_need_ids)"
+expect_eq "PermissionRequest（s1、a1）→ needs 1 筆 approve，who 為 agent 類型、text 為批准什麼" "1 approve implementer Bash：跑 部署 $((LV_NOW - 60))" \
+    "$(lv_nd 'nA|bA' length) $(lv_nd 'nA|bA' '.[0] | "\(.kind) \(.who) \(.text) \(.since)"')"
+expect_eq "別的 aid（a2）的事件不關 a1 的 need" 1 "$(lv_nd 'nB|bB' length)"
+expect_eq "同一個 aid 的 SubagentStop 換了 sid → need 也關閉，feed 有 need_done" "0 need_done" \
+    "$(lv_nd 'nC|bC' length) $(lv_fd 'nC|bC' 'map(.kind) | first')"
+expect_eq "PermissionRequest 後一筆同 sid／aid 的 WebFetch PostToolUse → need 關閉" 0 "$(lv_nd 'nD|bD' length)"
+expect_eq "Notification idle_prompt（s1、無 aid）→ 1 筆 reply、who 為主 session" "1 reply 主 session" \
+    "$(lv_nd 'nE|' length) $(lv_nd 'nE|' '.[0] | "\(.kind) \(.who)"')"
+expect_eq "PreToolUse AskUserQuestion → 1 筆 reply、text 為題目" "1 reply 要用哪個資料庫？" \
+    "$(lv_nd 'nF|' length) $(lv_nd 'nF|' '.[0] | "\(.kind) \(.text)"')"
+expect_eq "PermissionRequest 後 3 秒同 s1／a1 的 Notification permission_prompt → 仍只 1 筆（text 取 PermissionRequest、since 取較早的）" \
+    "1 Bash：跑 部署 $((LV_NOW - 60))" "$(lv_nd 'nG|bG' length) $(lv_nd 'nG|bG' '.[0] | "\(.text) \(.since)"')"
+expect_eq "同 sid／aid 兩個開啟者 → 只留最新一筆" "1 第二題" "$(lv_nd 'nH|' length) $(lv_nd 'nH|' '.[0].text')"
+expect_eq "被取代的那筆在 feed 記 need_done（新的在前）" "need_open need_done need_open" "$(lv_fd 'nH|' 'map(.kind) | join(" ")')"
+expect_eq "PreToolUse Bash（ms 100）與 PermissionRequest（同一秒、ms 300）以相反順序寫進檔案 → needs 1 筆" 1 "$(lv_nd 'nI|bI' length)"
+expect_eq "(t, ms) 相同時依檔案行序：PermissionRequest 在前、PostToolUse 在後 → 已處理" 0 "$(lv_nd 'nJ|bJ' length)"
+expect_eq "(t, ms) 相同時依檔案行序：PostToolUse 在前、PermissionRequest 在後 → 仍開著" 1 "$(lv_nd 'nK|bK' length)"
+expect_eq "Notification auth_success（s1）→ 不開 need" 0 "$(lv_nd 'nL|' length)"
+expect_eq "auth_success 出現在 s1 的 idle_prompt 之後 → 該 need 關閉" 0 "$(lv_nd 'nM|' length)"
+expect_eq "5 小時前開啟、之後沒事件的 need → 不列" 0 "$(lv_nd 'nN|bN' length)"
+lv_ev -50 PostToolUse nA bA implementer main '{"tool":"Bash"}'
+lv_ev -20 SubagentStop nB bB implementer main
+lv_ev -10 UserPromptSubmit nE "" "" main
+lv_ev -10 PostToolUse nF "" "" main '{"tool":"AskUserQuestion"}'
+lv_run
+expect_eq "補上關閉者 → needs 恰剩沒被關的四筆、feed 未達 50 筆上限（逐 id 查 feed 才可靠）" "nG|bG,nH|,nI|bI,nK|bK true" \
+    "$(lv_need_ids) $(lvq '(.feed | length) < 50')"
+expect_eq "之後一筆 s1／a1 的 PostToolUse → needs 0 筆" 0 "$(lv_nd 'nA|bA' length)"
+expect_eq "feed：need 出現與處理都有，新的在前" "need_done need_open" "$(lv_fd 'nA|bA' 'map(.kind) | join(" ")')"
+expect_eq "該 agent SubagentStop → need 關閉" 0 "$(lv_nd 'nB|bB' length)"
+expect_eq "之後 UserPromptSubmit s1 → 0 筆" 0 "$(lv_nd 'nE|' length)"
+expect_eq "PostToolUse AskUserQuestion → 0 筆" 0 "$(lv_nd 'nF|' length)"
 
 # --- 壞行與版本
 lv_reset; lv_ev -600 SubagentStart s1 a1 implementer main
@@ -6265,24 +6288,30 @@ expect_eq "curGroups 變了（沒有目前任務）→ 重產後 lane 的 group 
     "$(sed -n 's/^window\.OVERVIEW_LIVE = //; s/;$//p' "$TGO/live.js" 2>/dev/null | jq -r '.lanes[0].group' 2>/dev/null)"
 
 # --- 被中斷的 agent（2026-11-16）：restart／silent、閒置主 session、feed 上限
-lv_ss() { lv_ev "$1" SessionStart "$2" "" "" main "{\"ss\":\"$3\"}"; }
-lv_reset; lv_ev -600 SubagentStart s1 a1 implementer main; lv_ev -590 PostToolUse s1 a1 implementer main '{"tool":"Bash"}'; lv_ss -500 s1 resume; lv_run
+# SessionStart 的各種情境放同一份事件檔：第 N 種用 sid cN、agent aN（中斷判定只看同 sid），
+# 斷言名稱裡的 a1／s1／s2 指「該情境的那一個」
+lv_reset; lv_act a1 "實作階段"
+lv_ev -600 SubagentStart c1 a1 implementer main; lv_ev -590 PostToolUse c1 a1 implementer main '{"tool":"Bash"}'; lv_ss -500 c1 resume
+lv_ev -600 SubagentStart c2 a2 implementer main; lv_ss -500 c2 clear
+lv_ev -600 SubagentStart c3 a3 implementer main; lv_ss -500 c3 startup
+lv_ev -600 SubagentStart c4 a4 implementer main; lv_ss -500 c4 compact
+lv_ev -600 SubagentStart c5 a5 implementer main; lv_ss -500 c5 resume; lv_ev -400 PostToolUse c5 a5 implementer main '{"tool":"Bash"}'
+lv_ev -600 SubagentStart c6 a6 implementer main; lv_ss -500 c6x resume
+lv_ss -700 c7 resume; lv_ev -600 SubagentStart c7 a7 implementer main
+lv_ev -600 SubagentStart c8 a8 implementer main; lv_ev -500 PermissionRequest c8 a8 implementer main "$LV_PR"; lv_ss -400 c8 resume
+lv_run
+expect_eq "SessionStart 情境合在一起：lanes 恰為不該中斷的四個、needs 為空" "a4,a5,a6,a7 " "$(lv_ids) $(lv_need_ids)"
 expect_eq "a1 Start、PostToolUse、之後同 sid SessionStart resume、a1 沒再有事件 → lanes 不含 a1，feed 第一筆是 agent_cut（restart、t 為 SessionStart 的 t）" \
-    "0 agent_cut a1 restart $((LV_NOW - 500))" "$(lvq '"\(.lanes | length) \(.feed[0].kind) \(.feed[0].id) \(.feed[0].why) \(.feed[0].t)"')"
-expect_eq "agent_cut 的欄位：who、where、text 為 description" "implementer main 實作階段" \
-    "$(lv_act a1 "實作階段"; lv_run; lvq '.feed[0] | "\(.who) \(.where) \(.text)"')"
-lv_reset; lv_ev -600 SubagentStart s1 a1 implementer main; lv_ss -500 s1 clear; lv_run
-expect_eq "SessionStart clear 也算 restart" "0 restart" "$(lvq '"\(.lanes | length) \(.feed[0].why)"')"
-lv_reset; lv_ev -600 SubagentStart s1 a1 implementer main; lv_ss -500 s1 startup; lv_run
-expect_eq "SessionStart startup 也算 restart" "0 restart" "$(lvq '"\(.lanes | length) \(.feed[0].why)"')"
-lv_reset; lv_ev -600 SubagentStart s1 a1 implementer main; lv_ss -500 s1 compact; lv_run
-expect_eq "SessionStart compact 不算 → a1 仍在 lanes、feed 沒有 agent_cut" "1 0" "$(lvq '"\(.lanes | length) \([.feed[] | select(.kind == "agent_cut")] | length)"')"
-lv_reset; lv_ev -600 SubagentStart s1 a1 implementer main; lv_ss -500 s1 resume; lv_ev -400 PostToolUse s1 a1 implementer main '{"tool":"Bash"}'; lv_run
-expect_eq "SessionStart 之後 a1 還有事件 → 仍在 lanes" "1 0" "$(lvq '"\(.lanes | length) \([.feed[] | select(.kind == "agent_cut")] | length)"')"
-lv_reset; lv_ev -600 SubagentStart s1 a1 implementer main; lv_ss -500 s2 resume; lv_run
-expect_eq "SessionStart 的 sid 是 s2（不同 session）→ a1 仍在 lanes" "1 0" "$(lvq '"\(.lanes | length) \([.feed[] | select(.kind == "agent_cut")] | length)"')"
-lv_reset; lv_ss -700 s1 resume; lv_ev -600 SubagentStart s1 a1 implementer main; lv_run
-expect_eq "SessionStart 在 a1 開始之前 → 不影響 a1" 1 "$(lvq '.lanes | length')"
+    "0 agent_cut a1 restart $((LV_NOW - 500))" "$(lv_n a1) $(lv_fa a1 '"\(.kind) \(.id) \(.why) \(.t)"')"
+expect_eq "agent_cut 的欄位：who、where、text 為 description" "implementer main 實作階段" "$(lv_fa a1 '"\(.who) \(.where) \(.text)"')"
+expect_eq "SessionStart clear 也算 restart" "0 restart" "$(lv_n a2) $(lv_fa a2 .why)"
+expect_eq "SessionStart startup 也算 restart" "0 restart" "$(lv_n a3) $(lv_fa a3 .why)"
+expect_eq "SessionStart compact 不算 → a1 仍在 lanes、feed 沒有 agent_cut" "1 0" "$(lv_n a4) $(lv_cuts a4)"
+expect_eq "SessionStart 之後 a1 還有事件 → 仍在 lanes" "1 0" "$(lv_n a5) $(lv_cuts a5)"
+expect_eq "SessionStart 的 sid 是 s2（不同 session）→ a1 仍在 lanes" "1 0" "$(lv_n a6) $(lv_cuts a6)"
+expect_eq "SessionStart 在 a1 開始之前 → 不影響 a1" 1 "$(lv_n a7)"
+expect_eq "a1 有未處理的 approve、之後 SessionStart resume → needs 0 筆，feed 有該 need 的 need_done" "0 1" \
+    "$(lv_nd 'c8|a8' length) $(lv_fd 'c8|a8' 'map(select(.kind == "need_done")) | length')"
 
 # smartwork 實例：planner A 開始後最後事件、同 session resume、planner B 開始又完成
 lv_reset
@@ -6293,49 +6322,37 @@ expect_eq "smartwork 重現：lanes 0 筆；feed 有 A 的 agent_cut 與 B 的 a
     "$(lvq '"\(.lanes | length) \([.feed[] | select(.kind == "agent_cut") | .id] | first) \([.feed[] | select(.kind == "agent_done") | .id] | first)"')"
 expect_eq "中斷的 aA 不算進 doneToday.agents（只有 aB）" 1 "$(lvq '.doneToday.agents')"
 
-# silent
-lv_reset; lv_ev -1900 SubagentStart s1 a1 implementer main; lv_ev -1860 PostToolUse s1 a1 implementer main '{"tool":"Read"}'; lv_run
+# silent 與「不該判中斷」的九種情境放同一份事件檔：第 N 種用 sid sN、agent aN
+# （斷言名稱裡的 a1／s1 指「該情境的那一個」）
+lv_reset
+lv_ev -1900 SubagentStart s1 a1 implementer main; lv_ev -1860 PostToolUse s1 a1 implementer main '{"tool":"Read"}'
+lv_ev -3000 SubagentStart s2 a2 implementer main; lv_ev -3000 PostToolUse s2 a2 implementer main '{"tool":"Read"}'
+lv_ev -3030 SubagentStart s3 a3 implementer main; lv_ev -3030 PostToolUse s3 a3 implementer main '{"tool":"Read"}'
+lv_ev -600 SubagentStart s4 a4 implementer main; lv_ss -500 s4 resume
+lv_ev -1740 SubagentStart s5 a5 implementer main; lv_ev -1740 PostToolUse s5 a5 implementer main '{"tool":"Read"}'
+lv_ev -3000 SubagentStart s6 a6 implementer main; lv_ev -3000 PreToolUse s6 a6 implementer main '{"tool":"Bash","act":"跑 整套測試"}'
+lv_ev -3000 SubagentStart s7 a7 implementer main; lv_ev -3000 PreToolUse s7 a7 implementer main '{"tool":"PowerShell","act":"跑 測試"}'
+lv_ev -3000 SubagentStart s8 a8 implementer main; lv_ev -3000 PostToolUse s8 a8 implementer main '{"tool":"Bash"}'
+lv_ev -3000 SubagentStart s9 a9 implementer main; lv_ev -2800 PermissionRequest s9 a9 implementer main "$LV_PR"
+lv_run
+expect_eq "九種情境合在一起：lanes 恰為不該中斷的四個、needs 恰為等批准那一筆" "a5,a6,a7,a9 s9|a9" "$(lv_ids) $(lv_need_ids)"
 expect_eq "最後一筆 PostToolUse 距今 31 分鐘 → 不在 lanes，feed 有 why silent（t 為最後一筆 + 30 分鐘）" "0 agent_cut silent $((LV_NOW - 1860 + 1800))" \
-    "$(lvq '"\(.lanes | length) \(.feed[0].kind) \(.feed[0].why) \(.feed[0].t)"')"
-lv_reset; lv_ev -3000 SubagentStart s1 a1 implementer main; lv_ev -3000 PostToolUse s1 a1 implementer main '{"tool":"Read"}'; lv_run
-expect_eq "silent 的 agent_cut 帶 idle＝最後一筆距今的整數分鐘（50）" "silent 50" "$(lvq '"\(.feed[0].why) \(.feed[0].idle)"')"
-lv_reset; lv_ev -3030 SubagentStart s1 a1 implementer main; lv_ev -3030 PostToolUse s1 a1 implementer main '{"tool":"Read"}'; lv_run
-expect_eq "idle 向下取整（3030 秒 → 50 分鐘）" 50 "$(lvq '.feed[0].idle')"
-lv_reset; lv_ev -600 SubagentStart s1 a1 implementer main; lv_ss -500 s1 resume; lv_run
-expect_eq "restart 的 agent_cut 不帶 idle（null）" "restart null" "$(lvq '"\(.feed[0].why) \(.feed[0].idle)"')"
-lv_reset; lv_ev -1740 SubagentStart s1 a1 implementer main; lv_ev -1740 PostToolUse s1 a1 implementer main '{"tool":"Read"}'; lv_run
-expect_eq "距今 29 分鐘 → 仍在 lanes" 1 "$(lvq '.lanes | length')"
-lv_reset; lv_ev -3000 SubagentStart s1 a1 implementer main; lv_ev -3000 PreToolUse s1 a1 implementer main '{"tool":"Bash","act":"跑 整套測試"}'; lv_run
-expect_eq "最後一筆是 PreToolUse Bash、距今 50 分鐘 → 仍在 lanes" 1 "$(lvq '.lanes | length')"
-lv_reset; lv_ev -3000 SubagentStart s1 a1 implementer main; lv_ev -3000 PreToolUse s1 a1 implementer main '{"tool":"PowerShell","act":"跑 測試"}'; lv_run
-expect_eq "最後一筆是 PreToolUse PowerShell、距今 50 分鐘 → 仍在 lanes" 1 "$(lvq '.lanes | length')"
-lv_reset; lv_ev -3000 SubagentStart s1 a1 implementer main; lv_ev -3000 PostToolUse s1 a1 implementer main '{"tool":"Bash"}'; lv_run
-expect_eq "最後一筆是 PostToolUse Bash、距今 50 分鐘 → 判中斷（指令已跑完）" "0 silent" "$(lvq '"\(.lanes | length) \(.feed[0].why)"')"
+    "$(lv_n a1) $(lv_fa a1 '"\(.kind) \(.why) \(.t)"')"
+expect_eq "silent 的 agent_cut 帶 idle＝最後一筆距今的整數分鐘（50）" "silent 50" "$(lv_fa a2 '"\(.why) \(.idle)"')"
+expect_eq "idle 向下取整（3030 秒 → 50 分鐘）" 50 "$(lv_fa a3 .idle)"
+expect_eq "restart 的 agent_cut 不帶 idle（null）" "restart null" "$(lv_fa a4 '"\(.why) \(.idle)"')"
+expect_eq "距今 29 分鐘 → 仍在 lanes" 1 "$(lv_n a5)"
+expect_eq "最後一筆是 PreToolUse Bash、距今 50 分鐘 → 仍在 lanes" 1 "$(lv_n a6)"
+expect_eq "最後一筆是 PreToolUse PowerShell、距今 50 分鐘 → 仍在 lanes" 1 "$(lv_n a7)"
+expect_eq "最後一筆是 PostToolUse Bash、距今 50 分鐘 → 判中斷（指令已跑完）" "0 silent" "$(lv_n a8) $(lv_fa a8 .why)"
+expect_eq "最後一筆是等批准、距今 47 分鐘 → 不判 silent，仍在 lanes、need 留在「需要你」" "1 1 0" \
+    "$(lv_n a9) $(lv_nd 's9|a9' length) $(lv_cuts a9)"
 lv_reset; lv_ev -360 SubagentStart s1 a1 implementer main; lv_ev -360 PostToolUse s1 a1 implementer main '{"tool":"Read"}'
 env TZ=UTC OVERVIEW_NOW="$LV_NOW" OVERVIEW_LIVE_CUT_MIN=5 bash "$LV/.claude/scripts/overview.sh" --live "$LV" >/dev/null 2>&1
 expect_eq "OVERVIEW_LIVE_CUT_MIN=5、距今 6 分鐘 → 判中斷" "0 silent" "$(lvq '"\(.lanes | length) \(.feed[0].why)"')"
 lv_reset; lv_ev -360 SubagentStart s1 a1 implementer main; lv_ev -360 PostToolUse s1 a1 implementer main '{"tool":"Read"}'
 env TZ=UTC OVERVIEW_NOW="$LV_NOW" OVERVIEW_LIVE_CUT_MIN=abc bash "$LV/.claude/scripts/overview.sh" --live "$LV" >/dev/null 2>&1
 expect_eq "OVERVIEW_LIVE_CUT_MIN 不是整數 → 退回 30 分鐘（6 分鐘仍在 lanes）" 1 "$(lvq '.lanes | length')"
-
-# 中斷的 agent 還開著的 need
-lv_reset; lv_ev -600 SubagentStart s1 a1 implementer main; lv_ev -500 PermissionRequest s1 a1 implementer main "$LV_PR"; lv_ss -400 s1 resume; lv_run
-expect_eq "a1 有未處理的 approve、之後 SessionStart resume → needs 0 筆，feed 有該 need 的 need_done" "0 1" \
-    "$(lvq '"\(.needs | length) \([.feed[] | select(.kind == "need_done")] | length)"')"
-lv_reset; lv_ev -3000 SubagentStart s1 a1 implementer main; lv_ev -2800 PermissionRequest s1 a1 implementer main "$LV_PR"; lv_run
-expect_eq "最後一筆是等批准、距今 47 分鐘 → 不判 silent，仍在 lanes、need 留在「需要你」" "1 1 0" \
-    "$(lvq '"\(.lanes | length) \(.needs | length) \([.feed[] | select(.kind == "agent_cut")] | length)"')"
-
-# 閒置主 session
-lv_reset; lv_ev -900 PostToolUse s1 "" "" main '{"tool":"Bash","act":"跑 ls"}'; lv_ev -800 Stop s1 "" "" main
-lv_ev -660 Notification s1 "" "" main '{"need":"reply","nt":"idle_prompt","text":"Claude 在等你的輸入"}'; lv_run
-expect_eq "主 session：PostToolUse → Stop → idle_prompt（11 分鐘前）→ lanes 沒有 s1；needs 有 1 筆 reply" "0 1 reply" \
-    "$(lvq '"\(.lanes | length) \(.needs | length) \(.needs[0].kind)"')"
-lv_reset; lv_ss -60 s1 startup; lv_run
-expect_eq "主 session 只有一筆 SessionStart startup → lanes 沒有 s1" 0 "$(lvq '.lanes | length')"
-lv_reset; lv_ss -300 s1 startup; lv_ev -200 UserPromptSubmit s1 "" "" main; lv_ss -100 s1 compact; lv_run
-expect_eq "UserPromptSubmit 之後有 SessionStart compact → 仍在 lanes（略過 SessionStart 看最後一筆）、since 為 UserPromptSubmit 的 t" "1 $((LV_NOW - 200))" \
-    "$(lvq '"\(.lanes | length) \(.lanes[0].since)"')"
 
 # feed 上限 50
 lv_reset
