@@ -7353,7 +7353,7 @@ EOJS
         { print }' "$EL_TPL" > "$1/index.html"
 }
 el_run() {
-    "$EL_CHROME" --headless=new --no-sandbox --disable-gpu --user-data-dir="$EL/prof" --window-size=1440,1000 --virtual-time-budget=30000 \
+    "$EL_CHROME" --headless=new --no-sandbox --disable-gpu --user-data-dir="$EL/prof" --window-size=1440,1000 --virtual-time-budget=30000 "${@:2}" \
         --dump-dom "file://$1/index.html#map" 2>/dev/null | sed -n 's/.*<pre id="result">\(.*\)<\/pre>.*/\1/p' | sed 's/&quot;/"/g; s/&lt;/</g; s/&gt;/>/g; s/&amp;/\&/g'
 }
 rm -rf "$EL"; mkdir -p "$EL"
@@ -7622,7 +7622,9 @@ if [ -n "$EL_CHROME" ] && [ -x "$EL_CHROME" ]; then
   }, 800);
 });'
         sed -i "s/^var swap = null,/var OP = \"$el_op\", swap = null,/" "$EL/$el_op/index.html"
-        el_data D2 "$EL/$el_op"; el_data D2 "$EL/$el_op" data2.js "$el_new"; EL_RES=$(el_run "$EL/$el_op")
+        el_data D2 "$EL/$el_op"; el_data D2 "$EL/$el_op" data2.js "$el_new"
+        # 關掉聚焦的動畫：CI 忙的時候 800ms 內播不完，記到的是動畫中途的位置（2026-12-30 main 紅過一次）
+        EL_RES=$(el_run "$EL/$el_op" --force-prefers-reduced-motion)
         expect_eq "$el_op 之後換一份多一個模組的 data.js → 重排完平移縮放不變" "elk 2 true true" "$(elr '"\(.layout) \(.runs) \(.acted) \(.kept)"')"
     done
 
