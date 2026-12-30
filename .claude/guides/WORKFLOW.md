@@ -165,7 +165,7 @@ VS Code 的 Simple Browser（Ctrl+Shift+P → `Simple Browser: Show`）貼網址
 純 SSH 時 `/task-status` 會多印一行 `ssh -L <port>:127.0.0.1:<port> <你的主機>`，在自己電腦另開終端機執行後貼上網址。
 關閉伺服器：`bash .claude/scripts/overview-serve.sh --stop`。
 
-舊專案跑完 `update-template` 後，下一次開 session 就會自動產生第一份。
+舊專案用 `gd` 更新後，下一次開 session 就會自動產生第一份。
 產生器與資料格式見 `.claude/scripts/overview.sh` 檔頭（唯一來源）。
 
 ### Ad-hoc 路徑（沒跑 /task-next，直接叫我改東西）
@@ -261,10 +261,10 @@ PreToolUse 閘門攔截（.current-task-mode 不存在）
 
 | 放哪裡 | 影響 |
 |---|---|
-| `.claude/settings.local.json` | 只有這個專案、這台電腦；`update-template` 不會動它 |
+| `.claude/settings.local.json` | 只有這個專案、這台電腦；`gd` 不會動它 |
 | 模板 repo 的 `.claude/settings.json` | 之後複製或更新到的專案都帶著走 |
 
-不要改在一般專案的 `.claude/settings.json`：下次 `update-template` 會整份蓋掉。想退回就刪掉那一行。
+不建議改在一般專案的 `.claude/settings.json`：之後 `gd` 更新時會保留你那份，模板新增的 hook 接線就不會自動加進去，要自己比對。想退回就刪掉那一行。
 每次詢問的原因記在 `.claude/logs/hooks.log`（搜尋 `delete gate`），可以拿來判斷該不該換檔位。
 
 ### 坑閘門：同一個坑不踩第二次
@@ -416,8 +416,8 @@ Claude Code，Claude Code 寫進自己的 terminal，再由你本機 VS Code 裡
 **需要**：Claude Code v2.1.141 以上（`terminalSequence` 從這版開始）。
 
 **1. 裝擴充套件**：vsix 在**模板 repo** 的 `tools/vscode-claude-attention/vscode-claude-attention-0.1.0.vsix`；
-用模板建的新專案與 `update-template` 都**不會**帶這個檔，要從模板 repo（clone 或取得那個檔）拿。
-擴充套件**每台電腦裝一次**、所有專案共用；通知要送出的 hook 端隨模板／`update-template` 已經在專案裡，不用另外裝。
+用 `gd` 建立或更新的專案都**不會**帶這個檔，要從模板 repo（clone 或取得那個檔）拿。
+擴充套件**每台電腦裝一次**、所有專案共用；通知要送出的 hook 端隨 `gd` 已經裝在專案裡，不用另外裝。
 裝在**本機**（Windows 那端）的 VS Code，Remote-SSH 視窗也一樣。做法（2026-12-09 實測）：
 在 Remote-SSH 視窗的檔案總管對 VM 上的 `.vsix` 按右鍵，選 `Install Extension VSIX`，就會裝到
 「LOCAL - INSTALLED」，不用先下載到 Windows。本機視窗則用擴充套件面板的 `Install from VSIX...`。
@@ -564,14 +564,14 @@ toast 本身的設定（`claudeAttention.skipWhenActive`、`sound`、`timeout` �
 ### 尚未做的（已規劃）
 
 - **plugin 化發佈** —— 把 `skills/ commands/ agents/ hooks/` 拆成 Claude Code plugin 走
-  marketplace，改版號即自動更新（取代手動 `update-template.sh`）。
+  marketplace，改版號即自動更新（取代手動執行 `gd`）。
   代價：指令會變 `/taskmaster:task-next`；且 plugin 帶不了 `rules/`，需先把 rules 改寫成
   SessionStart 注入的 skill（`using-taskmaster` 已示範這個路徑）。
 - **constitution（專案不變量）** —— `rules/` 是模板通用規範，缺「這個專案不可違反的原則」。
 
 ## 改動 hook 之後（模板 repo 限定）
 
-專案不帶 `hooks/tests/`（copy／update-template 都排除），這節只適用於開發模板本身。
+專案不帶 `hooks/tests/`（`gd` 不裝），這節只適用於開發模板本身。
 
 ```bash
 bash .claude/hooks/tests/run-tests.sh --changed <起點>   # 依改動挑節
@@ -580,7 +580,7 @@ bash .claude/scripts/check-counts.sh --tests 2111         # 文件計數一致�
 ```
 
 CI（`.github/workflows/template-ci.yml`）會在 push 與 PR 時自動跑整套與計數檢查，
-加上 Windows/Git Bash 的回歸測試、shell 與 PowerShell 語法、copy/update-template 沙箱實跑。
+加上 Windows/Git Bash 的回歸測試、shell 與 PowerShell 語法、`gd` 三平台測試與沙箱實跑。
 
 整套 2215 個案例，全綠才算沒破壞閘門；什麼時候跑整套、什麼時候依改動挑，唯一來源是
 `commands/verify.md` 步驟 4。詳見 `.claude/hooks/tests/README.md`。

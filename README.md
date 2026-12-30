@@ -24,19 +24,28 @@
 
 > 想在 Claude 需要你（權限確認、問問題、長任務做完）時收到系統通知與把 VS Code 拉到最上層：見 `.claude/guides/WORKFLOW.md`「需要你時的通知」。擴充套件每台電腦裝一次，vsix 在本 repo 的 `tools/vscode-claude-attention/`。
 
+### 每台電腦裝一次
+
+```bash
+git clone https://github.com/bheadwei/claude-GUNDAM-zh-tw.git   # 已經有就不用
+cd claude-GUNDAM-zh-tw
+bash scripts/gd.sh --setup       # Windows 請在 Git Bash 執行；不要在 Claude Code 裡面跑
+```
+
+會做三件事，每一件都先問：安裝 `gd` 指令、設定三個 MCP（context7、playwright、firecrawl）、檢查 Playwright 要用的瀏覽器。
+MCP（讓 Claude 使用外部工具的介面）設在電腦層級，所有專案共用，不用每個專案各填一次金鑰。
+
+裝好後在哪個資料夾都能打 `gd`，Windows 的 PowerShell 也可以。已經有別的 `gd`（例如 oh-my-zsh 的 `git diff` 別名）時會提醒，
+可以改名：`bash scripts/gd.sh --setup --name <別名>`。
+
 ### 開新專案
 
 ```bash
-# Git Bash / Linux / macOS / WSL
-bash scripts/copy-template.sh /path/to/new-project
-
-# Windows PowerShell（只用於複製，hooks 仍需 Git Bash 執行）
-powershell -ExecutionPolicy Bypass -File scripts\copy-template.ps1 D:\projects\my-app
+gd /path/to/new-project          # Windows：gd D:\projects\my-app
 ```
 
-複製腳本會自動排除 `settings.local.json`、`taskmaster-data/`、`logs/`、`sessions/`、
-`context/`、`coordination/`、`workshop/`、根目錄 `scripts/`（模板自己的維護腳本）、根目錄 `tools/`（VS Code 擴充套件，每台電腦裝一次）與本 repo 的
-`CLAUDE.md`——手動 `cp -r` 會把這些專案專屬資料一起帶走，造成新專案被舊資料污染。
+一律安裝 GitHub 上最新的 `main`，跟模板資料夾目前停在哪個分支無關；抓不到時會問要不要用本機已有的版本。
+只裝專案用得到的檔，模板自己的 `CLAUDE.md`、報告、`scripts/`、`tools/`、`workshop/` 不會帶過去——不要手動 `cp -r`。
 
 ```bash
 cd /path/to/new-project
@@ -57,32 +66,33 @@ claude
 
 ### 更新既有專案
 
-模板改版後，用 `update-template` 把最新資產同步過去——**只更新模板擁有的檔案，
-完全不碰該專案的 WBS、plan、時間紀錄、session 與問答歷史**。
+跟開新專案是同一個指令，會自動分辨：
 
 ```bash
-bash scripts/update-template.sh /path/to/project --dry-run   # 先預覽
-bash scripts/update-template.sh /path/to/project             # 實跑（自動備份到 .claude-backups/）
+gd /path/to/project --dry-run    # 只預覽，不動任何檔
+gd /path/to/project              # 先列出會改什麼，回答 y 才寫入
 ```
 
-| 分類 | 涵蓋 | 行為 |
-|---|---|---|
-| SYNC | `agents/ commands/ rules/ skills/ hooks/ guides/ templates/ ui/ scripts/` | 覆寫（加 `--prune` 才刪除多出來的舊檔） |
-| MERGE | `context/ coordination/` | 只補骨架，**永不刪除**既有報告與交接 |
-| PRESERVE | `taskmaster-data/ sessions/ logs/ qa-history/ settings.local.json` + 專案自己的 `CLAUDE.md`、根目錄 `scripts/`、`.mcp.json.*.example` | 完全不碰 |
+| 專案裡的檔 | 會怎麼處理 |
+|---|---|
+| 模板的檔，你沒改過 | 更新成新版 |
+| 模板的檔，你改過、模板沒改 | 保留你的 |
+| 模板的檔，兩邊都改過 | **保留你的**，新版放在 `.claude-backups/<時間>/new/` 供比對 |
+| 模板已經移除的舊檔 | 沒改過才刪除，改過就保留 |
+| 你自己新增的 agent、skill、command | 不動 |
+| WBS、計畫、報告、session、問答紀錄、`settings.local.json`、`CLAUDE.md`、`.mcp.json` | 不動 |
+| `.gitignore`、`.vscode/settings.json` | 只補缺少的設定，你原有的規則不動 |
 
-上表 SYNC 的 `scripts/` 是 `.claude/scripts/`。根目錄 `scripts/` 與 `.mcp.json.*.example` **不同步也不刪**——
-舊版同步過去的 `scripts/update-template.*`、`copy-template.*`、`check-counts.sh` 與 mcp 範例若用不到，手動刪掉即可。
+被更新或刪除的檔，原本的內容都在 `.claude-backups/<時間>/old/`。裝的是哪一版記在 `.claude/template.lock`，請一起 commit。
 
-可選參數：`--prune`（清掉目標多出來的模板舊檔）、`--claude-only`（只更新 `.claude/`）、
-`--no-backup`。PowerShell 版本為 `scripts\update-template.ps1 -Destination <path> -DryRun`。
+想改用模板那份：`gd /path/to/project --take <檔案>`。沒有網路：加 `--offline`，用本機已抓過的版本。不想被問：加 `--yes`。
 
 > **更新後記得跑一次 `/task-status`**——若該專案的 `wbs.md` 還是舊版面（沒有「現況」區），
 > 它會提議轉換成新版面，長內容搬到該去的檔案（一次性遷移，不丟資料）。
 
-> **更新後要重開 Claude Code session**，新的 hook 接線才會生效。`.claude/settings.json` 會被覆寫，
-> 專案自己的設定請放 `settings.local.json`（覆寫前的版本在 `.claude-backups/`）。
-> VS Code 擴充套件不隨 update 走，每台電腦從本 repo 的 `tools/vscode-claude-attention/` 裝一次，
+> **更新後要重開 Claude Code session**，新的 hook 接線才會生效。專案自己的設定請放 `settings.local.json`：
+> 改過 `.claude/settings.json` 的話，`gd` 會保留你那份，模板新增的 hook 接線就不會自動加進去（會提醒你比對）。
+> VS Code 擴充套件不隨 `gd` 更新，每台電腦從本 repo 的 `tools/vscode-claude-attention/` 裝一次，
 > 步驟見 `.claude/guides/WORKFLOW.md`「需要你時的通知」。
 
 ---
@@ -94,7 +104,7 @@ claude_v2026/
 ├── CLAUDE.md                         # 模板本身的開發須知（不複製到新專案）
 ├── .mcp.json.windows.example         # MCP 範本（Windows）
 ├── .mcp.json.linux.example           # MCP 範本（Linux / macOS）
-├── scripts/                          # copy-template / update-template（.sh + .ps1）、sync-ui-sources（不帶到專案）
+├── scripts/                          # gd（安裝與更新專案）、sync-ui-sources（不帶到專案）
 ├── tools/                            # VS Code 擴充套件 Claude Attention（通知＋拉視窗，vsix 進版控，每台電腦裝一次，不帶到專案）
 └── .claude/
     ├── README.md                     # 配置目錄詳細說明
@@ -171,7 +181,7 @@ claude_v2026/
 （或 `bash .claude/scripts/overview.sh --print-path`）。不用手動重產：寫 wbs／plan／架構文件或程式碼檔時
 hook 在背景更新，畫面每 3 秒自己重讀（現況分頁的即時資料每 2 秒）。地圖可拖曳平移、縮放（放大會顯示更多細節）、
 雙擊模組聚焦，左下角有小地圖可跳轉；點模組可展開看內部檔案與 import，右側欄列出它參與的資料流；
-產物在 `taskmaster-data/overview/`，不進 git。網址是 `/task-status` 起的本機伺服器（`overview-serve.sh`，只綁 127.0.0.1、網址帶 token、閒置 30 分鐘自動結束；需要 Python 3.7 以上，沒有就退回 `file://`）。網址固定、可加書籤；外洩時跑 `bash .claude/scripts/overview-serve.sh --rotate` 換一個。SSH 遠端開發在自己電腦用 `ssh -L <port>:127.0.0.1:<port> <主機>` 轉發 port 後貼上網址（VS Code Remote 會自動轉發）。用 Live Server 開也不會閃（`copy-template`／`update-template` 會在目標的 `.vscode/settings.json` 讓它忽略地圖資料夾；工作區根不是專案根時 glob 對不到，仍會閃）。
+產物在 `taskmaster-data/overview/`，不進 git。網址是 `/task-status` 起的本機伺服器（`overview-serve.sh`，只綁 127.0.0.1、網址帶 token、閒置 30 分鐘自動結束；需要 Python 3.7 以上，沒有就退回 `file://`）。網址固定、可加書籤；外洩時跑 `bash .claude/scripts/overview-serve.sh --rotate` 換一個。SSH 遠端開發在自己電腦用 `ssh -L <port>:127.0.0.1:<port> <主機>` 轉發 port 後貼上網址（VS Code Remote 會自動轉發）。用 Live Server 開也不會閃（`gd` 會在專案的 `.vscode/settings.json` 讓它忽略地圖資料夾；工作區根不是專案根時 glob 對不到，仍會閃）。
 關閉用環境變數 `OVERVIEW=off`。使用方式見 `.claude/guides/WORKFLOW.md`「想看整體長什麼樣」，
 產生器與設定見 `.claude/scripts/overview.sh` 檔頭。
 

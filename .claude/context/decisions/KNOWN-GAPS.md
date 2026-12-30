@@ -5,12 +5,12 @@
 **為什麼不放 CLAUDE.md**：這些只在動到相關機制時才需要，常駐會讓每個 session 多付約 3 KB。
 CLAUDE.md 只留指標和一條當下就要照做的（衝突檔含 hook 時自己看 `git status`）。
 
-**什麼時候讀**：改 hook、改發佈流程（`copy-template`／`update-template`）、跑壓力測試、
+**什麼時候讀**：改 hook、改發佈流程（`gd`）、跑壓力測試、
 或懷疑某個行為是已知問題時。用 grep 找關鍵字比通讀快。
 
 ---
 
-- **發佈仍是 pull 式**：`copy-template` / `update-template` 要手動跑。真正的自動更新要走 Claude Code plugin marketplace（改版號即更新），但 plugin **帶不了 `rules/`**，且指令會變 `/taskmaster:task-next`。`using-taskmaster` 已示範「rules 改寫成 SessionStart 注入的 skill」這條遷移路徑
+- **發佈仍是 pull 式**：每個專案要手動跑 `gd`。真正的自動更新要走 Claude Code plugin marketplace（改版號即更新），但 plugin **帶不了 `rules/`**，且指令會變 `/taskmaster:task-next`。`using-taskmaster` 已示範「rules 改寫成 SessionStart 注入的 skill」這條遷移路徑
 - **沒有 constitution**：`rules/` 是模板通用規範，缺「這個專案不可違反的原則」那一層
 - **workshop 第 5 章教的機制已不存在**：`workshop/docs/slides/ch5_advanced.md`（4 處）與 `01_workshop_prd.md`（2 處）還在教「從 `custom-rule&skill/` 複製 94 個技能包」，但備份池已於 v5.6 移除。新說法是「委派 `skill-curator`」（它查官方文檔、寫觸發式 description、接線、驗證）。**開課前務必修**。未動的原因：`.md` 與手改的 `.pptx` 關係未確認
 - **壓力測試已實跑一輪，但測不到正向題**（2026-09-09，結果與判讀在 `.claude/tests/skill-compliance/results/20260909-130333/_判讀.md`，該目錄不進版控）。三件事：
