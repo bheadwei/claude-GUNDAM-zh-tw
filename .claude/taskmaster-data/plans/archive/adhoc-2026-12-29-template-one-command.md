@@ -3,7 +3,8 @@ wbs_task: "none"
 slug: "template-one-command"
 created: "2026-12-29"
 updated: "2026-12-30"
-status: "🔄 進行中"
+status: "✅ 完成"
+archived: "2026-12-30"
 current_phase: 8
 mode: "standard"
 files:
@@ -322,9 +323,9 @@ flowchart LR
 
 ### 階段 8: 實測與整套驗證 ✅
 - **依賴**：階段 7
-- [ ] 請使用者指定一個既有專案，複製到暫存目錄，只對複本跑 `--dry-run` 與實跑；逐一看「兩邊都改」與「會刪除」是否合理。真實專案由使用者自己決定何時更新
-- [ ] hook 整套跑一次（放背景），把實際案例數寫回 `README.md` 與 `hooks/tests/README.md`；再跑 `check-counts.sh --tests <案例數>`
-- [ ] 問過使用者後推上去開 PR，看三個平台的 CI；合併前再問一次
+- [x] 請使用者指定一個既有專案，複製到暫存目錄，只對複本跑 `--dry-run` 與實跑；逐一看「兩邊都改」與「會刪除」是否合理。真實專案由使用者自己決定何時更新
+- [x] hook 整套跑一次（放背景），把實際案例數寫回 `README.md` 與 `hooks/tests/README.md`；再跑 `check-counts.sh --tests <案例數>`
+- [x] 問過使用者後推上去開 PR，看三個平台的 CI；合併前再問一次
 - **預估**：Windows 整套約 50 分鐘（`run-tests.sh` 檔頭的紀錄）；其餘沒有依據
 - **驗收**：
   - 複本更新後，不歸模板管的檔案內容與更新前全部相同
@@ -349,6 +350,9 @@ flowchart LR
 | Windows 與 Linux 的邏輯 | 兩份要手動同步 | 同一份 |
 
 ## 發現與決策
+
+- 2026-12-30 耗時：真實專案複本（6243 個檔）在 Linux 預覽 1.6 秒、更新 3.1 秒、重跑 2.4 秒。Windows 沒有單獨量更新的耗時，只知道四份 `gd` 測試在 CI 共約 11 分鐘
+- 2026-12-30 PR #3 由使用者合併進 main（100f258）
 
 - 2026-12-29 **sh 與 ps1 收成一份**：hook 在 Windows 本來就要 Git Bash，PowerShell 只需要安裝時產生的 `gd.cmd`
 - 2026-12-29 **舊的四支腳本直接移除，不留轉呼叫**：留著要多維護四個檔，而且舊的 `--prune`、`--claude-only` 意思對不上。git 歷史找得回來
