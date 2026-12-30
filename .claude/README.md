@@ -23,7 +23,7 @@
 ├── skills/       (31 個)      # 專案特定領域知識
 ├── hooks/                     # Hook 腳本＋lib/（閘門）＋tests/（回歸測試）
 ├── scripts/                   # context-gc.sh、check-counts.sh、overview.sh＋overview-scan.sh（專案圖解：骨架掃程式碼、進度看 WBS／plan）
-├── templates/                 # CLAUDE.md／WBS 版面範本、overview/index.html（專案圖解畫面原檔）
+├── templates/                 # CLAUDE.md／WBS 版面範本、overview/（專案圖解畫面原檔 index.html、排版函式庫 elk.bundled.js（EPL-2.0））
 ├── ui/                        # 設計系統 DESIGN.md + CATALOG.md（/ui-style 選用）
 ├── tests/skill-compliance/    # 壓力測試：模型會不會照 skill 做
 ├── output-styles/             # 回覆風格（預設 plain-language；另有 terse／decision／teaching／report，用 /output-style 切換）

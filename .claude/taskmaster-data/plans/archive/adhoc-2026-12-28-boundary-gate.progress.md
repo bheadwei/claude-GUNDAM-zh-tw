@@ -64,3 +64,4 @@ bash --version && jq --version     # 要 bash 4 以上、jq 1.7.1 以上
 ### pstack 五項修正
 
 分支 `feat/pstack-five-fixes`：A、B、C、E 已完成；D 會改 `verify.md`，等架構圖合併後再做。計畫在該分支的 `adhoc-2026-12-29-pstack-five-fixes.md`。
+- 2026-12-30 CI run 52506865273 全部通過（含 Windows 8 份），階段 3 完成

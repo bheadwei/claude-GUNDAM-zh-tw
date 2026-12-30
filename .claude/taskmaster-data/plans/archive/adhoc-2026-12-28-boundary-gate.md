@@ -2,8 +2,9 @@
 wbs_task: "none"
 slug: "boundary-gate"
 created: "2026-12-28"
-updated: "2026-12-29"
-status: "🔄 進行中"
+updated: "2026-12-30"
+status: "✅ 完成"
+archived: "2026-12-30"
 current_phase: 3
 mode: "critical"
 files:
@@ -122,10 +123,10 @@ flowchart LR
   - 狀態檔與 scratchpad 在 `project` 下仍是 allow；與專案檔一起刪 → 不表態
 - **注意**：rm 權限節開頭要 `unset RM_STATE_GATE`，否則使用者把檔位寫進設定後，在 Claude Code 裡跑測試會整片變紅
 
-### 階段 3: 文件、整套測試、切換說明 🔄
+### 階段 3: 文件、整套測試、切換說明 ✅
 - **依賴**：階段 1, 2
 - [x] `hooks/README.md`、`guides/WORKFLOW.md`（切換說明的唯一來源）、兩支腳本的檔頭、`KNOWN-GAPS.md` 記仍然漏的刪除方式
-- [ ] 整套測試只在這裡跑一次（背景）；案例數以 CI Ubuntu 為準更新
+- [x] 整套測試只在這裡跑一次（背景）；案例數以 CI Ubuntu 為準更新
 - [x] 模板的 `settings.json` 不設 `RM_STATE_GATE`；切換由使用者自己做，AI 不代改
 - **驗收**：
   - `copy-template.sh` 建出的新專案有 `delete-scope.sh`，`settings.json` 的 deny 含四條

@@ -45,7 +45,7 @@ informed: []
 - **地圖**：`elk.bundled.js`（elkjs 0.12.2，原樣）放 `templates/overview/` 成**獨立檔**、不內嵌——1.6MB 遠超
   ADR-2026-11-12-001 的 128KB 護欄。授權 EPL-2.0 全文放範本旁（不放 `.claude/ui/_licenses/`，那裡綁 UI 風格來源）。
   `overview.sh` 的舊位置計算保留，當 ELK 算完前的暫時位置與載入失敗時的退路。
-  實作：`plans/adhoc-2026-12-17-overview-elk-layout.md`。
+  實作：`plans/archive/adhoc-2026-12-17-overview-elk-layout.md`。
 - **文件**：mermaid 永遠是正本；給人看的場合在 md 上方放 `![](docs/diagrams/<名>.svg)`、mermaid 收進 `<details>`。
   新增 `doc-diagrams` skill 放畫法規則與雙軌寫法，附只用 Python 標準庫的 SVG 檢查腳本（文字溢出、線穿框、重疊）。
   `/docs-init` 寫完架構文件後問要不要產 SVG 版，推薦「產」。mermaid 改了而 SVG 沒跟上時 `/verify` 只印提醒、不擋。

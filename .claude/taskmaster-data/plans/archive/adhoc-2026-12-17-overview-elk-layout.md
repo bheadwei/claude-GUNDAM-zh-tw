@@ -4,6 +4,7 @@ slug: "overview-elk-layout"
 created: "2026-12-17"
 updated: "2026-12-30"
 status: "✅ 完成"
+archived: "2026-12-30"
 current_phase: 6
 mode: "standard"
 files:
@@ -186,7 +187,7 @@ flowchart LR
 - **依賴**：階段 1, 5
 - [x] 用 headless chrome 截 D1、D2、D3 與 messy-fullstack（`MAKE_FIXTURE_LARGE=1` 跑過 `overview.sh` 的真實輸出）四組 × 1440 寬淺色，再挑 D2 補 390 寬與深色各一張；每張跑 `qa-check.js` 與 `edge-check.js`，數字一起交給主模型 — 驗證：兩支的結果都全 0／false
 - [x] 主模型用 `AskUserQuestion` 給使用者看截圖：確認（Recommended）／要改（直接輸入要改的地方）。結果寫 `.claude/qa-history/YYYY-MM-DD-HHMMSS-overview-elk-review.md` — 驗證：檔案存在
-- [ ] `hooks/tests/README.md` 確認階段 3 的段落與最終行為一致 — 驗證：人讀。`.claude/README.md` 26、34 行補 `elk.bundled.js`（排版函式庫，EPL-2.0）**不在本線做**：文件線（`feat/doc-diagram-svg`）也改這個檔，留到兩條都合併後在主 checkout 補
+- [x] `hooks/tests/README.md` 確認階段 3 的段落與最終行為一致 — 驗證：人讀。`.claude/README.md` 26、34 行補 `elk.bundled.js`（排版函式庫，EPL-2.0）**不在本線做**：文件線（`feat/doc-diagram-svg`）也改這個檔，留到兩條都合併後在主 checkout 補
 - [x] ADR 改由主模型在開工前於 main 寫一份兩條線合併的（`.claude/context/decisions/ADR-2026-12-17-001-diagram-clarity.md`），本線不另寫 — 使用者 2026-12-17 決定
 - **預估**：1h
 - **驗收**：
