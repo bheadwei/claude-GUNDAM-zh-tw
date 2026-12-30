@@ -52,7 +52,7 @@
 - 路徑在 workspace root 與輸出目錄之外會被拒（`outside allowed roots`，原始碼）→ 改走下一個工具
 - console：`console.error` 與資源載入失敗的行以 `[ERROR]` 開頭；沒有 `[類型]` 開頭、內容是錯誤訊息或 stack 的是未捕捉例外（原始碼）
 - 瀏覽器路徑由 MCP 設定的 `--executable-path`（或 `PLAYWRIGHT_MCP_EXECUTABLE_PATH`）指定。
-  找不到瀏覽器時可以告訴使用者這個參數，不要自己改 `.mcp.json`
+  找不到瀏覽器時可以告訴使用者這個參數，不要自己改電腦層級的 MCP 設定或 `.mcp.json`
 - 預設的持久設定檔同時只能給一個瀏覽器用，同一專案的兩個 session 會衝突（要分開用 `--isolated` 或不同的 `--user-data-dir`）。
   報設定檔被占用 → 換下一個工具，不要關別人的瀏覽器
 

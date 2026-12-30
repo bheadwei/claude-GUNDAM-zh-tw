@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# sync-ui-sources.test.sh — sync-ui-sources.sh 與 copy／update 排除規則的測試
+# sync-ui-sources.test.sh — sync-ui-sources.sh 的測試
 #
 # 全部用 --upstream-dir 假上游，不連網。每組情境在 mktemp -d 的沙箱裡跑：
 # 沙箱 = 這個 repo 的 .claude/ui/ 複本 + 兩支腳本，所以真實的 SOURCE.json
@@ -214,65 +214,7 @@ OUT="$(PATH="${NOGH_PATH%:}" bash "$SB/scripts/sync-ui-sources.sh" 2>&1)"; RC=$?
 check "exit 2" '[ "$RC" -eq 2 ]' "$OUT"
 check "訊息含「需要 gh」" 'printf "%s\n" "$OUT" | grep -q "需要 gh"' "$OUT"
 
-echo "▶ 12. 新專案不帶模板的根目錄 scripts/（copy／update 四份）"
-NORSYNC_PATH="$(printf '%s\n' "$PATH" | tr ':' '\n' | while IFS= read -r p; do
-    [ -x "$p/rsync" ] || [ -x "$p/rsync.exe" ] || printf '%s:' "$p"; done)"
-NORSYNC_PATH="${NORSYNC_PATH%:}"
-assert_dest() {  # $1=標籤 $2=目標 $3=copy|update（check 用 eval，所以先存進 DT）
-    DT="$2"
-    check "$1：沒有 scripts/sync-ui-sources*" '! ls "$DT"/scripts/sync-ui-sources* >/dev/null 2>&1'
-    check "$1：沒有 scripts/check-counts.sh" '[ ! -e "$DT/scripts/check-counts.sh" ]'
-    check "$1：沒有 scripts/copy-template.* 與 update-template.*"         '! ls "$DT"/scripts/copy-template.* "$DT"/scripts/update-template.* >/dev/null 2>&1'
-    check "$1：有 .claude/scripts/check-counts.sh" '[ -f "$DT/.claude/scripts/check-counts.sh" ]'
-    check "$1：有 .claude/scripts/context-gc.sh（根目錄排除沒誤傷 .claude/scripts/）" '[ -f "$DT/.claude/scripts/context-gc.sh" ]'
-    check "$1：有 .claude/ui/_licenses/" '[ -f "$DT/.claude/ui/_licenses/voltagent-awesome-design-md.txt" ]'
-    # CLAUDE_TEMPLATE.md 哨兵已廢除（初始化狀態改看 taskmaster-data/project.json）
-    check "$1：沒有 CLAUDE_TEMPLATE.md" '[ ! -e "$DT/CLAUDE_TEMPLATE.md" ]'
-    if [ "$3" = "copy" ]; then
-        # 開新專案要靠範例建 .mcp.json（完成訊息與 README 都叫使用者 cp 它）
-        check "$1：有 .mcp.json.*.example" '[ -f "$DT/.mcp.json.windows.example" ] && [ -f "$DT/.mcp.json.linux.example" ]'
-    else
-        check "$1：沒有 .mcp.json.*.example" '! ls "$DT"/.mcp.json.*.example >/dev/null 2>&1'
-        check "$1：專案自己的 scripts/ 原封不動" '[ "$(cat "$DT/scripts/mine.sh" 2>/dev/null)" = "mine" ]'
-        check "$1：根目錄同步清單仍有作用（.gitattributes 有到）" '[ -f "$DT/.gitattributes" ]'
-    fi
-}
-new_update_target() {  # 模擬既有專案：有自己的 scripts/
-    mkdir -p "$1/.claude" "$1/scripts"
-    echo mine > "$1/scripts/mine.sh"
-}
-D="$TMP_ALL/copy-sh"
-bash "$REPO/scripts/copy-template.sh" "$D" >/dev/null 2>&1 </dev/null
-assert_dest "copy-template.sh" "$D" copy
-D="$TMP_ALL/copy-sh-norsync"
-PATH="$NORSYNC_PATH" bash "$REPO/scripts/copy-template.sh" "$D" >/dev/null 2>&1 </dev/null
-assert_dest "copy-template.sh（沒有 rsync）" "$D" copy
-
-D="$TMP_ALL/update-sh"; new_update_target "$D"
-bash "$REPO/scripts/update-template.sh" "$D" --no-backup >/dev/null 2>&1 </dev/null
-assert_dest "update-template.sh" "$D" update
-D="$TMP_ALL/update-sh-norsync"; new_update_target "$D"
-PATH="$NORSYNC_PATH" bash "$REPO/scripts/update-template.sh" "$D" --no-backup >/dev/null 2>&1 </dev/null
-assert_dest "update-template.sh（沒有 rsync）" "$D" update
-# --claude-only 走「跳過根目錄檔案」那條分支（set -u 下展開 SYNC_ROOT_FILES）
-D="$TMP_ALL/update-sh-claude-only"; new_update_target "$D"
-OUT="$(bash "$REPO/scripts/update-template.sh" "$D" --no-backup --claude-only 2>&1 </dev/null)"; RC=$?
-check "update-template.sh --claude-only：exit 0" '[ "$RC" -eq 0 ]' "$OUT"
-check "update-template.sh --claude-only：不碰根目錄檔案" '[ ! -e "$D/.gitattributes" ] && [ ! -e "$D/CLAUDE_TEMPLATE.md" ]'
-check "update-template.sh：結尾提示 CLAUDE_TEMPLATE.md 已廢除" 'printf "%s\n" "$OUT" | grep -q "CLAUDE_TEMPLATE.md 已廢除"' "$OUT"
-
-if command -v powershell.exe >/dev/null 2>&1 && command -v cygpath >/dev/null 2>&1; then
-    D="$TMP_ALL/copy-ps1"
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$REPO/scripts/copy-template.ps1")" "$(cygpath -w "$D")" >/dev/null 2>&1 </dev/null
-    assert_dest "copy-template.ps1" "$D" copy
-    D="$TMP_ALL/update-ps1"; new_update_target "$D"
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$REPO/scripts/update-template.ps1")" "$(cygpath -w "$D")" -NoBackup >/dev/null 2>&1 </dev/null
-    assert_dest "update-template.ps1" "$D" update
-else
-    echo "  - 略過 ps1（沒有 powershell.exe）"
-fi
-
-echo "▶ 13. 沒有 sha256sum（macOS 沒裝 coreutils）→ 批次算 hash 也走 shasum -a 256，不中斷"
+echo "▶ 12. 沒有 sha256sum（macOS 沒裝 coreutils）→ 批次算 hash 也走 shasum -a 256，不中斷"
 if command -v shasum >/dev/null 2>&1; then
     # 造一條「其他工具都在、只少 sha256sum」的 PATH：含 sha256sum 的目錄整個拿掉，
     # 那個目錄裡的其他指令用包裝腳本補回來

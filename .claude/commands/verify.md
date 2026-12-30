@@ -70,7 +70,7 @@ fi
 #### 唯一的例外：模板 repo 自己的 hook 測試依改動挑節
 
 **只在模板 repo 本身適用**，判斷：根目錄有 `scripts/sync-ui-sources.sh`（與 `session-start.sh` 判斷
-「這是模板 repo」用同一個檔；`copy-template` 不帶根目錄的 `scripts/`，新專案永遠不成立）。
+「這是模板 repo」用同一個檔；`gd` 不裝根目錄的 `scripts/`，新專案永遠不成立）。
 **新專案一律照上表**——一般專案的整套幾十秒，依改動挑反而會漏測。
 這裡例外是因為模板 repo 的測試是 hook 測試（`.claude/hooks/tests/run-tests.sh`）＋`check-counts.sh`，
 整套在 Windows/Git Bash 上約 50 分鐘。

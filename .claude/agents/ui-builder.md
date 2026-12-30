@@ -20,7 +20,7 @@ model: opus
 
 你也有 `playwright` MCP 的七個瀏覽器工具（`browser_navigate`、`browser_resize`、`browser_take_screenshot`、
 `browser_console_messages`、`browser_evaluate`、`browser_wait_for`、`browser_close`），用來做「產出後必跑」的截圖驗收。
-專案沒裝時工具不會出現；`.mcp.json` 裡的 server 名稱不是 `playwright` 時也不會出現（工具名是
+沒設定時工具不會出現；電腦層級或專案設定的 server 名稱不是 `playwright` 時也不會出現（工具名是
 `mcp__<server 名稱>__<工具>`）。工具不在你的清單裡 → 走截圖驗收的退路，不要假裝驗過。
 
 ## 你的角色

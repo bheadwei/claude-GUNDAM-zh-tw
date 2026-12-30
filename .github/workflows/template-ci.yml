@@ -6,7 +6,7 @@ name: template-ci
 # ——誤擋（所有寫入被 deny）或靜默失效（該擋沒擋）。在此之前這些只有手動跑
 # run-tests.sh 才會發現。文件計數的 drift 更是實際發生過六次。
 #
-# 本檔不會被 copy-template 帶到新專案（專案的 CI 是專案自己的事）。
+# 本檔不會被 gd 裝到專案（專案的 CI 是專案自己的事）。
 # 想沿用的話手動複製過去即可 —— hook 測試對專案一樣有效。
 
 on:
@@ -133,12 +133,38 @@ jobs:
           find .claude/hooks scripts -name '*.sh' -print0 \
             | xargs -0 shellcheck -S warning || true
 
+  gd:
+    name: gd 指令測試（${{ matrix.os }}）
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            bash: bash
+          - os: windows-latest
+            bash: bash
+          # macOS 內建的 3.2，不用 PATH 上較新的 bash
+          - os: macos-latest
+            bash: /bin/bash
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 跑 scripts/gd*.test.sh
+        shell: bash
+        run: |
+          fail=0
+          for t in scripts/gd*.test.sh; do
+            ${{ matrix.bash }} "$t" || fail=1
+          done
+          exit "$fail"
+
   powershell:
     name: PowerShell 語法
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Parser 檢查兩份 .ps1
+      - name: Parser 檢查所有 .ps1
         shell: pwsh
         run: |
           $bad = 0
@@ -173,17 +199,20 @@ jobs:
         run: bash .claude/scripts/check-counts.sh --tests "${{ needs.hooks.outputs.cases }}"
 
   templating:
-    name: copy-template / update-template 沙箱實跑
+    name: gd 沙箱實跑（新專案、更新）
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: 安裝 jq
         run: sudo apt-get install -y -qq jq
 
-      - name: copy-template 建新專案
+      # PR 的 checkout 是合併 commit，不在任何分支上，所以用編號指定
+      - name: gd 建新專案
         run: |
           set -e
-          bash scripts/copy-template.sh /tmp/newproj
+          GD_REF="$(git rev-parse HEAD)" bash scripts/gd.sh /tmp/newproj --yes --offline
           echo "--- 骨架與新資產 ---"
           for f in \
             .claude/context/_REPORT_TEMPLATE.md \
@@ -208,9 +237,9 @@ jobs:
           n=$(find /tmp/newproj/.claude/context -type f -name '*.md' \
                 ! -name 'README.md' ! -name '_*' | wc -l)
           [ "$n" -eq 0 ] || { echo "✗ 帶了 $n 份實際報告"; exit 1; }
-          # taskmaster-data 應為空
-          n=$(ls -A /tmp/newproj/.claude/taskmaster-data 2>/dev/null | wc -l)
-          [ "$n" -eq 0 ] || { echo "✗ taskmaster-data 非空（$n 項）"; exit 1; }
+          for d in taskmaster-data qa-history sessions; do
+            test ! -e "/tmp/newproj/.claude/$d" || { echo "✗ 帶了 $d"; exit 1; }
+          done
           echo "乾淨"
 
       - name: .gitignore 細分規則分流正確
@@ -227,11 +256,11 @@ jobs:
                    .claude/taskmaster-data/.doc-impact \
                    .claude/taskmaster-data/timelog.jsonl ; do : > "$f"; done
           # 秘密 → 該忽略；範本 → 該進版控
-          for f in .env .env.production .env.local; do : > "$f"; done
+          for f in .env .env.production .env.local .mcp.json; do : > "$f"; done
           : > .env.example
           git add -A
           want_tracked=".claude/taskmaster-data/wbs.md .claude/taskmaster-data/plans/2.1-x.md .claude/sessions/s.md .env.example"
-          want_ignored=".claude/taskmaster-data/.current-task-mode .claude/taskmaster-data/.doc-impact .claude/taskmaster-data/timelog.jsonl .env .env.production .env.local"
+          want_ignored=".claude/taskmaster-data/.current-task-mode .claude/taskmaster-data/.doc-impact .claude/taskmaster-data/timelog.jsonl .env .env.production .env.local .mcp.json"
           for f in $want_tracked; do
             git ls-files --error-unmatch "$f" >/dev/null 2>&1 \
               || { echo "✗ 應進版控卻沒有：$f"; exit 1; }
@@ -242,25 +271,39 @@ jobs:
           done
           echo "分流正確"
 
-      - name: update-template 不覆寫專案資料
+      - name: gd 更新不覆寫專案資料
         run: |
           set -e
+          p=/tmp/newproj
           # 專案自己的資料
-          echo "# 我的報告" > /tmp/newproj/.claude/context/quality/mine.md
-          echo "# 我的 session" > /tmp/newproj/.claude/sessions/mine.md
-          echo "# 專案自己加的" >> /tmp/newproj/.worktreeinclude
-          # 模板 repo 自己的報告（不該外流）
-          mkdir -p .claude/context/quality
-          echo "# 模板報告" > .claude/context/quality/LEAK-TEST.md
+          mkdir -p "$p/.claude/context/quality" "$p/.claude/sessions"
+          echo "# 我的報告" > "$p/.claude/context/quality/mine.md"
+          echo "# 我的 session" > "$p/.claude/sessions/mine.md"
+          echo "# 專案自己加的" >> "$p/.worktreeinclude"
+          echo "# 專案改過的" >> "$p/.claude/rules/security.md"
+          # 退回上一版的內容、拿掉版本紀錄 → 要查歷史才認得出是沒改過的舊檔
+          old=$(git log --format=%H -n 2 -- .claude/README.md | tail -1)
+          git show "$old:.claude/README.md" > "$p/.claude/README.md"
+          if git diff --quiet "$old" HEAD -- .claude/README.md; then echo "✗ 找不到內容不同的舊版"; exit 1; fi
+          rm "$p/.claude/template.lock"
 
-          bash scripts/update-template.sh /tmp/newproj --no-backup
+          GD_REF="$(git rev-parse HEAD)" bash scripts/gd.sh "$p" --yes --offline
 
-          test -f /tmp/newproj/.claude/context/quality/mine.md \
-            || { echo "✗ 專案報告被刪"; exit 1; }
-          test -f /tmp/newproj/.claude/sessions/mine.md \
-            || { echo "✗ 專案 session 被刪"; exit 1; }
-          test ! -f /tmp/newproj/.claude/context/quality/LEAK-TEST.md \
-            || { echo "✗ 模板報告外流到專案"; exit 1; }
-          grep -q '專案自己加的' /tmp/newproj/.worktreeinclude \
-            || { echo "✗ SEED 檔被覆寫"; exit 1; }
-          echo "PRESERVE / MERGE / SEED 行為正確"
+          git show HEAD:.claude/README.md | cmp - "$p/.claude/README.md" \
+            || { echo "✗ 沒改過的舊檔沒有更新"; exit 1; }
+          grep -q '專案改過的' "$p/.claude/rules/security.md" \
+            || { echo "✗ 專案改過的模板檔被覆寫"; exit 1; }
+          grep -q '我的報告' "$p/.claude/context/quality/mine.md" \
+            || { echo "✗ 專案報告被動到"; exit 1; }
+          grep -q '我的 session' "$p/.claude/sessions/mine.md" \
+            || { echo "✗ 專案 session 被動到"; exit 1; }
+          grep -q '專案自己加的' "$p/.worktreeinclude" \
+            || { echo "✗ 只在沒有時建立的檔被覆寫"; exit 1; }
+
+          # 模板 repo 自己 commit 過的報告不該外流
+          git -c core.quotepath=off ls-files .claude/context | grep '\.md$' | grep -vE '/(README|_[^/]*)\.md$' > /tmp/reports
+          test -s /tmp/reports || { echo "✗ 模板沒有報告可比，這項檢查是空跑"; exit 1; }
+          while IFS= read -r f; do
+            test ! -e "$p/$f" || { echo "✗ 模板報告外流到專案：$f"; exit 1; }
+          done < /tmp/reports
+          echo "更新、保留、不外流都正確"

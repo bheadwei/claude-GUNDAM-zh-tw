@@ -7,14 +7,14 @@
 ```
 .claude/
 ├── settings.json              # 專案設定（權限、StatusLine、Model）
-├── settings.local.json        # 個人設定（MCP 啟用）-- 不入 Git
+├── settings.local.json        # 個人設定 -- 不入 Git
 ├── statusline.sh              # StatusLine bash 腳本
 │
 ├── guides/                    # 參考文件（不自動載入）
 │   ├── WORKFLOW.md            # 開發流程指南
 │   ├── MECHANISMS.md          # 五套擴充機制權威對照
 │   ├── MODELS.md              # 模型選擇策略
-│   ├── MCP_CONFIGS.md         # MCP Server 推薦清單
+│   ├── MCP_CONFIGS.md         # MCP Server 設定與新增方式
 │   ├── PAUSE_RESUME_GUIDE.md  # 暫停/恢復 SOP
 │   └── STATUSLINE_GUIDE.md    # StatusLine 客製化手冊
 ├── agents/       (14 個)      # 專業 Agent 定義

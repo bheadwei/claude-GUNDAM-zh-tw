@@ -293,9 +293,8 @@ WBS 沒有模組欄、或某列填 `—` 時，專案地圖會從該任務 plan 
 
 ### 遷移程序
 
-1. **外科式修改專案的 `.gitignore`**（`update-template` **不會**同步它——
-   專案會自己加建置產物等規則，而根目錄檔案不在 update-template 的備份範圍內，
-   覆寫等於無備份的破壞）：
+1. **外科式修改專案的 `.gitignore`**（`gd` 只會補上缺少的行，**不會刪**既有規則，
+   所以舊的整個資料夾忽略要在這裡移除）：
 
    - **刪掉**這兩行（若存在）：`.claude/taskmaster-data/`、`.claude/sessions/`
    - **加入**模板 `.gitignore` 的「執行時短命狀態」整段（11 條 `.claude/taskmaster-data/.*`

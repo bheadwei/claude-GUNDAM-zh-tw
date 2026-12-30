@@ -2,7 +2,6 @@
 # 不可提交：秘密與個人設定
 # ============================================================================
 .mcp.json
-!.mcp.json.*.example
 .claude/settings.local.json
 
 # 所有 .env 變體（.env.production / .env.staging / .env.test / *.local …）
