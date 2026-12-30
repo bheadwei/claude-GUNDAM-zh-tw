@@ -189,32 +189,35 @@ flowchart LR
 | id | 部件 | 階段 | 檔案 | 驗收 |
 |---|---|---|---|---|
 | p1 | 測試入口與狀態檔登記 | 1 | `.claude/hooks/tests/run-tests.sh`, `.claude/hooks/tests/cases/**`, `.gitignore`, `.claude/skills/worktree-orchestration/SKILL.md` | 改 `cases/pr-gate.sh` → 只挑到 PR 閘門那節 |
-| p2 | 認出開 PR 的指令 | 2 | `.claude/hooks/lib/pr-gate.sh`, `.claude/hooks/pre-tool-use.sh`, `.claude/hooks/tests/cases/pr-gate.sh` | `URL=$(gh pr create --fill)` → 認得；`echo "gh pr create"` → 不算 |
+| p2 | 認出開 PR／MR 的指令 | 2 | `.claude/hooks/lib/pr-gate.sh`, `.claude/hooks/pre-tool-use.sh`, `.claude/hooks/tests/cases/pr-gate.sh` | `glab mr create`、`git push -o merge_request.create` → 認得；`echo "gh pr create"` → 不算 |
 | p3 | 等級與驗證紀錄判斷 | 2 | `.claude/hooks/lib/pr-gate.sh`, `.claude/hooks/tests/cases/pr-gate.sh` | critical plan 已歸檔、沒有紀錄 → deny |
 | p4 | /pr 流程對齊 | 2 | `.claude/commands/pr.md` | critical 且沒有可沿用的紀錄 → 先跑 `/verify pre-pr` 再走把關鏈 |
-| p5 | 背景檢查 | 3 | `.claude/hooks/lib/template-update.sh`, `.claude/hooks/tests/cases/template-update.sh`, `.gitignore` | lock 的 commit 不在 main 歷史裡 → 不提醒 |
-| p6 | 開對話時提醒 | 3 | `.claude/hooks/session-start.sh`, `.claude/skills/worktree-orchestration/SKILL.md` | 落後 2 個 commit → 下次開對話提醒一次，再開一次不提醒 |
+| p5 | 背景檢查 | 3 | `.claude/hooks/lib/template-update.sh`, `.claude/hooks/tests/cases/template-update.sh` | lock 的 commit 不在 main 歷史裡 → 不提醒 |
+| p6 | 開對話時提醒 | 3 | `.claude/hooks/session-start.sh` | 落後 2 個 commit → 下次開對話提醒一次，再開一次不提醒 |
 | p7 | 說明、已知缺口、案例數 | 4 | `.claude/hooks/README.md`, `.claude/guides/WORKFLOW.md`, `.claude/context/decisions/KNOWN-GAPS.md`, `.claude/hooks/tests/README.md`, `README.md` | `check-counts.sh --tests <CI Ubuntu 的數字>` → exit 0 |
 
-### 階段 1: 測試檔分開，讓兩條線不互撞 ⏳
+### 階段 1: 共用檔先改好，讓兩條線不互撞 ⏳
 - **依賴**：無
 - [ ] `run-tests.sh` 在「全體 hooks」那節之前加兩節，內容只有一行載入：「pre-tool-use.sh — PR 閘門（lib/pr-gate.sh）」載入 `cases/pr-gate.sh`、「session-start.sh — 模板新版提醒（lib/template-update.sh）」載入 `cases/template-update.sh` — 驗證：`bash .claude/hooks/tests/run-tests.sh --list`
 - [ ] 建兩個案例檔，先放一條會通過的案例
 - [ ] 「初始化狀態只看 project.json」那節用 `gd` 建的新專案有 lock，兩處執行 `session-start.sh` 都加 `TEMPLATE_UPDATE_CHECK=off`，測試才不會連外網
+- [ ] `.gitignore` 加 `.claude/taskmaster-data/.template-update*`、`.claude/taskmaster-data/.pr-gate-warned`；`worktree-orchestration` 狀態表加兩列：前者留主 checkout，後者跟著 worktree
 - **預估**：Claude 約 2 分鐘
 - **驗收**：
   - 把 `.claude/hooks/tests/cases/pr-gate.sh` 餵給 `--changed - --dry-run` → 挑到 PR 閘門那節，不是整套
   - 跑 `run-tests.sh 'PR 閘門' '模板新版提醒'` → 兩節都執行、失敗數 0
 - **注意**：做完要先 commit 再開 worktree，否則兩條線拿不到這個入口
 
-### 階段 2: 沒驗證就開 PR 的檢查 ⏳
+### 階段 2: 沒驗證就開 PR／MR 的檢查 ⏳
 - **依賴**：階段 1
+- [ ] 先查 GitLab 官方文件：`glab mr create` 的旗標與別名、三個 push option 的名稱、`glab auth status` 指定主機的寫法。跟規格不同就以文件為準，記進「發現與決策」；另查 push option 的值能不能含換行（`/pr` 不用 push option 的理由靠這點）
 - [ ] 在 `cases/pr-gate.sh` 寫失敗案例：真的 git repo、有 `origin/main`、critical plan 放 `archive/`
-- [ ] `lib/pr-gate.sh`：切段用 `cmd_split`；路徑、`--base`、`--head` 的值要回頭看原始指令，因為切段會清空引號內容。plan 用一次 `git grep` 從要開 PR 的 commit 讀，不逐檔開程式
-- [ ] `pre-tool-use.sh` 用 bash 內建字串比對先篩，不含 `gh`＋`pr`＋`create`／`new` 就不載入這支。擋下排在 git 閘門與整套測試閘門之後、`rm_gate` 之前；**提醒先存著，等 `rm_gate` 沒有輸出才印**，一次只能輸出一個 JSON
+- [ ] `lib/pr-gate.sh`：切段用 `cmd_split`；路徑、分支、push option 的值要回頭看原始指令，因為切段會清空引號內容。plan 用一次 `git grep` 從要開 PR 的 commit 讀，不逐檔開程式
+- [ ] `pre-tool-use.sh` 用 bash 內建字串比對先篩：有 `gh`＋`pr` 或 `glab`＋`mr`，而且有 `create`／`new`；或有 `git`＋`push`。都不符合就不載入這支。擋下排在 git 閘門與整套測試閘門之後、`rm_gate` 之前；**提醒先存著，等 `rm_gate` 沒有輸出才印**，一次只能輸出一個 JSON
 - [ ] 提醒用 `additionalContext` 加 `systemMessage`，不設 `permissionDecision`，免得跳過原本的權限確認
-- [ ] `pr.md`：critical 而且 `REUSE: no` → 先跑 `/verify pre-pr`（它會寫紀錄）再走把關鏈；開頭加一句「直接跑 `gh pr create` 由 `lib/pr-gate.sh` 檢查」
-- **預估**：Claude 約 8–10 分鐘，含測試來回
+- [ ] `pr.md`：critical 而且 `REUSE: no` → 先跑 `/verify pre-pr`（它會寫紀錄）再走把關鏈；開頭加一句「直接跑建立指令由 `lib/pr-gate.sh` 檢查」
+- [ ] `pr.md` 照「`/pr` 選哪個工具」改前置檢查、步驟 4、步驟 5（`gh pr checks` 只給 GitHub，GitLab 給 pipeline 頁面或 `glab ci status`）。查不到公開或私有時照舊當公開；不用會印出 token 的參數
+- **預估**：Claude 約 12–15 分鐘，含測試來回
 - **驗收**（`bash .claude/hooks/tests/run-tests.sh 'PR 閘門'`）：
   - critical plan 在 `plans/` 或 `archive/`、沒有 `.last-verify` → deny，訊息含 plan 檔名與 `/verify pre-pr`
   - `PASS clean=yes suite=full` 且 sha 是 HEAD → 放行；之後 commit `src/a.py` → deny，訊息列出 `src/a.py`；之後只 commit `taskmaster-data/wbs.md` → 放行
@@ -223,23 +226,28 @@ flowchart LR
   - 看不出等級：改 3 個 `.py` → 提醒；改 2 個 → 沒有輸出；只改 `.md` → 沒有輸出
   - 分支只新增一份 `⏳ 未開始` 的 critical plan → 放行；本機 `main` 落後、critical plan 已在 `origin/main` → 不算這條分支的
   - `wbs_task: "2.1"` 的 critical plan：commit 訊息寫「2.1 登入」→ critical；寫「升到 v2.1」→ 不算
-  - `X=1 gh pr create`、`URL=$(gh pr create --fill)`、`gh pr \`換行`create`、PowerShell 的 `gh pr create` → deny
+  - `X=1 gh pr create`、`URL=$(gh pr create --fill)`、`gh pr \`換行`create`、PowerShell 的 `gh pr create`、`gh pr create --draft` → deny
+  - GitLab、critical、沒有紀錄：`glab mr create --fill`、`glab mr new --draft`、`git push -o merge_request.create`、`git push --push-option=merge_request.create -o merge_request.draft`、`git push -o "merge_request.create"` → deny；有效紀錄 → 放行；standard → 只提醒
+  - `glab mr create -b release`、`git push -o merge_request.create -o merge_request.target=release` → 用 `release` 當基底；`gh pr create -b "說明"` → 基底不受影響
+  - `glab mr list`、`glab mr create --help`、`echo "glab mr create"` → 沒有輸出
+  - remote 是 `http://10.0.0.5/g/p.git`、critical、沒有紀錄：`git push` → 放行並附提醒；同一個 HEAD 再推 → 沒有輸出；新 commit 後再推 → 又提醒一次
+  - 同上，但 remote 是 `github.com`、分支是 standard、紀錄有效、或推的是 tag → 沒有輸出
+  - remote 是 `http://user:SECRET@10.0.0.5/g/p.git` → 輸出、`hooks.log`、狀態檔都沒有 `SECRET`
   - `cd "<worktree 路徑>" && gh pr create` → 讀那個 worktree 的紀錄；`cd <別的 repo> && …`、`cd $D && …` → 放行
   - critical 且紀錄有效時，`git commit -am x && gh pr create` → deny，訊息要求拆成兩步
   - `echo "gh pr create"`、`git commit -m "gh pr create 說明"`、`gh pr create --help`、`gh pr view` → 沒有輸出
   - `PR_GATE=off`、`.suggest-mode` 是 `off`、沒有 `origin` 也沒有 `main` → 放行
   - `pr-gate.sh` 的 `SCOPE` 那行跟 `verify.md`、`pr.md` 逐字相同
-  - 用假的 PATH 記錄外部程式：`ls -la` 的次數跟改之前一樣；`gh pr create` 全程不超過 20 個
-- **注意**：「在不在 worktree」要看 `<root>/.git` 是不是檔案，不要用 `IN_WORKTREE`；`claude -w` 開的 session 裡它是 0（`KNOWN-GAPS.md`）
+  - 用假的 PATH 記錄外部程式：`ls -la`、`git status` 的次數跟改之前一樣；`gh pr create` 全程不超過 20 個；已提醒過的 `git push` 最多多 8 個
+  - 照 `pr.md` 走一次：`origin` 是內網 IP、沒有 `glab`、`gh` 沒登入 → 不停下，走 push 加連結那條（推到本機 bare repo，不碰真實專案）
+- **注意**：pre-tool-use 開頭會把指令前 60 字寫進 `hooks.log`，這是既有行為；上面 `SECRET` 那條測的是 remote 設定裡的網址。「在不在 worktree」要看 `<root>/.git` 是不是檔案，不要用 `IN_WORKTREE`；`claude -w` 開的 session 裡它是 0（`KNOWN-GAPS.md`）
 
 ### 階段 3: 模板新版提醒 ⏳
 - **依賴**：階段 1
-- [ ] 先實測再寫：不帶憑證時 `ls-remote` 成不成功（失敗代表 repo 不公開，停下回報）；`--filter=tree:0` 抓 main 歷史的時間與大小；`-c credential.helper=` 有沒有真的跳過 `gh` 設定的 helper。結果記進「發現與決策」
 - [ ] 在 `cases/template-update.sh` 寫失敗案例，用本機 bare repo 當遠端
 - [ ] `lib/template-update.sh`：被載入時只提供前景函式，直接執行時做背景檢查。模板網址只寫在這裡
 - [ ] `session-start.sh` 在 `_IS_TEMPLATE_REPO` 之後呼叫，要早於「尚未初始化」那個 `finish`。背景寫法照同檔的專案圖解段，輸出全部導掉
-- [ ] `.gitignore` 加 `.claude/taskmaster-data/.template-update*`；`worktree-orchestration` 的狀態表加一列
-- **預估**：Claude 約 6–8 分鐘，含測試來回
+- **預估**：Claude 約 5–7 分鐘，含測試來回
 - **驗收**（`bash .claude/hooks/tests/run-tests.sh '模板新版提醒'`）：
   - lock 落後 2 個 commit：第一次開 → 不提醒、快取寫下 2；第二次開 → 提醒，含 7 碼編號與「2」；第三次開 → 不提醒
   - 提醒之前先更新了 lock → 不提醒（快取記的是舊編號）
@@ -257,12 +265,12 @@ flowchart LR
 ### 階段 4: 文件、整套測試、PR ⏳
 - **依賴**：階段 2, 3
 - [ ] `hooks/README.md` 的檔案清單與兩支 hook 的說明；`WORKFLOW.md` 逃生門表加 `PR_GATE`、`TEMPLATE_UPDATE_CHECK`
-- [ ] `KNOWN-GAPS.md`：GitHub MCP、`gh api …/pulls`、網頁開 PR、包在引號或 `bash -c` 裡的 `gh pr create`、plan 沒進版控而且模式檔已清掉時認不出 critical、hook 逾時等於放行
+- [ ] `KNOWN-GAPS.md`：GitHub MCP、`gh api`／`glab api`、網頁開 PR／MR（強制點是 GitLab CI 加「Pipelines must succeed」）、寫在 git 設定裡的 `push.pushOption`、包在引號或 `bash -c` 裡的 `gh pr create`、plan 沒進版控而且模式檔已清掉時認不出 critical、hook 逾時等於放行
 - [ ] 整套測試跑一次（放背景）；開 PR、合併前都先問使用者；案例數以 CI Ubuntu 為準更新
 - **預估**：Claude 約 3 分鐘，不含整套測試與 CI 的時間
 - **驗收**：
   - 用 `gd` 建的新專案有 `lib/pr-gate.sh`、`lib/template-update.sh`，沒有 `hooks/tests/`；`scope_rules` 不用改
-  - 既有專案跑 `gd` 後，`.gitignore` 多了 `.template-update*` 那一行
+  - 既有專案跑 `gd` 後，`.gitignore` 多了 `.template-update*` 與 `.pr-gate-warned` 兩行
   - CI 的 Windows 工作裡這兩節通過
   - `check-counts.sh --tests <CI Ubuntu 的數字>` → exit 0
 
@@ -278,7 +286,7 @@ flowchart LR
 1. 兩份的階段 1 都改 `run-tests.sh`，**先後做、不要平行**，都 commit 之後才開 worktree
 2. 這份的階段 2、3 與那份的階段 2、3、4 檔案不重疊，可以平行；同時最多 4 條線
 3. 先合這份的兩條線，再合那份的，一次一個，每次照 `/verify` 的合併關卡
-4. 兩份都合完才做這份的階段 4，**整套測試兩份共用一次**
+4. 兩份都合完、那份的階段 5 也做完，才做這份的階段 4，**整套測試兩份共用一次**
 
 ## 改善了什麼
 
@@ -287,6 +295,9 @@ flowchart LR
 | critical 任務直接跑 `gh pr create` | 開得出去 | 擋下，並寫出差什麼、下一步做什麼 |
 | 驗證通過後又改了程式碼再開 PR | 沒有人發現 | critical 擋下並列出改了哪些檔 |
 | standard 任務沒驗證就開 PR | 沒有提醒 | PR 照開，附一則提醒 |
+| 在 GitLab 用 `glab` 或 push option 開 MR | 沒有檢查 | 跟 GitHub 一樣：critical 擋、standard 提醒 |
+| critical 還沒驗證就推到 GitLab | 沒有提醒 | 照推，提醒開 MR 前先驗證 |
+| 在 GitLab 專案跑 `/pr` | 只認得 `gh` | 有 `glab` 就直接建立，沒有就推送並給開 MR 的連結 |
 | 模板有新版 | 要自己記得 | 開對話時提醒一次，寫出落後幾個 commit |
 | 沒有版本紀錄的舊專案 | 不知道要先跑 `gd` | 開對話時提醒 |
 
@@ -300,5 +311,8 @@ flowchart LR
 - 2026-12-30 **測試案例放 `hooks/tests/cases/`**：全寫在 `run-tests.sh` 的話兩條線會改同一個檔，不能平行。這個資料夾不會裝到專案
 - 2026-12-30 **已實測（Linux）**：repo 公開，清空 HOME 不帶憑證 `ls-remote` 成功，0.59 秒；`--bare --filter=tree:0` 抓 main 歷史 0.93 秒、376 KB；`gh pr new` 是 `gh pr create` 的別名
 - 2026-12-30 `-c credential.helper=` 不會清掉 `gh` 設的 `credential.https://github.com.helper`；公開 repo 不需要憑證，實測沒有呼叫到它。要保險就改用 `-c credential.https://github.com.helper=`
-- 2026-12-30 **還沒查證**：Windows 上的實際耗時
+- 2026-12-30 **使用者決定**：standard 事後提醒可以；critical 的草稿也擋；看不出等級照規格；GitHub MCP 不管
+- 2026-12-30 **加上 GitLab**：使用者的公司專案都在內網自架的 GitLab（remote 是 IP），開發機沒裝 `glab`。只認 `gh` 的話，這道檢查在公司等於沒有作用
+- 2026-12-30 **一般的 `git push` 只在 critical 提醒**：standard 也提醒的話，每次備份推送都會出現。critical 開發中每個新 commit 推一次仍會提醒一次，嫌吵就設 `PR_GATE=off` 或改成整條分支只提醒一次
+- 2026-12-30 **還沒查證**：Windows 上的實際耗時；`glab` 的旗標與 push option 名稱是憑印象寫的，階段 2 第一步查文件；GitLab 實機（含內網 IP 主機、push 後回傳的連結）沒測
 - 2026-12-30 其他進行中的計畫沒有相同的 PRD 情境編號
