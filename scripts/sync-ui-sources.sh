@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # sync-ui-sources.sh — 比對 .claude/ui/ 的風格檔與上游，預設只預覽
 #
-# 只給模板維護者用：copy-template／update-template（sh 與 ps1 四份）都把它排除在新專案之外。
+# 只給模板維護者用：gd 不會把它裝到專案。
 #
 # 用法：
 #   bash scripts/sync-ui-sources.sh                          # 預覽四種清單，不寫任何檔

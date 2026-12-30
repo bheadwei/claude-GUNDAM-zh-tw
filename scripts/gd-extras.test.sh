@@ -94,6 +94,7 @@ second_run_is_quiet() {
 }
 
 echo "▶ 1. 新專案的 .gitignore"
+check "模板的 .gitignore 列了 hook 的三個狀態檔" '[ "$(for l in .full-suite-warned .last-verify .merge-round-open; do count_line "$REPO/.gitignore" ".claude/taskmaster-data/$l"; done | tr "\n" " ")" = "1 1 1 " ]'
 P="$T/新 專案"
 yes_run "$P" 0
 G="$P/.gitignore"
@@ -229,7 +230,7 @@ check "結尾說明還原後新舊檔名都會在" 'printf "%s\n" "$OUT" | grep 
 check "第二次 → 已是最新" 'second_run_is_quiet "$P"'
 P="$T/docs-both"; docs "$P"; put "$P/$A2" 新的; before="$(snap "$P/docs" | grep -v sub.md | grep -v 17_)"
 yes_run "$P" 0
-check "新舊檔名都在 → 兩份都不動並提醒；另一份照常改名" '[ "$RC" -eq 0 ] && is "$P/$A" "# 前端架構" && is "$P/$A2" 新的 && anywhere "都在" && [ -f "$P/$I2" ] && is "$P/$I2" "見 [前端架構](./12_frontend_architecture.md)"'
+check "新舊檔名都在 → 兩份都不動並提醒；另一份照常改名，連結沒變就不列出" '[ "$RC" -eq 0 ] && ! anywhere "$I：連結" && is "$P/$A" "# 前端架構" && is "$P/$A2" 新的 && anywhere "都在" && [ -f "$P/$I2" ] && is "$P/$I2" "見 [前端架構](./12_frontend_architecture.md)"'
 P="$T/docs-lock"; docs "$P"; repo "$P"; : >"$P/.git/index.lock"
 yes_run "$P" 0
 check "git mv 失敗 → 不中止，改用一般改名，後面照做" '[ "$RC" -eq 0 ] && [ -f "$P/$A2" ] && [ ! -e "$P/$A" ] && [ -f "$P/.claude/template.lock" ]'

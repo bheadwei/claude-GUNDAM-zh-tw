@@ -62,9 +62,8 @@ _changed_rule() {
         .claude/skills/using-taskmaster/SKILL.md)            echo "=using-taskmaster" ;;
         .claude/coordination/handoffs/_HANDOFF_TEMPLATE.md)  echo "=_HANDOFF_TEMPLATE.md" ;;
         .claude/ui/_sources.json)                            echo "=_sources.json" ;;
-        scripts/copy-template.sh)                            echo "=copy-template.sh" ;;
+        scripts/gd.sh|scripts/lib/gd-engine.sh|scripts/lib/gd-extras.sh) echo "=${1##*/}" ;;
         scripts/lib/vscode-live-server.*)                    echo "=vscode-live-server" ;;
-        scripts/update-template.sh)                          echo "=update-template" ;;
         .claude/templates/overview/*)                        echo "=overview.sh" ;;
         .claude/hooks/tests/fixtures/overview/*)             echo "=overview" ;;
         # hook 與被測的腳本：跑提到它的節
@@ -72,7 +71,7 @@ _changed_rule() {
         # overview.sh 每次產生都會呼叫掃描腳本，但多數地圖節沒寫到它的檔名
         .claude/scripts/overview-scan.sh)                    echo "=overview.sh" ;;
         .claude/scripts/overview-serve.*)                    echo "=overview-serve" ;;
-        # 只挑常數檢查那節：寫 =check-counts.sh 會連帶挑到只是提到檔名的 copy-template 節
+        # 只挑常數檢查那節：寫 =check-counts.sh 會連帶挑到只是提到檔名、用 gd 建新專案的那節
         .claude/scripts/check-counts.sh)                     echo "=專案圖解常數對範本" ;;
         # 不被 hook 測試執行的東西
         *.md|docs/*|workshop/*|.claude/templates/*|.claude/ui/*|.claude/skills/*|.claude/output-styles/*) echo NONE ;;
@@ -1384,7 +1383,7 @@ expect_contains     "警告也寫進 hooks.log"           "$BASHV_MARK"         
 section "session-start.sh — 風格庫提醒只在模板 repo 出現"
 # =========================================================================
 #
-# 判斷依據是 scripts/sync-ui-sources.sh 在不在（copy-template 排除整個根目錄 scripts/、update-template 不碰它）。
+# 判斷依據是 scripts/sync-ui-sources.sh 在不在（gd 不裝根目錄 scripts/）。
 # 新專案拿到的 .claude/ui/ 是快照、也沒有 taskmaster-data/，以前每個 session 都會被叫去「更新素材庫」。
 ss_ctx() { run session-start.sh '{}' | jq -r '.hookSpecificOutput.additionalContext // ""' 2>/dev/null; }
 days_ago() { jq -nr --argjson d "$1" '(now - $d * 86400) | strftime("%Y-%m-%d")'; }
@@ -1456,14 +1455,19 @@ expect_not_contains "模板 repo、CURATION_REMINDERS=off → 仍不提示 /task
     "$(run session-start.sh '{}' CURATION_REMINDERS=off | jq -r '.hookSpecificOutput.additionalContext // ""' 2>/dev/null)"
 reset; ss_clean
 
-# 真的用 copy-template.sh 建一個新專案再開 session：上面的沙箱只證明「條件寫對了」，
-# 這組證明「新專案真的不滿足那個條件」——排除清單哪天漏了，這裡會紅
-NEWPROJ=$(mktemp -d)
-bash "$HOOK_DIR/../../scripts/copy-template.sh" "$NEWPROJ/app" >/dev/null 2>&1 </dev/null
+# 真的用 gd.sh（gd-engine.sh、gd-extras.sh）建一個新專案再開 session：上面的沙箱只證明「條件寫對了」，
+# 這組證明「新專案真的不滿足那個條件」——受管範圍哪天多收了，這裡會紅。
+# gd 裝的是已 commit 的內容，而且以主 checkout 為模板，所以要給這個 checkout 的 commit 編號，不能寫 HEAD
+NEWPROJ=$(mktemp -d); mkdir "$NEWPROJ/home"
+NP_COMMIT=$(git -C "$_root" rev-parse HEAD)
+# 假家目錄蓋掉了使用者的 safe.directory
+printf '[safe]\n\tdirectory = *\n' > "$NEWPROJ/home/.gitconfig"
+np_out=$(env -u GD_TEMPLATE -u USERPROFILE -u XDG_CONFIG_HOME HOME="$NEWPROJ/home" GD_REF="$NP_COMMIT" \
+    bash "$_root/scripts/gd.sh" "$NEWPROJ/app" --yes --offline 2>&1 </dev/null)
 if [ -f "$NEWPROJ/app/.claude/ui/_sources.json" ] && [ -d "$NEWPROJ/app/.claude/hooks" ]; then
-    ok "copy-template 建出的新專案帶著 .claude/ui/_sources.json（前提成立）"
+    ok "gd 建出的新專案帶著 .claude/ui/_sources.json（前提成立）"
 else
-    ng "copy-template 建出的新專案帶著 .claude/ui/_sources.json（前提成立）" "有 _sources.json 與 hooks" "$(ls -A "$NEWPROJ/app/.claude" 2>/dev/null | tr '\n' ' ')"
+    ng "gd 建出的新專案帶著 .claude/ui/_sources.json（前提成立）" "有 _sources.json 與 hooks" "$(tail -n 5 <<< "$np_out")"
 fi
 [ ! -e "$NEWPROJ/app/scripts/sync-ui-sources.sh" ] && ok "新專案沒有 scripts/sync-ui-sources.sh" \
     || ng "新專案沒有 scripts/sync-ui-sources.sh" "不存在" "存在"
@@ -1476,7 +1480,7 @@ fi
     || ng "新專案有 .claude/scripts/check-counts.sh（排除沒誤傷 .claude/scripts/）" "存在" "不存在"
 [ ! -e "$NEWPROJ/app/CLAUDE_TEMPLATE.md" ] && ok "新專案沒有 CLAUDE_TEMPLATE.md（哨兵已廢除）"     || ng "新專案沒有 CLAUDE_TEMPLATE.md（哨兵已廢除）" "不存在" "存在"
 for f in elk.bundled.js elkjs-LICENSE.md elkjs-SOURCE.md; do
-    cmp -s "$HOOK_DIR/../templates/overview/$f" "$NEWPROJ/app/.claude/templates/overview/$f" \
+    git -C "$_root" show "$NP_COMMIT:.claude/templates/overview/$f" 2>/dev/null | cmp -s - "$NEWPROJ/app/.claude/templates/overview/$f" \
         && ok "新專案有 .claude/templates/overview/$f（與模板相同）" \
         || ng "新專案有 .claude/templates/overview/$f（與模板相同）" "cmp 相同" "不同或不存在"
 done
@@ -1707,6 +1711,9 @@ expect_not_contains "改一支 hook → 不挑沒提到它的節"   "合併閘�
 expect_contains "overview 的畫面範本 → 挑 overview 那節" "專案地圖" "$(sel .claude/templates/overview/index.html)"
 expect_contains "會被讀進沙箱的 .md 排在 *.md 規則之前" "session-""start.sh — 委派指示注入" \
     "$(sel ".claude/skills/using-""taskmaster/SKILL.md")"
+for f in gd lib/gd-engine lib/gd-extras; do
+    expect_contains "改 scripts/$f.sh → 挑到用 gd 建新專案的那節" "初始化狀態只看 project.json" "$(sel "scripts/$f.sh")"
+done
 expect_contains "hooks/lib/ 共用程式 → 整套"            "→ 整套" "$(sel .claude/hooks/lib/cmd-segments.sh)"
 expect_contains "run-tests.sh 本身、清單從 stdin 來 → 整套" "沒有起點可比行號" "$(sel .claude/hooks/tests/run-tests.sh)"
 expect_contains "settings.json → 整套"                  "→ 整套" "$(sel .claude/settings.json)"
@@ -4433,7 +4440,7 @@ rm -rf "$SANDBOX/任務 圖"
 # =========================================================================
 section "overview.sh — 專案地圖：開 session 補產"
 # =========================================================================
-# 舊專案 update-template 之後還沒寫過 wbs／plan：開 session 就補產，使用者不用手動做任何事
+# 舊專案用 gd 更新之後還沒寫過 wbs／plan：開 session 就補產，使用者不用手動做任何事
 ov_reset; ov_proj; ov_arch; ov_wbs "1.1|api|✅ 11-01"
 out=$(run session-start.sh '{}' OVERVIEW_SYNC=1)
 expect_eq "有 project.json、還沒有 data.js → 開 session 就產生（stdout 仍是合法 JSON）" "2 1" \
@@ -4443,7 +4450,7 @@ run session-start.sh '{}' OVERVIEW_SYNC=1 >/dev/null
 expect_eq "已經產過、畫面原檔沒有比較新 → 開 session 不重產" sentinel "$(cat "$OVO/data.js" 2>/dev/null)"
 touch -d '2099-01-01' "$SANDBOX/.claude/templates/overview/index.html"
 run session-start.sh '{}' OVERVIEW_SYNC=1 >/dev/null
-expect_eq "畫面原檔比現有的新（update-template 帶來新版畫面）→ 開 session 重產" 2 "$(ovq '.schema')"
+expect_eq "畫面原檔比現有的新（gd 帶來新版畫面）→ 開 session 重產" 2 "$(ovq '.schema')"
 rm -f "$OVO/data.js"
 run session-start.sh '{}' OVERVIEW_SYNC=1 OVERVIEW=off >/dev/null
 [ ! -e "$OVO/data.js" ] && ok "OVERVIEW=off → 開 session 不補產" || ng "OVERVIEW=off → 開 session 不補產" "沒有 data.js" "有"
@@ -5445,153 +5452,9 @@ mxfe=$(mx_sk g5k '.fileEdges | length'); mxsum=$(mx_q g5k '[.modules[].inner | s
 rm -rf "$MX"
 
 # =========================================================================
-section "update-template — .gitignore 只補缺少的短命狀態行"
-# =========================================================================
-# 舊專案的 .gitignore 沒有後來新增的狀態檔（.last-verify 等）→ 會被 commit。
-# 用假模板跑（真模板整包同步太慢）：只放 update-template.sh、.gitignore、.worktreeinclude 與一個 agent
-UT_SRC="$HOOK_DIR/../../scripts/update-template.sh"
-UT_GI="$HOOK_DIR/../../.gitignore"
-if [ -f "$UT_SRC" ] && [ -f "$UT_GI" ]; then
-    for l in .full-suite-warned .last-verify .merge-round-open; do
-        grep -qxF ".claude/taskmaster-data/$l" "$UT_GI" && ok "模板 .gitignore 列了 $l" || ng "模板 .gitignore 列了 $l" "有這一行" "沒有"
-    done
-    UT="$SANDBOX/ut"; rm -rf "$UT"; mkdir -p "$UT/tpl/scripts/lib" "$UT/tpl/.claude/agents" "$UT/dst/.claude" "$UT/dst2/.claude"
-    cp "$UT_SRC" "$UT/tpl/scripts/"; cp "$HOOK_DIR/../../scripts/lib/vscode-live-server.sh" "$UT/tpl/scripts/lib/"; echo a > "$UT/tpl/.claude/agents/a.md"; echo x > "$UT/tpl/.worktreeinclude"
-    printf '# x\n.env\n.claude/taskmaster-data/.current-task\n.claude/taskmaster-data/.last-verify\n.claude/taskmaster-data/.merge-round-open\n.claude/taskmaster-data/.full-suite-warned\n.claude/worktrees/\n' > "$UT/tpl/.gitignore"
-    ut() { bash "$UT/tpl/scripts/update-template.sh" "$@" --no-backup </dev/null 2>&1; }
-    # 目標：CRLF、檔尾沒有換行、已經有 .current-task、還有一行自己的規則
-    printf 'node_modules/\r\n.claude/taskmaster-data/.current-task\r\nmy-rule' > "$UT/dst/.gitignore"
-    cp "$UT/dst/.gitignore" "$UT/gi-before"
-    out=$(ut "$UT/dst")
-    expect_contains "補上缺的三行並列出來" "已補 3 行" "$out"
-    expect_eq "原有內容一個 byte 都沒動（新內容只接在後面）" 0 \
-        "$(head -c "$(wc -c < "$UT/gi-before")" "$UT/dst/.gitignore" | cmp -s - "$UT/gi-before"; echo $?)"
-    expect_eq "補的是缺的那三行、已有的 .current-task 沒重複" "1 1 1 1" \
-        "$(for l in .current-task .last-verify .merge-round-open .full-suite-warned; do tr -d '\r' < "$UT/dst/.gitignore" | grep -cxF ".claude/taskmaster-data/$l"; done | paste -sd' ' -)"
-    UT_LINES=$(grep -c '' "$UT/dst/.gitignore"); UT_CR=$(tr -cd '\r' < "$UT/dst/.gitignore" | wc -c | tr -d ' ')
-    expect_eq "目標是 CRLF → 補的行也是 CRLF；原本檔尾沒換行的那行被補上換行" "0 my-rule" \
-        "$((UT_LINES - UT_CR)) $(tr -d '\r' < "$UT/dst/.gitignore" | sed -n '3p')"
-    cp "$UT/dst/.gitignore" "$UT/gi-after1"
-    out=$(ut "$UT/dst")
-    cmp -s "$UT/gi-after1" "$UT/dst/.gitignore" && expect_contains "再跑一次 → 已齊全、檔案不變" "已齊全" "$out" \
-        || ng "再跑一次 → 檔案不變" "cmp 相同" "$(diff "$UT/gi-after1" "$UT/dst/.gitignore" | head -5)"
-    ut "$UT/dst2" --dry-run >/dev/null
-    [ ! -e "$UT/dst2/.gitignore" ] && ok "--dry-run → 不寫" || ng "--dry-run → 不寫" "沒有 .gitignore" "有"
-    ut "$UT/dst2" --claude-only >/dev/null
-    [ ! -e "$UT/dst2/.gitignore" ] && ok "--claude-only → 不碰根目錄的 .gitignore" || ng "--claude-only → 不碰 .gitignore" "沒有 .gitignore" "有"
-    ut "$UT/dst2" >/dev/null
-    expect_eq "目標沒有 .gitignore → 建一份，只含這幾行" 4 "$(grep -c '^\.claude/taskmaster-data/' "$UT/dst2/.gitignore" 2>/dev/null)"
-    rm -rf "$UT"
-else
-    ok "（不是模板 repo，沒有 scripts/update-template.sh，略過）"
-fi
-
-# =========================================================================
-section "update-template — /ui-site 舊檔名自動改名"
-# =========================================================================
-# 模板 v6.1 去掉 docs/12_*、docs/17_* 的數字前綴；舊專案跑 update-template 時要自動改名、連結跟著換
-if [ -f "$UT_SRC" ]; then
-    UR="$SANDBOX/ur"; rm -rf "$UR"; mkdir -p "$UR/tpl/scripts/lib" "$UR/tpl/.claude/agents"
-    cp "$UT_SRC" "$UR/tpl/scripts/"; cp "$HOOK_DIR/../../scripts/lib/vscode-live-server.sh" "$UR/tpl/scripts/lib/"; echo a > "$UR/tpl/.claude/agents/a.md"
-    ur() { bash "$UR/tpl/scripts/update-template.sh" "$@" --no-backup </dev/null 2>&1; }
-    ur_dst() {  # $1=名稱；建一個有舊檔名的 git 專案，IA 文件連到前端架構文件
-        local d="$UR/$1"; mkdir -p "$d/.claude" "$d/docs/sub"
-        printf '# 前端架構\n' > "$d/docs/12_frontend_architecture.md"
-        printf '見 [前端架構](./12_frontend_architecture.md)\n' > "$d/docs/17_frontend_information_architecture.md"
-        printf '[IA](../17_frontend_information_architecture.md)\n' > "$d/docs/sub/note.md"
-        git -C "$d" -c init.defaultBranch=main init -q && git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@t commit -qm init
-    }
-    ur_dst a; out=$(ur "$UR/a")
-    [ -f "$UR/a/docs/frontend-architecture.md" ] && [ -f "$UR/a/docs/frontend-information-architecture.md" ] \
-        && [ ! -e "$UR/a/docs/12_frontend_architecture.md" ] && [ ! -e "$UR/a/docs/17_frontend_information_architecture.md" ] \
-        && ok "舊檔名 → 改成新檔名、舊檔不留" || ng "舊檔名 → 改成新檔名" "只有新檔" "$(ls "$UR/a/docs")"
-    expect_eq "有進 git → 用 git mv（暫存區是改名）" 2 "$(git -C "$UR/a" status --porcelain | grep -c '^R')"
-    expect_eq "docs/ 內連到舊檔名的連結換成新檔名" "見 [前端架構](./frontend-architecture.md) [IA](../frontend-information-architecture.md)" \
-        "$(cat "$UR/a/docs/frontend-information-architecture.md" "$UR/a/docs/sub/note.md" | paste -sd' ' -)"
-    out=$(ur "$UR/a")
-    expect_not_contains "再跑一次 → 沒有東西可改" "→ docs/" "$out"
-    ur_dst b; printf '新的\n' > "$UR/b/docs/frontend-architecture.md"; out=$(ur "$UR/b")
-    [ -f "$UR/b/docs/12_frontend_architecture.md" ] && [ "$(cat "$UR/b/docs/frontend-architecture.md")" = "新的" ] \
-        && expect_contains "新舊都在 → 不改名、不覆寫，提示自己合併" "都在，沒有改名" "$out" \
-        || ng "新舊都在 → 不覆寫" "兩個檔都原樣" "$(ls "$UR/b/docs")"
-    expect_not_contains "只有 17 改名 → 只提到 12 的檔內容沒變，不印「更新連結」" "更新連結：docs/frontend-information-architecture.md" "$out"
-    ur_dst c; ur "$UR/c" --dry-run >/dev/null
-    [ -f "$UR/c/docs/12_frontend_architecture.md" ] && ok "--dry-run → 不改名" || ng "--dry-run → 不改名" "舊檔還在" "不在"
-    ur "$UR/c" --claude-only >/dev/null
-    [ -f "$UR/c/docs/12_frontend_architecture.md" ] && ok "--claude-only → 不碰 docs/" || ng "--claude-only → 不碰 docs/" "舊檔還在" "不在"
-    mkdir -p "$UR/d/.claude" "$UR/d/docs"; printf 'x\n' > "$UR/d/docs/12_frontend_architecture.md"; ur "$UR/d" >/dev/null
-    [ -f "$UR/d/docs/frontend-architecture.md" ] && ok "不是 git repo → 一般 mv 改名" || ng "不是 git repo → 改名" "新檔名" "$(ls "$UR/d/docs")"
-    rm -rf "$UR"
-else
-    ok "（不是模板 repo，沒有 scripts/update-template.sh，略過）"
-fi
-
-# =========================================================================
-section "copy-template.sh — 沒有 rsync 時不刪目標原有的檔"
-# =========================================================================
-# 備援方案曾經先 cp 進目標、再對目標依排除清單刪除，目標自己的 .env、.git/、CLAUDE.md 會一起不見。
-# 有裝 rsync 的機器把含 rsync 的目錄移出 PATH、缺的指令用 wrapper 補，一樣走到備援方案。
-# 其他目錄要留著：Claude Code 在 PATH 前面放了自己的 rm，它會再往後找真的 rm，
-# wrapper 指回它就互相呼叫到被中止（exit 126）
-CF_SRC="$HOOK_DIR/../../scripts/copy-template.sh"
-CF_LIB="$HOOK_DIR/../../scripts/lib/vscode-live-server.sh"
-if [ -f "$CF_SRC" ] && [ -f "$CF_LIB" ]; then
-    CF="$SANDBOX/複製 備援"; rm -rf "$CF"; mkdir -p "$CF/bin" "$CF/tmp [1]" "$CF/tpl/scripts/lib"
-    CF_PATH="$PATH"
-    if command -v rsync >/dev/null 2>&1; then
-        CF_PATH=""; IFS=: read -r -a cf_dirs <<< "$PATH"
-        for d in "${cf_dirs[@]}"; do
-            [ -x "$d/rsync" ] || { CF_PATH+="$d:"; continue; }
-            for t in cat find cp rm mkdir mktemp dirname ls sed tr head mv awk jq; do
-                [ -x "$d/$t" ] && [ ! -e "$CF/bin/$t" ] && printf '#!/bin/sh\nexec "%s" "$@"\n' "$d/$t" > "$CF/bin/$t"
-            done
-        done
-        chmod +x "$CF/bin"/*
-        CF_PATH+="$CF/bin"
-    fi
-    # 排除清單的每一種寫法都有代表：任意層級的目錄與檔名、萬用字元、含路徑、錨定根目錄
-    CF_KEEP=(.env .env.local .mcp.json CLAUDE.md .git/config .vscode/launch.json .idea/a.xml node_modules/a.js src/node_modules/b.js
-        .venv/x __pycache__/x.pyc src/old.bak src/tmp/a.txt workshop/a.txt .github/workflows/ci.yml scripts/mine.sh pic/a.png tools/t.sh
-        .claude/taskmaster-data/wbs.md .claude/sessions/s.md .claude/qa-history/q.md .claude/logs/l.log
-        .claude/context/quality/mine.md .claude/coordination/handoffs/h.md .claude/hooks/tests/mine.sh .claude/tests/mine.sh)
-    cf_seed() {  # $1=根目錄 $2=內容；每個檔的內容都是「<內容> <路徑>」
-        local f dirs=("$1")
-        for f in "${CF_KEEP[@]}"; do [[ $f == */* ]] && dirs+=("$1/${f%/*}"); done
-        mkdir -p "${dirs[@]}"
-        for f in "${CF_KEEP[@]}"; do printf '%s %s\n' "$2" "$f" > "$1/$f"; done
-    }
-    cf_run() { echo y | PATH="$CF_PATH" TMPDIR="$CF/tmp [1]" "$BASH" "$CF/tpl/scripts/copy-template.sh" "$1" 2>&1; }
-    cf_seed "$CF/tpl" 模板的
-    cp "$CF_SRC" "$CF/tpl/scripts/"; cp "$CF_LIB" "$CF/tpl/scripts/lib/"
-    mkdir -p "$CF/tpl/.claude/agents" "$CF/tpl/.claude/scripts" "$CF/tpl/docs/pic"
-    echo new > "$CF/tpl/.claude/agents/a.md"; echo s > "$CF/tpl/.claude/scripts/s.sh"; echo p > "$CF/tpl/docs/pic/p.txt"
-
-    cf_seed "$CF/old" 目標的; mkdir -p "$CF/old/.claude/agents"; echo old > "$CF/old/.claude/agents/a.md"; echo keep > "$CF/old/README.md"
-    cf_run "$CF/fresh" >/dev/null & cf_pid=$!  # 兩次複製互不相干，同時跑
-    out=$(cf_run "$CF/old"); rc=$?
-    wait "$cf_pid"
-    expect_eq "目標已有內容 → exit 0" 0 "$rc"
-    expect_contains "…走的是備援方案（測試前提）" "使用 cp 備援方案" "$out"
-    lost=""
-    for f in "${CF_KEEP[@]}"; do l=""; [ -f "$CF/old/$f" ] && IFS= read -r l < "$CF/old/$f"; [ "$l" = "目標的 $f" ] || lost="$lost $f"; done
-    expect_eq "目標原有、名字在排除清單裡的檔全部還在，內容不變" "" "$lost"
-    expect_eq "…模板沒有的檔不動、模板有的照樣更新" "keep new" "$(cat "$CF/old/README.md" "$CF/old/.claude/agents/a.md" | paste -sd' ' -)"
-
-    leak=""
-    for f in "${CF_KEEP[@]}"; do [ ! -e "$CF/fresh/$f" ] || leak="$leak $f"; done
-    expect_eq "新資料夾 → 排除清單裡的檔一個都不帶過去" "" "$leak"
-    expect_eq "…錨定根目錄的 /scripts/、/pic/ 不影響其他層的同名目錄" "s p" "$(cat "$CF/fresh/.claude/scripts/s.sh" "$CF/fresh/docs/pic/p.txt" 2>/dev/null | paste -sd' ' -)"
-    expect_eq "跑完不留暫存（裡面可能有模板的 .env）" "" "$(ls -A "$CF/tmp [1]")"
-    rm -rf "$CF"
-else
-    ok "（不是模板 repo，沒有 scripts/copy-template.sh，略過）"
-fi
-
-# =========================================================================
 section "vscode-live-server — Live Server 忽略專案地圖資料夾"
 # =========================================================================
-# 地圖資料每幾秒更新，Live Server 會整頁重載。helper 在 scripts/lib/，copy／update 兩支 sh 共用。
-# 用假模板跑：update-template.sh ＋ copy-template.sh ＋ lib。對應 plan 階段 4 的驗收條目。
+# 地圖資料每幾秒更新，Live Server 會整頁重載。這裡只測 helper 本身；接到 gd 的部分在 scripts/gd-extras.test.sh。
 VL_LIB="$HOOK_DIR/../../scripts/lib/vscode-live-server.sh"
 VL_GLOB='.claude/taskmaster-data/overview/**'
 if [ -f "$VL_LIB" ] && command -v jq >/dev/null 2>&1; then
@@ -5642,49 +5505,6 @@ if [ -f "$VL_LIB" ] && command -v jq >/dev/null 2>&1; then
     mkdir -p "$VL/l/.vscode"; printf '{"liveServer.settings.ignoreFiles": ["**/*.ts"]}\n' > "$VL/l/.vscode/settings.json"; cp "$VL/l/.vscode/settings.json" "$VL/l-before"
     out=$(vl "$VL/l" --dry-run)
     cmp -s "$VL/l-before" "$VL/l/.vscode/settings.json" && expect_contains "--dry-run 且檔案已存在但缺 glob → 檔案不變、輸出「[dry] 會在」" "[dry] 會在" "$out" || ng "--dry-run 已存在缺 glob → 不改" "cmp 相同" "檔案被改了"
-
-    # 接線：update-template.sh（假模板）
-    VT="$VL/tpl"; mkdir -p "$VT/scripts/lib" "$VT/.claude/agents" "$VL/u1/.claude" "$VL/u2/.claude" "$VL/u3/.claude"
-    cp "$HOOK_DIR/../../scripts/update-template.sh" "$VT/scripts/"; cp "$VL_LIB" "$VT/scripts/lib/"; echo a > "$VT/.claude/agents/a.md"; echo x > "$VT/.worktreeinclude"
-    utv() { bash "$VT/scripts/update-template.sh" "$@" --no-backup </dev/null 2>&1; }
-    utv "$VL/u1" --claude-only >/dev/null
-    [ ! -e "$VL/u1/.vscode" ] && ok "update-template.sh --claude-only → 不建 .vscode/settings.json" || ng "--claude-only → 不碰 .vscode" "沒有" "有"
-    out=$(utv "$VL/u2" --dry-run)
-    [ ! -e "$VL/u2/.vscode" ] && expect_contains "update-template.sh --dry-run → 不寫、列出會做的事" "[dry] 會建立" "$out" || ng "--dry-run → 不寫" "沒有 .vscode" "有"
-    utv "$VL/u3" >/dev/null
-    expect_eq "update-template.sh → 建出 .vscode/settings.json 含地圖 glob" "$VL_GLOB" "$(jq -r '."liveServer.settings.ignoreFiles"[-1]' "$VL/u3/.vscode/settings.json" 2>/dev/null)"
-
-    # 接線：copy-template.sh（假模板）
-    CT="$VL/ctpl"; mkdir -p "$CT/scripts/lib" "$CT/.claude/agents"
-    cp "$HOOK_DIR/../../scripts/copy-template.sh" "$CT/scripts/"; cp "$VL_LIB" "$CT/scripts/lib/"; echo a > "$CT/.claude/agents/a.md"
-    bash "$CT/scripts/copy-template.sh" "$VL/newproj" </dev/null >/dev/null 2>&1
-    expect_eq "copy-template.sh 到新資料夾 → 有 .vscode/settings.json 且含地圖 glob" "$VL_GLOB" "$(jq -r '."liveServer.settings.ignoreFiles"[-1]' "$VL/newproj/.vscode/settings.json" 2>/dev/null)"
-    mkdir -p "$VL/mergeproj/.vscode"; printf '{"editor.tabSize": 4, "liveServer.settings.ignoreFiles": ["**/*.ts"]}\n' > "$VL/mergeproj/.vscode/settings.json"
-    echo y | bash "$CT/scripts/copy-template.sh" "$VL/mergeproj" >/dev/null 2>&1
-    expect_eq "copy-template.sh 到已有自己 .vscode/settings.json 的資料夾 → 合併不覆蓋（原鍵保留、glob 附加）" '["**/*.ts",".claude/taskmaster-data/overview/**"] 4' "$(jq -r '"\(."liveServer.settings.ignoreFiles" | tojson) \(."editor.tabSize")"' "$VL/mergeproj/.vscode/settings.json" 2>/dev/null)"
-    [ ! -e "$VL/newproj/scripts/lib" ] && ok "copy-template.sh → 新專案沒有 scripts/lib/" || ng "新專案沒有 scripts/lib/" "沒有" "有"
-
-    # ps1：本機沒有 pwsh 就略過，不計入通過
-    if command -v pwsh >/dev/null 2>&1; then
-        PL="$HOOK_DIR/../../scripts/lib/vscode-live-server.ps1"; VP="$VL"
-        # MSYS 只轉換獨立的路徑參數，寫在 -Command 字串裡的 /d/…、/tmp/… 要自己轉
-        command -v cygpath >/dev/null 2>&1 && { PL=$(cygpath -m "$PL"); VP=$(cygpath -m "$VP"); }
-        mkdir -p "$VL/p1" "$VL/p2/.vscode" "$VL/p3/.vscode"
-        printf '{"editor.tabSize": 4, "liveServer.settings.ignoreFiles": ["**/*.ts"]}\n' > "$VL/p2/.vscode/settings.json"
-        printf '{\n // c\n "a": 1\n}\n' > "$VL/p3/.vscode/settings.json"; cp "$VL/p3/.vscode/settings.json" "$VL/p3-before"
-        pwsh -NoProfile -Command ". '$PL'; Ensure-LiveServerIgnore -Root '$VP/p1'; Ensure-LiveServerIgnore -Root '$VP/p2'; Ensure-LiveServerIgnore -Root '$VP/p3'; Ensure-LiveServerIgnore -Root '$VP/p2'" >/dev/null 2>&1
-        expect_eq "ps1：沒有 .vscode/ → 建出，最後一項是地圖 glob" "$VL_GLOB" "$(jq -r '."liveServer.settings.ignoreFiles"[-1]' "$VL/p1/.vscode/settings.json")"
-        mkdir -p "$VL/p4/.vscode"; printf '{"liveServer.settings.ignoreFiles": ["**/*.ts"]}\n' > "$VL/p4/.vscode/settings.json"
-        pwsh -NoProfile -Command ". '$PL'; Ensure-LiveServerIgnore -Root '$VP/p4'" >/dev/null 2>&1
-        expect_eq "ps1：含 \"**/*.ts\" 的檔第一次跑會附加（glob 的 /* 不算註解）" '["**/*.ts",".claude/taskmaster-data/overview/**"]' "$(jq -c '."liveServer.settings.ignoreFiles"' "$VL/p4/.vscode/settings.json")"
-        cp "$VL/p4/.vscode/settings.json" "$VL/p4-before"
-        pwsh -NoProfile -Command ". '$PL'; Ensure-LiveServerIgnore -Root '$VP/p4'" >/dev/null 2>&1
-        cmp -s "$VL/p4-before" "$VL/p4/.vscode/settings.json" && ok "ps1：第二次跑檔案 cmp 不變" || ng "ps1：第二次跑不變" "cmp 相同" "被改了"
-        expect_eq "ps1：既有陣列 → 附加，連跑兩次只有一個" '["**/*.ts",".claude/taskmaster-data/overview/**"] 4' "$(jq -r '"\(."liveServer.settings.ignoreFiles" | tojson) \(."editor.tabSize")"' "$VL/p2/.vscode/settings.json")"
-        cmp -s "$VL/p3-before" "$VL/p3/.vscode/settings.json" && ok "ps1：含註解 → 不動" || ng "ps1：含註解 → 不動" "cmp 相同" "被改了"
-    else
-        echo "  - （本機沒有 pwsh，ps1 案例略過，不計入通過）"
-    fi
     rm -rf "$VL"
 else
     ok "（沒有 scripts/lib/vscode-live-server.sh 或沒有 jq，略過）"
@@ -5781,7 +5601,7 @@ if [ -f "$CC_SRC" ] && [ -f "$CC_DS" ] && [ -d "$HOOK_DIR/../skills/project-docs
     rm -rf "$CC" "$CC_BAK"
     out=$(printf '%s\n' .claude/scripts/check-counts.sh | bash "$HOOK_DIR/tests/run-tests.sh" --changed - --dry-run 2>&1)
     expect_contains "改 check-counts.sh → --changed 挑到本節" "專案圖解常數對範本" "$out"
-    expect_not_contains "改 check-counts.sh → 不挑只提到檔名的 copy-template 那節" "初始化狀態只看 project.json" "$out"
+    expect_not_contains "改 check-counts.sh → 不挑只提到檔名、用 gd 建新專案的那節" "初始化狀態只看 project.json" "$out"
 else
     ok "（不是模板 repo，沒有 check-counts.sh 或 documentation-specialist.md，略過）"
 fi

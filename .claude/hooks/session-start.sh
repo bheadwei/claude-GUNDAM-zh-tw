@@ -181,10 +181,10 @@ fi
 # 這是不是模板 repo 本身
 #
 # 用在兩處：擴充維護提醒②③只在模板 repo 出現、init 提示不在模板 repo 出現。
-# 判斷依據：`scripts/sync-ui-sources.sh` 在不在。copy-template.{sh,ps1} 排除整個
-# 根目錄 scripts/（含 cp 退路），update-template.{sh,ps1} 不碰根目錄 scripts/，所以新專案一定沒有。
+# 判斷依據：`scripts/sync-ui-sources.sh` 在不在。gd 不裝根目錄 scripts/，
+# 所以新專案一定沒有。
 # 不用 CLAUDE.md、`.git` 的 remote、目錄名這類特徵：前者新專案也會有（/task-init 產生），
-# 後兩者使用者可以任意改。**改那四份腳本的排除清單時，這裡會跟著失準。**
+# 後兩者使用者可以任意改。**改 `scripts/lib/gd-engine.sh` 的受管範圍時，這裡會跟著失準。**
 # 放在 CURATION_REMINDERS 逃生門外面：關掉維護提醒不該讓模板 repo 冒出 init 提示。
 # ============================================================================
 _IS_TEMPLATE_REPO=0
@@ -211,8 +211,8 @@ if [ "${CURATION_REMINDERS:-on}" != "off" ]; then
     # ②③ 只在模板 repo 出現（判斷見上方 _IS_TEMPLATE_REPO）
     #
     # 維護 `.claude/ui/` 是模板維護者的事。用模板開出來的專案拿到的是一份快照，
-    # 在那裡提醒「素材庫該更新了」只會叫使用者去改一份下次 update-template 就被蓋掉的東西
-    # ——而且 copy-template 不帶 taskmaster-data/，`.ui-catalog-refreshed` 必定不存在，
+    # 在那裡提醒「素材庫該更新了」只會叫使用者去改一份跟模板分岔、之後收不到更新的東西
+    # ——而且 gd 不帶 taskmaster-data/，`.ui-catalog-refreshed` 必定不存在，
     # 等於每個新專案的每個 session 都會被提醒一次。
 
     # ② 設計走向太久沒跟上
@@ -389,9 +389,9 @@ fi
 log "ℹ️ TaskMaster 已初始化"
 
 # ============================================================================
-# 專案圖解：還沒產過（舊專案剛跑完 update-template、剛 clone），或畫面原檔比現有的新
-# （update-template 帶來新版畫面）→ 在背景產生一次，使用者不用先寫 wbs／plan 才看得到圖。
-# 排版函式庫另外看「輸出缺檔」：update-template 的 rsync 保留來源 mtime，畫面原檔不一定比輸出新。
+# 專案圖解：還沒產過（舊專案剛用 gd 更新完、剛 clone），或畫面原檔比現有的新
+# （gd 帶來新版畫面）→ 在背景產生一次，使用者不用先寫 wbs／plan 才看得到圖。
+# 排版函式庫另外看「輸出缺檔」：畫面原檔的修改時間不一定比輸出新。
 # 常態只有幾個檔案測試（bash 內建，不開行程）。背景寫法與 post-write 的圖解觸發段相同
 # （理由見那裡）；不輸出任何東西。逃生門：OVERVIEW=off；OVERVIEW_SYNC=1 改前景（測試用）
 # ============================================================================
