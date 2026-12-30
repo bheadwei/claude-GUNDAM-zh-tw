@@ -78,7 +78,7 @@ _changed_rule() {
         tools/vscode-claude-attention/*)                     echo "=attention-notify" ;;
         .claude/context/*|.claude/coordination/*|.claude/qa-history/*|.claude/taskmaster-data/*|.claude/logs/*) echo NONE ;;
         .claude/scripts/*|scripts/*|.claude/tests/skill-compliance/*|.github/*|.claude/statusline*.sh) echo NONE ;;
-        .gitignore|.worktreeinclude|.mcp.json.*|LICENSE)     echo NONE ;;
+        .gitignore|.worktreeinclude|LICENSE)                 echo NONE ;;
         # 對應不到的：保守跑整套
         *) echo ALL ;;
     esac
