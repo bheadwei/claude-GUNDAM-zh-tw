@@ -4329,7 +4329,8 @@ mkdir -p "$TG/src/big"; for i in $(seq 1 500); do echo x > "$TG/src/big/f$i.ts";
 tg_git add -A; tg_git commit -qm big; tg_ov
 expect_eq "300 任務・20 份 plan・每份 500 個改動 → data.js ≤ 512KB、truncated、20 份都是 changes ≤ 200 且明細＋彙總＝500" \
     "1 true 20" "$([ "$(wc -c < "$TGO/data.js" 2>/dev/null || echo 999999999)" -le 524288 ] && echo 1 || echo 0) $(tgq '.truncated') $(tgq '[.plans[] | select((.changes | length) <= 200 and ((.changes | length) + ([.changesRollup[].files] | add // 0)) == 500)] | length')"
-OVERVIEW_MAX_BYTES=60000 tg_ov
+tg_t0=$SECONDS; OVERVIEW_MAX_BYTES=60000 tg_ov
+printf '  \033[90mℹ\033[0m OVERVIEW_MAX_BYTES=60000 那次產生耗時 %d 秒\n' $((SECONDS - tg_t0))
 expect_eq "縮到非本次 plan 變 stub → stub 仍帶 changesFrom（不會在畫面上變回「找不到比較基準」）" "true true" \
     "$(tgq '[.plans[] | select(.stub)] | "\(length > 0) \(all(.changesFrom != null))"')"
 expect_eq "縮到非本次 plan 變 stub → stub 仍帶 plannedModules" "true true" \
