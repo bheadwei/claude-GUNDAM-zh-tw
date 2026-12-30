@@ -14,9 +14,19 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      windows_map:
+        description: Windows 也測專案地圖（很慢，曾單份跑 2 小時）
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+
+# 同一分支推了新版就取消舊版還在跑的
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   hooks:
@@ -42,9 +52,51 @@ jobs:
           echo "cases=$cases" >> "$GITHUB_OUTPUT"
           echo "實跑案例數：$cases"
 
+  # 只改文件就不跑 Windows。main 要跟「上一次全綠」比，不能跟上一次 push 比：
+  # 改程式的那次可能被 concurrency 取消，跟上一次 push 比就永遠沒人測到它
+  windows-needed:
+    name: 要不要跑 Windows 測試
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          run=true
+          case "$EVENT" in
+            pull_request) base="$PR_BASE" ;;
+            push) base=$(gh run list --workflow template-ci.yml --branch "$BRANCH" --event push --status success --limit 1 --json headSha --jq '.[0].headSha // empty') || base="" ;;
+            *) base="" ;;
+          esac
+          if [ -n "$base" ] && files=$(git diff --name-only "$base" HEAD) && ! grep -q '^\.github/workflows/' <<< "$files"; then
+            out=$(bash .claude/hooks/tests/run-tests.sh --changed "$base" --dry-run); echo "$out"
+            grep -q '→ 不跑' <<< "$out" && run=false
+          fi
+          echo "比較起點：${base:-（沒有，照跑）}　要跑：$run"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   hooks-windows:
-    name: Hook 回歸測試（Windows / Git Bash）
+    name: Hook 回歸測試（Windows / Git Bash ${{ matrix.shard }}/8）
+    needs: windows-needed
+    if: needs.windows-needed.outputs.run == 'true'
     runs-on: windows-latest
+    # 含地圖時 8 份有 7 份在 11 分鐘內、1 份 2 小時（run 52506865273）；慢的都在地圖節
+    timeout-minutes: ${{ inputs.windows_map && 180 || 30 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
 
@@ -57,7 +109,7 @@ jobs:
       # 沒有 .Length）。只在 Ubuntu 驗證會漏掉這類問題。
       - name: 跑回歸測試
         shell: bash
-        run: bash .claude/hooks/tests/run-tests.sh
+        run: bash .claude/hooks/tests/run-tests.sh --shard ${{ matrix.shard }}/8 ${{ !inputs.windows_map && '--no-map' || '' }}
 
   shell:
     name: Shell 與 PowerShell 語法

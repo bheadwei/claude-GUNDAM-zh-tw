@@ -13,6 +13,8 @@
 #                                                            對應表見下方 _changed_rule（唯一來源）
 #   bash .claude/hooks/tests/run-tests.sh --changed -        改動清單從 stdin 讀（一行一個 repo 相對路徑）
 #   bash .claude/hooks/tests/run-tests.sh --list             列出所有節
+#   bash .claude/hooks/tests/run-tests.sh --shard <i>/<n>    整套拆成 n 份只跑第 i 份（CI 的 Windows 用；n 份合起來就是整套）
+#   加 --no-map                                              只能跟 --shard 用：略過專案地圖的節（清單見 _is_map_section）
 #   加 --dry-run                                             只印會跑哪些節，不跑
 #   加 --full                                                --changed 判成整套時照跑（worktree 裡不加就拒絕，exit 3）
 # 需求：bash + jq（無 jq 時 hooks 會軟降級，測試會提示跳過相關案例）
@@ -81,13 +83,18 @@ _changed_rule() {
     esac
 }
 
-_SEL_KEYS=() _SEL_CHANGED="" _SEL_DRY=0 _SEL_LIST=0 _SEL_MODE=0 _SEL_FULL=0
+_SEL_KEYS=() _SEL_CHANGED="" _SEL_DRY=0 _SEL_LIST=0 _SEL_MODE=0 _SEL_FULL=0 _SEL_SHARD="" _SEL_NOMAP=0
 _root="$(cd "$HOOK_DIR/../.." && pwd)"
 while [ $# -gt 0 ]; do
     case "$1" in
         --changed)
             [ $# -ge 2 ] || { echo "✗ --changed 要帶起點（commit／分支），或 - 從 stdin 讀清單" >&2; exit 2; }
             _SEL_CHANGED="$2"; shift 2 ;;
+        --shard)
+            [[ ${2:-} =~ ^([1-9][0-9]?)/([1-9][0-9]?)$ ]] && [ "${BASH_REMATCH[1]}" -le "${BASH_REMATCH[2]}" ] \
+                || { echo "✗ --shard 要寫成 <第幾份>/<共幾份>，例：--shard 1/8" >&2; exit 2; }
+            _SEL_SHARD="$2"; shift 2 ;;
+        --no-map)  _SEL_NOMAP=1; shift ;;
         --dry-run) _SEL_DRY=1; shift ;;
         --full)    _SEL_FULL=1; shift ;;
         --list)    _SEL_LIST=1; shift ;;
@@ -97,6 +104,12 @@ while [ $# -gt 0 ]; do
 done
 if [ -n "$_SEL_CHANGED" ] && [ ${#_SEL_KEYS[@]} -gt 0 ]; then
     echo "✗ --changed 與節關鍵字不能同時用" >&2; exit 2
+fi
+if [ -n "$_SEL_SHARD" ] && [ -n "$_SEL_CHANGED${_SEL_KEYS[*]:-}" ]; then
+    echo "✗ --shard 不能跟 --changed 或節關鍵字同時用" >&2; exit 2
+fi
+if [ "$_SEL_NOMAP" = 1 ] && [ -z "$_SEL_SHARD" ]; then
+    echo "✗ --no-map 只能跟 --shard 一起用" >&2; exit 2
 fi
 
 _SEC_TITLES=() _SEC_BODIES=() _SEC_ON=() _SEC_START=() _EPI_LINE=0
@@ -177,6 +190,32 @@ _sel_self_diff() {
     return 0
 }
 
+# 專案地圖的節：Windows 上佔掉大半時間，壞了只是圖畫錯，所以平常只在 Ubuntu 跑。
+# 現況分頁靠的節（一頁現況、目前任務分組、--live、本機伺服器、#now）不在這裡，Windows 照跑
+_is_map_section() {
+    case "$1" in
+        "overview.sh — 專案地圖"*|"overview fixture"*|"overview-scan.sh"*|"overview.sh — 說明層"*|"overview.sh — 模組展開"*|"overview 地圖排版"*) return 0 ;;
+    esac
+    return 1
+}
+
+# _sel_shard <i> <n> —— 選第 i 份。由重到輕，每節放進目前最輕的那份；重量用斷言數估
+_sel_shard() {
+    local __i __k __b __w __min
+    local -a __load=()
+    for ((__k = 1; __k <= $2; __k++)); do __load[__k]=0; done
+    while read -r __w __i; do
+        __min=1
+        for ((__k = 2; __k <= $2; __k++)); do [ "${__load[__k]}" -lt "${__load[__min]}" ] && __min=$__k; done
+        __load[__min]=$((__load[__min] + __w))
+        [ "$__min" = "$1" ] && _SEC_ON[$__i]=1
+    done < <(for __i in "${!_SEC_BODIES[@]}"; do
+                 [ "$_SEL_NOMAP" = 1 ] && _is_map_section "${_SEC_TITLES[$__i]}" && continue
+                 __b="${_SEC_BODIES[$__i]//expect_/}"
+                 echo "$(( (${#_SEC_BODIES[$__i]} - ${#__b}) / 7 + 1 )) $__i"
+             done | sort -k1,1nr -k2,2n)
+}
+
 _in_worktree() {
     case "$(git -C "$_root" rev-parse --git-dir 2>/dev/null)" in */worktrees/*) return 0 ;; esac
     return 1
@@ -251,6 +290,13 @@ elif [ ${#_SEL_KEYS[@]} -gt 0 ]; then
     if [ ${#_miss[@]} -gt 0 ]; then
         echo "✗ 沒有任何節的標題含：${_miss[*]}（--list 看全部）" >&2; exit 2
     fi
+    _SEL_MODE=1
+elif [ -n "$_SEL_SHARD" ]; then
+    _load_sections
+    if [ "${_SEL_SHARD#*/}" -gt "${#_SEC_TITLES[@]}" ]; then
+        echo "✗ 只有 ${#_SEC_TITLES[@]} 節，拆不成 ${_SEL_SHARD#*/} 份" >&2; exit 2
+    fi
+    _sel_shard "${_SEL_SHARD%/*}" "${_SEL_SHARD#*/}"
     _SEL_MODE=1
 fi
 
@@ -347,7 +393,7 @@ finish_tests() {
 # 不必自己處理引號與 heredoc。變數只收「整行就是一個指派」的：`X=1 cmd` 這種前綴指派會執行
 # cmd，值裡有 $( 或反引號也會執行東西（`$(printf …)` 例外），兩者都不收。
 _hoist_defs() {
-    local __l __o="" __fn=0 __r
+    local __l __o="" __fn=0 __r __eof=""
     local __dq='"[^"]*"' __sq="'[^']*'" __bare='[^[:space:];"'"'"'`]*' __pf='\$\(printf [^`]*\)'
     local __re="^    [A-Za-z_][A-Za-z0-9_]*=($__dq|$__sq|$__bare|$__pf);\$"
     eval "__hoist_probe() {
@@ -356,7 +402,13 @@ $1
     while IFS= read -r __l; do
         if [ "$__fn" = 1 ]; then
             __o+="$__l"$'\n'
-            [[ $__l =~ ^\ {4}\}\;?$ ]] && __fn=0
+            if [ -n "$__eof" ]; then
+                [ "$__l" = "$__eof" ] && { __fn=0; __eof=""; }
+            elif [[ $__l =~ ^\ {4}\}\ *\<\<-?(.+)$ ]]; then
+                __eof=${BASH_REMATCH[1]%;}; __eof=${__eof//[\'\"\\]/}   # 函式以 heredoc 結尾時，declare -f 把 heredoc 印在 } 後面
+            elif [[ $__l =~ ^\ {4}\}\;?$ ]]; then
+                __fn=0
+            fi
             continue
         fi
         if [[ $__l =~ ^\ {4}(function\ )?[A-Za-z_][A-Za-z0-9_]*\ \(\)\ *$ ]]; then
@@ -376,7 +428,9 @@ if [ "$_SEL_MODE" = 1 ]; then
     for _si in "${!_SEC_TITLES[@]}"; do
         if [ "${_SEC_ON[$_si]}" = 1 ]; then
             section "${_SEC_TITLES[$_si]}"
+            _sec_t0=$SECONDS
             eval "${_SEC_BODIES[$_si]}"
+            printf '  \033[90m耗時 %d 秒\033[0m\n' $((SECONDS - _sec_t0))
         else
             _hoist_defs "${_SEC_BODIES[$_si]}"
         fi
@@ -1668,6 +1722,8 @@ mkdir -p "${RT_FAKE%/*}" "$RT_PROBE"
     'section "甲 — 定義"' \
     '# 甲-mark' \
     'helper_a() { echo A; }' \
+    'helper_h() {' '    cat <<EOF' '}' 'EOF' '}' \
+    'helper_q() {' "    cat <<'E-O F'" '}' 'E-O F' '}' \
     'VAR_A="va"' \
     'HOIST_X=1 touch "$RT_PROBE/prefix-ran"' \
     'VAR_B=$(touch "$RT_PROBE/subst-ran"; echo b)' \
@@ -1693,6 +1749,24 @@ printf '%s' "$RT_OUT" | grep -qE '通過 [0-9]' && ng "部分執行的結尾抓�
 RT_OUT=$(RT_PROBE="$RT_PROBE" bash "$RT_FAKE" 2>&1)
 expect_contains "不帶參數照舊跑整套"                     "通過 6 ・ 失敗 0" "$RT_OUT"
 expect_not_contains "整套的結尾不寫部分執行"             "部分執行"         "$RT_OUT"
+
+# --shard：CI 把整套拆成 n 份同時跑。漏掉一節是靜默的，所以釘住「每節恰好在一份裡」
+RT_ALL=""; for _i in 1 2 3 4 5 6 7 8; do RT_ALL+=$(bash "$RT" --shard "$_i/8" --dry-run 2>&1 | sed -n 's/^  - //p')$'\n'; done
+expect_eq "--shard 1/8…8/8 合起來 → 每一節恰好出現一次" "$(bash "$RT" --list | sed 's/^ *[0-9]*  //' | sort)" "$(printf '%s' "$RT_ALL" | sed '/^$/d' | sort)"
+RT_NM=""; for _i in 1 2 3 4 5 6 7 8; do RT_NM+=$(bash "$RT" --shard "$_i/8" --no-map --dry-run 2>&1 | sed -n 's/^  - //p')$'\n'; done
+RT_CUT=$(comm -23 <(printf '%s' "$RT_ALL" | sed '/^$/d' | sort) <(printf '%s' "$RT_NM" | sed '/^$/d' | sort))
+expect_eq "--shard 加 --no-map → 少掉的都是專案地圖的節，而且真的有少" "1 0" \
+    "$([ -n "$RT_CUT" ] && echo 1 || echo 0) $(grep -cvE '^(overview\.sh — (專案地圖|說明層|模組展開)|overview fixture|overview-scan\.sh|overview 地圖排版)' <<< "$RT_CUT")"
+expect_eq "--shard 加 --no-map → 現況靠的五節仍在" 5 \
+    "$(printf '%s' "$RT_NM" | grep -cE '一頁現況$|目前任務分組|--live — 即時聚合|^overview-serve\.sh|^overview 現況分頁')"
+bash "$RT" --no-map --dry-run >/dev/null 2>&1; expect_eq "--no-map 沒配 --shard → exit 2" 2 "$?"
+RT_OUT="$(RT_PROBE="$RT_PROBE" bash "$RT_FAKE" --shard 1/2 2>&1)$(RT_PROBE="$RT_PROBE" bash "$RT_FAKE" --shard 2/2 2>&1)"
+expect_eq "--shard 兩份的通過數加起來等於整套" 6 "$(grep -oE '通過數 [0-9]+' <<< "$RT_OUT" | awk '{n += $2} END {print n}')"
+for _t in 0/2 3/2 1/9 x 1/0; do
+    bash "$RT_FAKE" --shard "$_t" --dry-run >/dev/null 2>&1; expect_eq "--shard $_t 不合理 → exit 2" 2 "$?"
+done
+bash "$RT_FAKE" --shard 1/2 乙 --dry-run >/dev/null 2>&1; expect_eq "--shard 與節關鍵字並用 → exit 2" 2 "$?"
+expect_contains "每節結束印出耗時" "耗時" "$RT_OUT"
 
 # 改到本檔：用 git diff -U0 的行號只挑改到的節。迷你測試檔放進一個真的 repo
 RG="$SANDBOX/rtrepo"; RGF="$RG/.claude/hooks/tests/run-tests.sh"; RGW="$SANDBOX/rtwt"
@@ -2319,6 +2393,8 @@ section "merge --no-ff 閘門 — 合併本地 topic 分支必須留下 merge co
 # `fork/main` 是遠端 ref 而 `feat/x` 是本地分支）。merge --no-ff 不屬於
 # git-backup-gate 管的四種 destructive 指令，兩者不會互相干擾。
 
+# 單獨跑或拆份跑時上一節不會執行，沙箱還不是 repo
+[ -d "$SANDBOX/.git" ] || git -c init.defaultBranch=main init -q "$SANDBOX" >/dev/null 2>&1
 gitq remote add fork https://example.invalid/fork.git
 gbg_untag
 reset
@@ -3481,11 +3557,29 @@ dsx ask  PowerShell 'Remove-Item wt -Recurse'
 dsx none PowerShell 'Remove-Item wt/feat/b -Recurse'
 dsx ask  PowerShell 'Remove-Item w* -Recurse'
 dsx none PowerShell 'Remove-Item d* -Recurse'
+# 登記的 worktree 路徑與專案根寫法不同（symlink；Windows 的 8.3 短檔名）也要認得
+if ln -s "$DSP" "$SANDBOX/dsl" 2>/dev/null && [ -L "$SANDBOX/dsl" ]; then
+    printf '%s/wt/feat/a/.git\n' "$SANDBOX/dsl" > "$DSP/.git/worktrees/a/gitdir"
+    expect_eq "worktree 登記在連結路徑底下：刪上層目錄 → ask" ask "$(ds PowerShell 'Remove-Item wt -Recurse')"
+    expect_eq "worktree 登記在連結路徑底下：刪裡面的目錄 → ask" ask "$(ds PowerShell 'Remove-Item wt/feat/a/src -Recurse')"
+    expect_eq "worktree 登記在連結路徑底下：萬用字元 → ask" ask "$(ds PowerShell 'Remove-Item w* -Recurse')"
+else for _t in 1 2 3; do ok "（建不出連結，略過）"; done; fi
+rm -rf "$SANDBOX/dsl"
+# 反過來：worktree 搬到專案外、原處留連結。解出來的位置在外面，仍要認得登記的位置
+mkdir -p "$DSP/far/x" "$DSO/wtm" "$DSP/.git/worktrees/far"; : > "$DSO/wtm/.git"
+if [ "${OSTYPE:-}" = msys ]; then
+    cmd //c mklink //J "$(cygpath -w "$DSP/far/x/wt")" "$(cygpath -w "$DSO/wtm")" >/dev/null 2>&1
+else ln -s "$DSO/wtm" "$DSP/far/x/wt"; fi
+printf '%s/far/x/wt/.git\n' "$DSPM" > "$DSP/.git/worktrees/far/gitdir"
+if [ -L "$DSP/far/x/wt" ]; then expect_eq "worktree 原處是指到專案外的連結：刪上層目錄 → ask" ask "$(ds PowerShell 'Remove-Item far -Recurse')"
+else ok "（建不出連結，略過）"; fi
+rm -f "$DSP/far/x/wt"; rm -rf "$DSP/far" "$DSP/.git/worktrees/far"
 # hook 逾時等於放行：外部行程數不能隨目標數增加。PATH 上放會計數的假 readlink
 mkdir -p "$SANDBOX/cntbin"
 printf '#!/bin/bash\necho x >> "%s/cnt"\nexec %s "$@"\n' "$SANDBOX" "$(command -v readlink)" > "$SANDBOX/cntbin/readlink"; chmod +x "$SANDBOX/cntbin/readlink"
 SPX="/tmp/claude-0/hook-test-$$/s1/scratchpad"; mkdir -p "$SPX"
-SPL=""; for _i in $(seq 15); do mkdir -p "$SPX/d$_i"; SPL+=",$SPX/d$_i/f"; done
+SPXM="$SPX"; command -v cygpath >/dev/null 2>&1 && SPXM=$(cygpath -m "$SPX")   # PowerShell 的 `/tmp/…` 是目前磁碟的根，一律問
+SPL=""; for _i in $(seq 15); do mkdir -p "$SPX/d$_i"; SPL+=",'$SPXM/d$_i/f'"; done
 : > "$SANDBOX/cnt"
 expect_eq "PowerShell 刪 15 個 scratchpad 目標 → 不表態" none "$(PATH="$SANDBOX/cntbin:$PATH" ds PowerShell "Remove-Item ${SPL#,}")"
 expect_eq "刪 15 個 scratchpad 目標只開一次 readlink" 1 "$(wc -l < "$SANDBOX/cnt" | tr -d ' ')"

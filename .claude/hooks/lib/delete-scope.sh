@@ -129,6 +129,7 @@ _ds_root() { # <WORK_ROOT> <MAIN_ROOT> → REPLY
 _ds_fold() { _rm_norm_v "$1"; if [[ $REPLY =~ ^[a-z]: ]]; then REPLY="${REPLY,,}"; fi; }
 
 # _ds_worktrees <MAIN_ROOT> → _DS_WT：git 登記過、目錄還在的 worktree（分支名含 `/` 時可能在任意深度）
+# 還沒解開連結與 8.3 短檔名，_ds_check 會跟目標一起解
 _ds_worktrees() {
     local f g
     _DS_WT=()
@@ -137,7 +138,7 @@ _ds_worktrees() {
         g="${g%$'\r'}"
         [[ $g == ../../../* ]] && g="$1/${g#../../../}"   # worktree.useRelativePaths
         [ -e "$g" ] || continue
-        _ds_fold "${g%/.git}"; _DS_WT+=("$REPLY")
+        _DS_WT+=("${g%/.git}")
     done
 }
 
@@ -162,19 +163,26 @@ _ds_check() {
     local -a real
     _ds_root "$1" "$2"; _rm_norm_v "$REPLY"; root="${REPLY:-/}"
     [ -d "$home" ] || home=/
+    _ds_worktrees "$2"
+    local -a ask=("$root" "$home" ${_DS_WT[@]+"${_DS_WT[@]}"} "${_DS_A[@]}")
+    local nw="${#_DS_WT[@]}"
     if command -v cygpath >/dev/null 2>&1; then
-        mapfile -t real < <(readlink -f -- "$root" "$home" "${_DS_A[@]}" 2>/dev/null | cygpath -m -l -f - 2>/dev/null)
+        mapfile -t real < <(readlink -f -- "${ask[@]}" 2>/dev/null | cygpath -m -l -f - 2>/dev/null)
     else
-        mapfile -t real < <(readlink -f -- "$root" "$home" "${_DS_A[@]}" 2>/dev/null)
+        mapfile -t real < <(readlink -f -- "${ask[@]}" 2>/dev/null)
     fi
-    if [ "${#real[@]}" -ne $((${#_DS_A[@]} + 2)) ]; then _DS_BAD="${_DS_T[0]}：解不出實際位置"; return 1; fi
+    if [ "${#real[@]}" -ne "${#ask[@]}" ]; then _DS_BAD="${_DS_T[0]}：解不出實際位置"; return 1; fi
     _ds_fold "${real[0]%$'\r'}"; root="$REPLY"
     _ds_fold "${real[1]%$'\r'}"; home="$REPLY"
     # 專案根是家目錄或磁碟根時，「專案內」等於什麼都能刪
     if [[ -z $root || $root =~ ^[a-z]:$ || $home/ == "$root"/* ]]; then rootbad=1; fi
-    _ds_worktrees "$2"
+    # 登記的位置也留著：worktree 搬到專案外、原處留連結時，解出來的位置比對不到
+    for ((i = 0; i < nw; i++)); do
+        _ds_fold "${_DS_WT[i]}"; _DS_WT+=("$REPLY")
+        _ds_fold "${real[i+2]%$'\r'}"; _DS_WT[i]="$REPLY"
+    done
     for i in "${!_DS_A[@]}"; do
-        _ds_fold "${real[i+2]%$'\r'}${_DS_R[i]}"; loc="$REPLY"
+        _ds_fold "${real[i+2+nw]%$'\r'}${_DS_R[i]}"; loc="$REPLY"
         [[ $loc == *scratchpad* ]] && _rm_scratch_path "$loc" && continue
         if [ "$rootbad" = 1 ]; then _DS_BAD="專案根目錄是家目錄或磁碟根目錄，分不出專案內外"; return 1; fi
         if [ "$loc" = "$root" ]; then

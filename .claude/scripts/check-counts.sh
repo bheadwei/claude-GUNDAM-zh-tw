@@ -372,7 +372,8 @@ if [ -f "$OVSH" ]; then
         val=$(ov_const "$name")
         miss=""
         [ -n "$val" ] || miss=" （找不到這個常數）"
-        for c in $val; do printf '%s\n' "$have" | grep -qxF -- "$c" || miss="$miss $c"; done
+        # 不用 printf | grep -q：grep 找到就提早結束，pipefail 下 printf 的 SIGPIPE 會被當成「沒找到」
+        for c in $val; do grep -qxF -- "$c" <<< "$have" || miss="$miss $c"; done
         CHECKED=$((CHECKED + 1))
         if [ -n "$miss" ]; then
             FAIL=$((FAIL + 1))
@@ -543,12 +544,12 @@ DOCSINIT=.claude/commands/docs-init.md
 if [ -f "$DOCSINIT" ]; then
     ARCHSTEP=$(awk '/^### 步驟 [0-9]+：架構文件/{s=1; next} s && /^### /{exit} s{print}' "$DOCSINIT")
     CHECKED=$((CHECKED + 1))
-    if ! printf '%s' "$ARCHSTEP" | grep -q 'architecture-and-design\.md'; then
+    if ! grep -q 'architecture-and-design\.md' <<< "$ARCHSTEP"; then
         FAIL=$((FAIL + 1))
         printf '  %s docs-init.md 的「架構文件」步驟沒有指向架構文件範本（格式的唯一來源）\n' "$(red '✗')"
     fi
     CHECKED=$((CHECKED + 1))
-    if printf '%s\n' "$ARCHSTEP" | grep -qE '^\|[[:space:]]*id[[:space:]]*\|'; then
+    if grep -qE '^\|[[:space:]]*id[[:space:]]*\|' <<< "$ARCHSTEP"; then
         FAIL=$((FAIL + 1))
         printf '  %s docs-init.md 的「架構文件」步驟內嵌了模組表表頭（`| id |`）——模組表由自動段產生，不要留第二份\n' "$(red '✗')"
     fi
