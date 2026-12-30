@@ -1,63 +1,55 @@
-# MCP Server 推薦清單
+# MCP Server 設定
 
 > 建議同時啟用 < 10 個，避免佔用過多 context window。
 
-## 已安裝（在 .mcp.json，共 6 個）
+## `gd --setup` 會設好的三個
 
-| Server | 用途 | 需要 API Key |
+每台電腦設定一次，寫在電腦層級（`--scope user`），所有專案共用。安裝步驟見根目錄 `README.md` 的「每台電腦裝一次」。
+
+| Server | 用途 | 金鑰 |
 | :--- | :--- | :--- |
-| **brave-search** | 網路搜尋 | BRAVE_API_KEY |
-| **context7** | 即時文檔查詢 | CONTEXT7_API_KEY |
-| **github** | GitHub PR/Issue/Repo 操作 | GITHUB_PERSONAL_ACCESS_TOKEN |
-| **playwright** | 瀏覽器自動化與測試 | 否 |
-| **sequential-thinking** | 鏈式推理 | 否 |
-| **memory** | 跨 session 記憶 | 否 |
+| **context7** | 查套件的最新文檔（多個 agent 會用） | 選填 |
+| **playwright** | 操作瀏覽器、截圖驗收（`ui-builder` 會用） | 不用 |
+| **firecrawl** | 抓網頁內容（`deep-research`、`/ui-style` 會用） | 選填，沒填功能較少 |
 
-### 部署與基礎設施
+名稱不要改：agent 是用這三個名字找工具的。查目前設定了哪些：`claude mcp list`。
 
-| Server | 用途 | 安裝方式 |
+## 需要時才裝
+
+| Server | 用途 | 網址或套件 |
 | :--- | :--- | :--- |
-| **vercel** | Vercel 部署 | HTTP: `https://mcp.vercel.com` |
-| **railway** | Railway 部署 | `npx -y @railway/mcp-server` |
-| **supabase** | Supabase 資料庫 | `npx -y @supabase/mcp-server-supabase@latest` |
-| **cloudflare-docs** | Cloudflare 文檔 | HTTP: `https://docs.mcp.cloudflare.com/mcp` |
+| **pencil** | 編輯設計稿 `.pen` | 隨 Pencil 的編輯器擴充元件安裝，不用自己設定 |
+| **vercel** | Vercel 部署 | `https://mcp.vercel.com` |
+| **railway** | Railway 部署 | `@railway/mcp-server` |
+| **supabase** | Supabase 資料庫 | `@supabase/mcp-server-supabase@latest` |
+| **cloudflare-docs** | Cloudflare 文檔 | `https://docs.mcp.cloudflare.com/mcp` |
+| **exa-web-search** | 進階網路搜尋 | `exa-mcp-server`（需金鑰） |
+| **magic** | Magic UI 元件 | `@magicuidesign/mcp@latest` |
+| **fal-ai** | AI 圖片／影片生成 | `fal-ai-mcp-server`（需金鑰） |
 
-### 研究與搜尋
-
-| Server | 用途 | 安裝方式 |
-| :--- | :--- | :--- |
-| **firecrawl** | 網頁爬取 | `npx -y firecrawl-mcp` (需 API Key) |
-| **exa-web-search** | 進階網路搜尋 | `npx -y exa-mcp-server` (需 API Key) |
-
-### 特殊工具
-
-| Server | 用途 | 安裝方式 |
-| :--- | :--- | :--- |
-| **magic** | Magic UI 元件 | `npx -y @magicuidesign/mcp@latest` |
-| **fal-ai** | AI 圖片/影片生成 | `npx -y fal-ai-mcp-server` (需 API Key) |
-| **token-optimizer** | Token 壓縮 (95%+) | `npx -y token-optimizer-mcp` |
+GitHub 操作用 `gh` 指令，一般網路搜尋用內建的 WebSearch，不需要另外裝 MCP。
 
 ## 如何新增
 
-在 `.mcp.json` 的 `mcpServers` 中加入設定：
+在一般終端機執行：
 
-```json
-"server-name": {
-  "command": "cmd",
-  "args": ["/c", "npx", "-y", "@package/name"],
-  "env": {
-    "API_KEY": "your-key-here"
-  }
-}
+```bash
+# 網址類型
+claude mcp add --scope user --transport http <名稱> <網址>
+
+# 套件類型
+claude mcp add --scope user <名稱> -- npx -y <套件>
+
+# Windows 的套件類型（在 PowerShell 或 cmd 執行；Git Bash 會把 /c 改掉）
+claude mcp add --scope user <名稱> -- cmd /c npx -y <套件>
 ```
 
-HTTP 類型的 server：
+需要金鑰時加 `-e <變數名>=<金鑰>`，放在 `--` 前面。這樣金鑰會留在 shell 的歷史紀錄；
+不想留就改用 `claude mcp add-json --scope user <名稱> -`，設定從標準輸入傳。
 
-```json
-"server-name": {
-  "type": "http",
-  "url": "https://example.com/mcp"
-}
-```
+只想給某個專案用：把 `--scope user` 換成 `--scope local`。
 
-然後在 `settings.local.json` 的 `enabledMcpjsonServers` 加入 server 名稱。
+## 專案裡已經有 `.mcp.json`
+
+照常能用，`gd` 不會改它。同一個名稱兩邊都有時，**專案的 `.mcp.json` 優先**於電腦層級。
+`.mcp.json` 可能有金鑰，模板的 `.gitignore` 已經忽略它，不要 commit。

@@ -33,7 +33,7 @@ bash scripts/gd.sh --setup       # Windows 請在 Git Bash 執行；不要在 Cl
 ```
 
 會做三件事，每一件都先問：安裝 `gd` 指令、設定三個 MCP（context7、playwright、firecrawl）、檢查 Playwright 要用的瀏覽器。
-MCP（讓 Claude 使用外部工具的介面）設在電腦層級，所有專案共用，不用每個專案各填一次金鑰。
+MCP（讓 Claude 使用外部工具的介面）設在電腦層級，所有專案共用，不用每個專案各填一次金鑰。這三個都需要 Node.js。
 
 裝好後在哪個資料夾都能打 `gd`，Windows 的 PowerShell 也可以。已經有別的 `gd`（例如 oh-my-zsh 的 `git diff` 別名）時會提醒，
 可以改名：`bash scripts/gd.sh --setup --name <別名>`。
@@ -50,17 +50,13 @@ gd /path/to/new-project          # Windows：gd D:\projects\my-app
 ```bash
 cd /path/to/new-project
 
-# 1. 複製對應平台的 MCP 範本並填入 API keys
-cp .mcp.json.windows.example .mcp.json  # Windows
-cp .mcp.json.linux.example .mcp.json    # Linux / macOS
-
-# 2. 啟動 Claude Code
+# 1. 啟動 Claude Code
 claude
 
-# 3. 初始化（先選開發情境 demo / mvp / full → 產文件 → 生 WBS）
+# 2. 初始化（先選開發情境 demo / mvp / full → 產文件 → 生 WBS）
 /task-init
 
-# 4. 開發循環
+# 3. 開發循環
 /task-next → /plan → /tdd → /verify
 ```
 
@@ -102,8 +98,6 @@ gd /path/to/project              # 先列出會改什麼，回答 y 才寫入
 ```
 claude_v2026/
 ├── CLAUDE.md                         # 模板本身的開發須知（不複製到新專案）
-├── .mcp.json.windows.example         # MCP 範本（Windows）
-├── .mcp.json.linux.example           # MCP 範本（Linux / macOS）
 ├── scripts/                          # gd（安裝與更新專案）、sync-ui-sources（不帶到專案）
 ├── tools/                            # VS Code 擴充套件 Claude Attention（通知＋拉視窗，vsix 進版控，每台電腦裝一次，不帶到專案）
 └── .claude/
@@ -123,7 +117,7 @@ claude_v2026/
     │   ├── WORKFLOW.md               # 開發流程指南
     │   ├── MECHANISMS.md             # 各套機制權威對照
     │   ├── MODELS.md                 # 模型選擇策略
-    │   ├── MCP_CONFIGS.md            # MCP Server 推薦清單
+    │   ├── MCP_CONFIGS.md            # MCP Server 設定與新增方式
     │   ├── PAUSE_RESUME_GUIDE.md     # 暫停/恢復 SOP
     │   └── STATUSLINE_GUIDE.md       # StatusLine 客製化手冊
     │
@@ -324,20 +318,17 @@ hook 在背景更新，畫面每 3 秒自己重讀（現況分頁的即時資料
 
 ---
 
-## MCP Server（8 個）
+## MCP Server
 
-| Server | 用途 | 備註 |
+`gd --setup` 會在每台電腦設好這三個，所有專案共用：
+
+| Server | 用途 | 金鑰 |
 | :--- | :--- | :--- |
-| brave-search | 網路搜尋 | |
-| context7 | 即時套件文檔查詢 | |
-| firecrawl | 網頁爬取與深度研究 | |
-| github | GitHub PR/Issue 操作 | |
-| playwright | 瀏覽器自動化與 E2E | |
-| sequential-thinking | 鏈式推理 | |
-| memory | 跨 session 記憶 | |
-| pencil | 設計檔（.pen）編輯/產生 | **需本機先安裝 Pencil 擴充元件**（Cursor / VS Code）。Windows 範本用 `${USERPROFILE}` 自動解析；Linux/macOS 需自行填 binary 路徑 |
+| context7 | 查套件的最新文檔 | 選填 |
+| playwright | 操作瀏覽器、截圖驗收 | 不用 |
+| firecrawl | 抓網頁內容、深度研究 | 選填 |
 
-更多可用 server 見 `.claude/guides/MCP_CONFIGS.md`。
+編輯設計稿 `.pen` 的 pencil 隨它的編輯器擴充元件安裝。其他 server 與新增方式見 `.claude/guides/MCP_CONFIGS.md`。
 
 ---
 
