@@ -567,5 +567,5 @@ else
 fi
 
 echo
-echo "通過 $PASS／失敗 $FAIL／略過 $SKIP"
+echo "通過 ${PASS}／失敗 ${FAIL}／略過 $SKIP"
 [ "$FAIL" -eq 0 ]

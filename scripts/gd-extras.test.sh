@@ -84,8 +84,8 @@ snap() { (cd "$1" && find . -exec ls -ld {} + | sort && find . -type f -exec cks
 is() { [ "$(cat "$1" 2>/dev/null)" = "$2" ]; }
 backup() { find "$1/.claude-backups" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort | tail -n 1; }
 starts_with() { head -c "$(wc -c <"$2" | tr -d ' ')" "$1" | cmp -s - "$2"; }
-count_line() { tr -d '\r' <"$1" | grep -cxF -- "$2"; }
-crs() { tr -cd '\r' <"$1" | wc -c | tr -d ' '; }
+count_line() { LC_ALL=C tr -d '\r' <"$1" | LC_ALL=C grep -cxF -- "$2"; }
+crs() { LC_ALL=C tr -cd '\r' <"$1" | wc -c | tr -d ' '; }
 lines() { grep -c '' "$1"; }
 second_run_is_quiet() {
     before="$(snap "$1")"
@@ -121,7 +121,7 @@ yes_run "$P" 0
 check "CRLF、檔尾沒換行、非 UTF-8 → 原內容一個 byte 都不變" '[ "$RC" -eq 0 ] && starts_with "$G" "$T/before" && [ "$(count_line "$G" my-rule)" = 1 ]'
 check "補的行也是 CRLF" '[ "$(crs "$G")" = "$(lines "$G")" ]'
 check "補了缺的 .claude/ 開頭的行與 .claude-backups/，已有的不重複" '[ "$(for l in .claude/taskmaster-data/.current-task .claude/taskmaster-data/.last-verify .claude/settings.local.json .claude/worktrees/ ".claude/sessions/auto-precompact-*.md" .claude-backups/; do count_line "$G" "$l"; done | tr "\n" " ")" = "1 1 1 1 1 1 " ]'
-check "例外行、只跟模板有關的行、其他規則不補" '! tail -c +"$(($(wc -c <"$T/before") + 1))" "$G" | tr -d "\r" | grep -vE "^\$|^#|^\.claude/|^\.claude-backups/" | grep -q . && ! grep -q "claude/tests" "$G"'
+check "例外行、只跟模板有關的行、其他規則不補" '! tail -c +"$(($(wc -c <"$T/before") + 1))" "$G" | LC_ALL=C tr -d "\r" | LC_ALL=C grep -vE "^\$|^#|^\.claude/|^\.claude-backups/" | grep -q . && ! grep -q "claude/tests" "$G"'
 check "先備份" 'cmp -s "$T/before" "$(backup "$P")/old/.gitignore"'
 check "重跑不重複" 'second_run_is_quiet "$P"'
 cp -R "$(backup "$P")/old/." "$P/"
@@ -230,7 +230,7 @@ check "結尾說明還原後新舊檔名都會在" 'printf "%s\n" "$OUT" | grep 
 check "第二次 → 已是最新" 'second_run_is_quiet "$P"'
 P="$T/docs-both"; docs "$P"; put "$P/$A2" 新的; before="$(snap "$P/docs" | grep -v sub.md | grep -v 17_)"
 yes_run "$P" 0
-check "新舊檔名都在 → 兩份都不動並提醒；另一份照常改名，連結沒變就不列出" '[ "$RC" -eq 0 ] && ! anywhere "$I：連結" && is "$P/$A" "# 前端架構" && is "$P/$A2" 新的 && anywhere "都在" && [ -f "$P/$I2" ] && is "$P/$I2" "見 [前端架構](./12_frontend_architecture.md)"'
+check "新舊檔名都在 → 兩份都不動並提醒；另一份照常改名，連結沒變就不列出" '[ "$RC" -eq 0 ] && ! anywhere "${I}：連結" && is "$P/$A" "# 前端架構" && is "$P/$A2" 新的 && anywhere "都在" && [ -f "$P/$I2" ] && is "$P/$I2" "見 [前端架構](./12_frontend_architecture.md)"'
 P="$T/docs-lock"; docs "$P"; repo "$P"; : >"$P/.git/index.lock"
 yes_run "$P" 0
 check "git mv 失敗 → 不中止，改用一般改名，後面照做" '[ "$RC" -eq 0 ] && [ -f "$P/$A2" ] && [ ! -e "$P/$A" ] && [ -f "$P/.claude/template.lock" ]'
@@ -353,5 +353,5 @@ yes_run "$P" 0
 check "原本的權限保留" '[ "$RC" -eq 0 ] && [ "$(lines "$P/.gitignore")" -gt 1 ] && [ "$(mode "$P/.gitignore")" = "$m" ]'
 
 echo
-echo "通過 $PASS／失敗 $FAIL／略過 $SKIP"
+echo "通過 ${PASS}／失敗 ${FAIL}／略過 $SKIP"
 [ "$FAIL" -eq 0 ]

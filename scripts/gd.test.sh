@@ -376,6 +376,12 @@ check "既有專案 → 裝好" '[ "$RC" -eq 0 ] && has_template "$P"'
 check "專案原有的檔（含 .env、.git/、跟模板同名的）全部還在，內容不變" '[ -s "$T/sums-before" ] && [ -z "$(LC_ALL=C comm -23 "$T/sums-before" "$T/sums-after")" ]'
 check "scripts/ 只有專案自己的，沒有 CLAUDE_TEMPLATE.md 與 .mcp.json 範本" '[ "$(ls -A "$P/scripts" | LC_ALL=C sort | tr "\n" " ")" = "check-counts.sh mine.sh " ] && ! ls -A "$P" | grep -qE "^(CLAUDE_TEMPLATE\.md|\.mcp\.json\..*)$"'
 
+echo "▶ 12. macOS 內建的 bash 3.2"
+# 3.2 在 UTF-8 下會把緊接在 $NAME 後面的非 ASCII 位元組當成變數名稱的一部分，要寫成 ${NAME}
+BARE="$(cd "$REPO/scripts" && LC_ALL=C grep -anE '\$[A-Za-z_][A-Za-z0-9_]*[^ -~[:cntrl:]]' gd*.sh lib/*.sh || true)"
+OUT="$BARE"
+check "變數後面緊接中文的都有加大括號" '[ -z "$BARE" ]'
+
 echo
-echo "通過 $PASS／失敗 $FAIL／略過 $SKIP"
+echo "通過 ${PASS}／失敗 ${FAIL}／略過 $SKIP"
 [ "$FAIL" -eq 0 ]

@@ -814,5 +814,5 @@ OUT="$(cd "$T" && TMPDIR="$T/tmp" GD_REF="$OLD_DATE" GD_TEMPLATE="$TPL" "$BASH" 
 check "寫入的檔用安裝當下的時間，不是 commit 的時間" '[ "$RC" -eq 0 ] && is "$P/.claude/agents/both.md" "both v5" && [ "$P/.claude/agents/both.md" -nt "$T/made-2021" ]'
 
 echo
-echo "通過 $PASS／失敗 $FAIL／略過 $SKIP"
+echo "通過 ${PASS}／失敗 ${FAIL}／略過 $SKIP"
 [ "$FAIL" -eq 0 ]

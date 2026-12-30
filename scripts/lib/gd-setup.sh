@@ -204,7 +204,7 @@ install_gd() {
         fi
     done
     if other="$(other_command)"; then
-        echo "❌ 已經有別的 $NAME：$other，不覆寫。"
+        echo "❌ 已經有別的 ${NAME}：${other}，不覆寫。"
         echo "   請換一個名字重跑：$(rerun_command " --name <別名>")"
         RC=1
         return 0
@@ -220,16 +220,16 @@ install_gd() {
         echo "$NAME 已是最新：$LAUNCHER"
     else
         echo "會寫這些檔："
-        echo "  $LAUNCHER（記下模板位置 $GD_TEMPLATE，執行時從它的 origin/main 取 gd.sh）"
-        [ "$WIN" = 0 ] || echo "  $LAUNCHER.cmd（讓 PowerShell 與 cmd 也能打 $NAME）"
+        echo "  ${LAUNCHER}（記下模板位置 ${GD_TEMPLATE}，執行時從它的 origin/main 取 gd.sh）"
+        [ "$WIN" = 0 ] || echo "  $LAUNCHER.cmd（讓 PowerShell 與 cmd 也能打 ${NAME}）"
         if ! confirm "要安裝嗎？"; then
-            echo "沒有安裝 $NAME。"
+            echo "沒有安裝 ${NAME}。"
             return 0
         fi
         if mkdir -p "$BIN" && write_file "$LAUNCHER" "$body" \
             && { [ "$WIN" = 0 ] || write_file "$LAUNCHER.cmd" "$cmd"; }; then
             echo "✅ 已安裝 $LAUNCHER"
-            echo "開新的終端機後打 type $NAME，確認指到這個檔。"
+            echo "開新的終端機後打 type ${NAME}，確認指到這個檔。"
         else
             echo "❌ 寫不進 $BIN"
             RC=1
@@ -399,7 +399,7 @@ ask_key() {  # $1=名稱；結果放 KEY
     KEY=""
     local note="選填"
     [ "$1" != firecrawl ] || note="可略過；沒有金鑰也能啟動，但功能與額度受限"
-    ask "$1 的 API 金鑰（$note，輸入不顯示，直接 Enter 略過）：" secret || return 1
+    ask "$1 的 API 金鑰（${note}，輸入不顯示，直接 Enter 略過）：" secret || return 1
     KEY="$ANSWER"
     case "$KEY" in
         *[[:cntrl:]]*) echo "金鑰裡有控制字元，當成略過。"; KEY="" ;;
@@ -447,7 +447,7 @@ add_from_source() {  # $1=名稱，$2=設定
             esac
         fi
     fi
-    if add_json "$name" "$entry"; then echo "✅ $name：已照 $SOURCE 的設定新增"; else add_failed "$name"; fi
+    if add_json "$name" "$entry"; then echo "✅ ${name}：已照 $SOURCE 的設定新增"; else add_failed "$name"; fi
 }
 
 add_new() {  # $1=名稱
@@ -463,11 +463,11 @@ add_new() {  # $1=名稱
     fi
     if [ -n "$var" ]; then ask_key "$name" || return 1; fi
     if [ -n "$KEY" ]; then
-        if add_json "$name" "$(default_json "$name" "$KEY")"; then echo "✅ $name：已新增（含金鑰）"; else add_failed "$name"; fi
+        if add_json "$name" "$(default_json "$name" "$KEY")"; then echo "✅ ${name}：已新增（含金鑰）"; else add_failed "$name"; fi
         return 0
     fi
     if add_plain "$name" >/dev/null; then
-        echo "✅ $name：已新增"
+        echo "✅ ${name}：已新增"
         [ -z "$var" ] || key_later "$name"
     else
         echo "❌ $name 設定失敗"
@@ -512,16 +512,16 @@ swap_entry() {  # $1=名稱，$2=原設定，$3=新設定
         trap '' INT TERM HUP
         claude_quiet mcp remove --scope user "$name" || removed=0
         if [ "$removed" = 0 ] && claude_quiet mcp get "$name"; then
-            echo "❌ $name：移不掉原本的設定，沒有變更。"
+            echo "❌ ${name}：移不掉原本的設定，沒有變更。"
             result=1
         elif [ "$removed" = 1 ] && add_json "$name" "$new"; then
-            echo "✅ $name：已更換金鑰"
+            echo "✅ ${name}：已更換金鑰"
             echo "  如果是因為金鑰外洩才換：請到供應商那邊撤銷舊金鑰，Claude Code 自己的設定備份裡還有舊的。"
         elif add_json "$name" "$old"; then
-            echo "❌ $name：更換失敗，已還原原本的設定。"
+            echo "❌ ${name}：更換失敗，已還原原本的設定。"
             result=1
         else
-            echo "❌ $name：更換失敗，原本的設定也沒能還原。請重跑 --setup 重新設定。"
+            echo "❌ ${name}：更換失敗，原本的設定也沒能還原。請重跑 --setup 重新設定。"
             result=1
         fi
     else
@@ -557,25 +557,25 @@ replace_key() {  # $1=名稱
     var="$(key_var "$name")"
     cfg="$(user_config)"
     if ! { [ -f "$cfg" ] && old="$(node_json user "$name" <"$cfg")"; }; then
-        echo "$name：讀不到電腦層級的原設定（可能來自外掛或管理員），不動。"
+        echo "${name}：讀不到電腦層級的原設定（可能來自外掛或管理員），不動。"
         return 0
     fi
     case "$old" in
         *'"command"'*) ;;
-        *) echo "$name：原設定不是用指令啟動的（例如遠端網址），不動，請自行修改。"; return 0 ;;
+        *) echo "${name}：原設定不是用指令啟動的（例如遠端網址），不動，請自行修改。"; return 0 ;;
     esac
     KEY=""
     if from="$(source_entry "$name")"; then
         KEY="$(printf '%s' "$from" | node_json key "$name" "$var" || true)"
-        [ -z "$KEY" ] || echo "$name：使用 $SOURCE 裡的金鑰。"
+        [ -z "$KEY" ] || echo "${name}：使用 $SOURCE 裡的金鑰。"
     fi
     if [ -z "$KEY" ]; then ask_key "$name" || return 1; fi
     if [ -z "$KEY" ]; then
-        echo "$name：沒有輸入金鑰，保留原設定。"
+        echo "${name}：沒有輸入金鑰，保留原設定。"
         return 0
     fi
     if ! new="$(printf '%s\n%s' "$KEY" "$old" | node_json setkey "$name" "$var")"; then
-        echo "$name：改不了原設定，不動。"
+        echo "${name}：改不了原設定，不動。"
         return 0
     fi
     swap_entry "$name" "$old" "$new" || RC=1
@@ -640,9 +640,9 @@ setup_mcp() {
         if claude_quiet mcp get "$name"; then
             existing="$existing$name "
             [ "$name" != playwright ] || PLAYWRIGHT=1
-            echo "  $name：已經設定（預設保留）"
+            echo "  ${name}：已經設定（預設保留）"
         else
-            echo "  $name：$(add_command "$name")"
+            echo "  ${name}：$(add_command "$name")"
         fi
     done
     echo "有金鑰或從 .mcp.json 搬過來的，改用 claude mcp add-json --scope user <名稱> -，設定從標準輸入傳。"
