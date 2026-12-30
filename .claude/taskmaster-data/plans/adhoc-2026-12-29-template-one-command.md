@@ -2,9 +2,9 @@
 wbs_task: "none"
 slug: "template-one-command"
 created: "2026-12-29"
-updated: "2026-12-29"
+updated: "2026-12-30"
 status: "🔄 進行中"
-current_phase: 6
+current_phase: 8
 mode: "standard"
 files:
   - ".claude/taskmaster-data/plans/INDEX.md"
@@ -286,14 +286,14 @@ flowchart LR
   - Windows CI：從 PowerShell 執行 `gd.cmd 'D:\…\含 空格' --dry-run` → 印出預覽，目標沒有變更
 - **注意**：Git Bash 會把參數 `/c` 改成 `C:\`，呼叫 `cmd /c` 時要關掉路徑轉換；測試檢查假 `claude` 收到的仍是 `/c`
 
-### 階段 6: 換掉舊腳本 ⏳
+### 階段 6: 換掉舊腳本 ✅
 - **依賴**：階段 4、階段 5
-- [ ] 刪除 `scripts/copy-template.{sh,ps1}`、`scripts/update-template.{sh,ps1}`、`scripts/lib/vscode-live-server.ps1`
-- [ ] `run-tests.sh`：刪掉兩節 `update-template`、一節 `copy-template.sh`，與 `vscode-live-server` 節裡接舊腳本和 ps1 的案例；「真的建一個新專案」那組改用 `GD_REF=HEAD` 的 `gd.sh`，連同 ELK 那條線加的斷言一起保留；`_changed_rule` 的對應列同步改
-- [ ] `sync-ui-sources.test.sh` 第 12 組移到 `gd.test.sh`；`template-ci.yml` 的沙箱實跑改用 `gd`，該 job 抓完整歷史；沒有其他 `.ps1` 時移除 PowerShell 語法 job
-- [ ] 改說明文字：`README.md`（開新專案、更新既有專案）、`CLAUDE.md`（四條連帶檢查改成「改 `gd-engine.sh` 的受管範圍」）、`WORKFLOW.md`、`hooks/README.md`、`task-status.md`、`verify.md`、`project-docs/SKILL.md`、`KNOWN-GAPS.md`、`tools/…/README.md`
-- [ ] 改程式裡的字：`session-start.sh` 註解、`overview.sh` 的「跑 update-template 補齊」、`check-counts.sh` 與 `sync-ui-sources.sh` 註解；`context/learned/2026-12-28-copy-fallback-…` 的 `files:` 加上 `gd-engine.sh`
-- [ ] 驗證：`bash scripts/gd.test.sh`、`bash .claude/hooks/tests/run-tests.sh "初始化狀態"`、`bash .claude/hooks/tests/run-tests.sh "vscode-live-server"`、`bash .claude/scripts/check-counts.sh`
+- [x] 刪除 `scripts/copy-template.{sh,ps1}`、`scripts/update-template.{sh,ps1}`、`scripts/lib/vscode-live-server.ps1`
+- [x] `run-tests.sh`：刪掉兩節 `update-template`、一節 `copy-template.sh`，與 `vscode-live-server` 節裡接舊腳本和 ps1 的案例；「真的建一個新專案」那組改用 `GD_REF=HEAD` 的 `gd.sh`，連同 ELK 那條線加的斷言一起保留；`_changed_rule` 的對應列同步改
+- [x] `sync-ui-sources.test.sh` 第 12 組移到 `gd.test.sh`；`template-ci.yml` 的沙箱實跑改用 `gd`，該 job 抓完整歷史；沒有其他 `.ps1` 時移除 PowerShell 語法 job
+- [x] 改說明文字：`README.md`（開新專案、更新既有專案）、`CLAUDE.md`（四條連帶檢查改成「改 `gd-engine.sh` 的受管範圍」）、`WORKFLOW.md`、`hooks/README.md`、`task-status.md`、`verify.md`、`project-docs/SKILL.md`、`KNOWN-GAPS.md`、`tools/…/README.md`
+- [x] 改程式裡的字：`session-start.sh` 註解、`overview.sh` 的「跑 update-template 補齊」、`check-counts.sh` 與 `sync-ui-sources.sh` 註解；`context/learned/2026-12-28-copy-fallback-…` 的 `files:` 加上 `gd-engine.sh`
+- [x] 驗證：`bash scripts/gd.test.sh`、`bash .claude/hooks/tests/run-tests.sh "初始化狀態"`、`bash .claude/hooks/tests/run-tests.sh "vscode-live-server"`、`bash .claude/scripts/check-counts.sh`
 - **預估**：撰寫約 1 分鐘；測試來回沒有依據
 - **驗收**：
   - grep `copy-template|update-template` → 只剩歷史紀錄（`context/`、`qa-history/`、`plans/`、README 版本記錄）與 `gd-engine.sh` 的清理清單
@@ -301,11 +301,11 @@ flowchart LR
   - `WORKFLOW.md` 不再說 `settings.json` 會整份蓋掉，改寫成新行為；仍建議個人設定放 `settings.local.json`
 - **注意**：`session-start.sh` 靠專案沒有 `scripts/sync-ui-sources.sh` 判斷「不是模板 repo」；`gd` 不裝根目錄 `scripts/`，這個前提要有測試
 
-### 階段 7: 移除 .mcp.json 範本 ⏳
+### 階段 7: 移除 .mcp.json 範本 ✅
 - **依賴**：階段 6
-- [ ] 刪除 `.mcp.json.linux.example`、`.mcp.json.windows.example`
-- [ ] 依下表改引用；`MCP_CONFIGS.md` 改寫成：`gd --setup` 設好的三個、需要時才裝的（`pencil` 隨它的編輯器擴充元件安裝）、怎麼用 `claude mcp add` 新增、專案的 `.mcp.json` 優先於電腦層級設定
-- [ ] 驗證：`bash .claude/scripts/check-counts.sh`、`bash scripts/gd.test.sh`
+- [x] 刪除 `.mcp.json.linux.example`、`.mcp.json.windows.example`
+- [x] 依下表改引用；`MCP_CONFIGS.md` 改寫成：`gd --setup` 設好的三個、需要時才裝的（`pencil` 隨它的編輯器擴充元件安裝）、怎麼用 `claude mcp add` 新增、專案的 `.mcp.json` 優先於電腦層級設定
+- [x] 驗證：`bash .claude/scripts/check-counts.sh`、`bash scripts/gd.test.sh`
 - **預估**：撰寫不到 1 分鐘；測試來回沒有依據
 - **驗收**：
   - 下表「要改」的每一處都不再提範本；「要保留」的每一處都沒有 diff

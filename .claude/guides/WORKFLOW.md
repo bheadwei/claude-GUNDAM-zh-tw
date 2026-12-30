@@ -575,12 +575,12 @@ toast 本身的設定（`claudeAttention.skipWhenActive`、`sound`、`timeout` �
 
 ```bash
 bash .claude/hooks/tests/run-tests.sh --changed <起點>   # 依改動挑節
-bash .claude/hooks/tests/run-tests.sh                    # 整套 2111 案例
-bash .claude/scripts/check-counts.sh --tests 2111         # 文件計數一致性（數字只能取整套的結果）
+bash .claude/hooks/tests/run-tests.sh                    # 整套 2177 案例
+bash .claude/scripts/check-counts.sh --tests 2177         # 文件計數一致性（數字只能取整套的結果）
 ```
 
 CI（`.github/workflows/template-ci.yml`）會在 push 與 PR 時自動跑整套與計數檢查，
 加上 Windows/Git Bash 的回歸測試、shell 與 PowerShell 語法、`gd` 三平台測試與沙箱實跑。
 
-整套 2215 個案例，全綠才算沒破壞閘門；什麼時候跑整套、什麼時候依改動挑，唯一來源是
+整套 2177 個案例，全綠才算沒破壞閘門；什麼時候跑整套、什麼時候依改動挑，唯一來源是
 `commands/verify.md` 步驟 4。詳見 `.claude/hooks/tests/README.md`。
