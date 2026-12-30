@@ -101,3 +101,4 @@
 - 2026-12-30 11:10 修正：25 處改 `${NAME}`，gd.test 第 12 組加靜態檢查（先紅後綠），Linux 也抓得到｜gd 84、gd-engine 166、gd-extras 74、gd-setup 101，失敗 0
 - 2026-12-30 11:25 CI 第一輪 Windows 的 gd 測試紅，三個原因：(1) Git Bash 不轉換含單引號或方括號的路徑參數，`git -C` 找不到模板 → 改成先 cd；(2) `MSYS_NO_PATHCONV` 連環境變數也不轉，claude 會讀錯設定位置 → 只留 `MSYS2_ARG_CONV_EXCL`；(3) gawk 讀檔吃掉 CR，改 docs/ 連結時整份 CRLF 變 LF → `BINMODE=3`
 - 2026-12-30 11:25 新增 3 個 Linux 也跑得到的檢查（先紅後綠）｜gd 85、gd-engine 166、gd-extras 74、gd-setup 103，失敗 0
+- 2026-12-30 CI 第二輪（be99e6b）全部通過，含 macOS 與 Windows 的 gd 測試；階段 8 剩真實專案試更新（等使用者給路徑），之後再問是否合併
