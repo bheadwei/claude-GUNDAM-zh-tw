@@ -172,8 +172,9 @@ replace_doc_names() {
     [ -z "$(tail -c 1 "$1")" ] || ends_with_newline=0
     # 從這個檔回到 docs/ 要幾層 ../
     up="$(printf '%s\n' "$1" | LC_ALL=C sed 's|^docs/||; s|[^/]*$||; s|[^/]*/|../|g')"
+    # BINMODE=3：Git Bash 的 gawk 預設讀檔就吃掉 CRLF 的 CR
     # shellcheck disable=SC2016
-    LC_ALL=C awk -v last="$ends_with_newline" -v up="$up" '
+    LC_ALL=C awk -v BINMODE=3 -v last="$ends_with_newline" -v up="$up" '
         function points_to_docs(before,   path) {
             match(before, /[]0-9A-Za-z_.~%\/\\:?&=#@+-]*$/)
             path = substr(before, RSTART)

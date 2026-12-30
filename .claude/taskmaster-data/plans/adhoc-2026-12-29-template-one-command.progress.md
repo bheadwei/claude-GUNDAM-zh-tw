@@ -99,3 +99,5 @@
 - 2026-12-30 10:59 使用者同意後推上 GitHub、開 PR #3（合併前要再問一次）
 - 2026-12-30 11:10 CI 第一輪：計數檢查通過（2177 正確）；macOS 的 gd 測試紅｜原因：bash 3.2 把 `$NAME（` 的中文首位元組當成變數名稱，`gd --setup` 會中止；另有測試的 tr／grep 沒設 LC_ALL=C
 - 2026-12-30 11:10 修正：25 處改 `${NAME}`，gd.test 第 12 組加靜態檢查（先紅後綠），Linux 也抓得到｜gd 84、gd-engine 166、gd-extras 74、gd-setup 101，失敗 0
+- 2026-12-30 11:25 CI 第一輪 Windows 的 gd 測試紅，三個原因：(1) Git Bash 不轉換含單引號或方括號的路徑參數，`git -C` 找不到模板 → 改成先 cd；(2) `MSYS_NO_PATHCONV` 連環境變數也不轉，claude 會讀錯設定位置 → 只留 `MSYS2_ARG_CONV_EXCL`；(3) gawk 讀檔吃掉 CR，改 docs/ 連結時整份 CRLF 變 LF → `BINMODE=3`
+- 2026-12-30 11:25 新增 3 個 Linux 也跑得到的檢查（先紅後綠）｜gd 85、gd-engine 166、gd-extras 74、gd-setup 103，失敗 0

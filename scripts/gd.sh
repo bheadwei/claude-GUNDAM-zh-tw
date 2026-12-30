@@ -54,6 +54,9 @@ posix_path() {
     if command -v cygpath >/dev/null 2>&1; then cygpath -u "$1"; else printf '%s\n' "$1"; fi
 }
 
+# 不用 git -C：路徑含單引號或方括號時，Git Bash 不會轉成 Windows 格式，git 會找不到
+git_in() { (CDPATH="" cd -- "$1" && shift && git "$@"); }
+
 # 解開符號連結與 ..；路徑可以還不存在（macOS 沒有 realpath -m）
 resolve_path() {
     local rest="$1" out="" comp link hops=0
@@ -100,14 +103,14 @@ is_template() {
     local ref
     [ -f "$1/scripts/gd.sh" ] && return 0
     for ref in ${GD_REF:+"$GD_REF"} refs/remotes/origin/main HEAD; do
-        git -C "$1" cat-file -e "$ref:scripts/gd.sh" 2>/dev/null && return 0
+        git_in "$1" cat-file -e "$ref:scripts/gd.sh" 2>/dev/null && return 0
     done
     return 1
 }
 
 template_at() {
     local main
-    main="$(git -C "$1" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')"
+    main="$(git_in "$1" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')"
     [ -n "$main" ] || return 1
     main="$(posix_path "$main")"
     is_template "$main" || return 1
@@ -147,7 +150,7 @@ if [ "$SETUP" = 0 ]; then
         if is_within "$(posix_path "$wt")" "$DEST"; then
             die "目標不能是模板本身或模板底下：$DEST"
         fi
-    done < <(git -C "$TEMPLATE" worktree list --porcelain | sed -n 's/^worktree //p')
+    done < <(git_in "$TEMPLATE" worktree list --porcelain | sed -n 's/^worktree //p')
     [ ! -e "$DEST" ] || [ -d "$DEST" ] || die "目標不是資料夾：$DEST"
     # 模板的另一份 clone 不在上面的 worktree 清單裡
     d="$DEST"
@@ -173,21 +176,21 @@ fi
 # 抓取時不問帳密、連線太慢就放棄。用 subshell 讓這些環境變數不帶給子程式
 fetch_main() (
     export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="" GCM_INTERACTIVE=never
-    ssh="${GIT_SSH_COMMAND:-$(git -C "$TEMPLATE" config core.sshCommand || true)}"
+    ssh="${GIT_SSH_COMMAND:-$(git_in "$TEMPLATE" config core.sshCommand || true)}"
     # GIT_SSH_COMMAND 會蓋掉 GIT_SSH（例如 plink，也不吃 -o）
     if [ -n "$ssh" ] || [ -z "${GIT_SSH:-}" ]; then
         export GIT_SSH_COMMAND="${ssh:-ssh} -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=3"
     fi
-    git -C "$TEMPLATE" -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=15 \
+    git_in "$TEMPLATE" -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=15 \
         fetch --quiet --no-tags "$@" origin +refs/heads/main:refs/remotes/origin/main </dev/null
 )
 
 is_shallow() {
-    [ "$(git -C "$TEMPLATE" rev-parse --is-shallow-repository)" = true ]
+    [ "$(git_in "$TEMPLATE" rev-parse --is-shallow-repository)" = true ]
 }
 
 if [ -n "${GD_REF:-}" ]; then
-    COMMIT="$(git -C "$TEMPLATE" rev-parse --verify --quiet "$GD_REF^{commit}")" \
+    COMMIT="$(git_in "$TEMPLATE" rev-parse --verify --quiet "$GD_REF^{commit}")" \
         || die "找不到版本：$GD_REF"
 else
     fetched=0
@@ -201,10 +204,10 @@ else
             printf '%s\n' "$err" >&2
         fi
     fi
-    COMMIT="$(git -C "$TEMPLATE" rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}')" \
+    COMMIT="$(git_in "$TEMPLATE" rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}')" \
         || die "本機也沒有抓過任何版本"
     if [ "$fetched" = 0 ]; then
-        echo "本機已有的版本：$(git -C "$TEMPLATE" log -1 --date=short --format='%h（%cd）' "$COMMIT")" >&2
+        echo "本機已有的版本：$(git_in "$TEMPLATE" log -1 --date=short --format='%h（%cd）' "$COMMIT")" >&2
     fi
     if [ "$fetched$OFFLINE" = 00 ]; then
         answer=""
@@ -232,7 +235,7 @@ trap 'exit 129' HUP
 mkdir "$WORK/src" "$WORK/tmp"
 
 # Windows 的 autocrlf 會讓 archive 輸出 CRLF
-git -C "$TEMPLATE" -c core.autocrlf=false -c core.eol=lf archive --format=tar "$COMMIT" \
+git_in "$TEMPLATE" -c core.autocrlf=false -c core.eol=lf archive --format=tar "$COMMIT" \
     | tar -xmf - -C "$WORK/src"
 
 if [ "$SETUP" = 1 ]; then CHILD=gd-setup.sh; else CHILD=gd-engine.sh; fi

@@ -34,6 +34,17 @@ unset GD_TEMPLATE GD_REF USERPROFILE
 mkdir -p "$HOME" "$T/tmp" "$T/elsewhere"
 git config --global commit.gpgsign false
 
+# Git Bash 不會替含單引號的路徑轉成 Windows 格式，測試自己呼叫 git 時先轉好
+if command -v cygpath >/dev/null 2>&1; then
+    git() {
+        local a args=()
+        for a in "$@"; do
+            case "$a" in "$T"/*) a="$(cygpath -m "$a")" ;; esac
+            args+=("$a")
+        done
+        command git "${args[@]}"
+    }
+fi
 gitq() { git -c init.defaultBranch=main "$@" >/dev/null 2>&1; }
 
 # ── 假的 origin：c0 沒有任何腳本（舊分支用）、v1、v2 ──
@@ -268,6 +279,17 @@ else
     PATH="$T/fakebin:$PATH" run '//server/share/app'
 fi
 check "Windows 網路路徑 → 停下，不當成本機路徑" '[ "$RC" -ne 0 ] && ! called && printf "%s" "$OUT" | grep -qF "網路路徑"'
+
+REAL_GIT="$(type -P git)"
+mkdir -p "$T/winbin"
+cat >"$T/winbin/git" <<EOF
+#!/usr/bin/env bash
+for a in "\$@"; do case "\$a" in /*"'"*) echo "收到沒轉換的路徑：\$a" >&2; exit 128 ;; esac; done
+exec "$REAL_GIT" "\$@"
+EOF
+chmod +x "$T/winbin/git"
+PATH="$T/winbin:$PATH" run "$T/elsewhere/quote" --dry-run
+check "模板路徑含單引號（Git Bash 不會轉換這種參數）→ 不把它當參數傳給 git" '[ "$RC" -eq 0 ] && called'
 
 echo "▶ 8. origin 連不到"
 git -C "$TPL" remote set-url origin "$T/不存在.git"

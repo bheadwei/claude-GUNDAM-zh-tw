@@ -81,7 +81,7 @@ trap 'rm -f "$f"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
-if ! git -C "$T" show refs/remotes/origin/main:scripts/gd.sh >"$f"; then
+if ! (cd "$T" && git show refs/remotes/origin/main:scripts/gd.sh) >"$f"; then
     echo "❌ 讀不到模板的 origin/main:scripts/gd.sh：$T" >&2
     exit 1
 fi
@@ -333,7 +333,7 @@ if (mode === "names") {
 }
 '
 node_json() {
-    MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' node -e "$JSON_JS" "$@" 2>/dev/null
+    MSYS2_ARG_CONV_EXCL='*' node -e "$JSON_JS" "$@" 2>/dev/null
 }
 
 package_of() {
@@ -380,8 +380,8 @@ add_json() {  # $1=名稱，$2=設定。走標準輸入，金鑰不會出現在�
 
 add_plain() (
     cd "$EMPTY"
-    # Git Bash 會把參數 /c 改成 C:\
-    export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
+    # Git Bash 會把參數 /c 改成 C:\。不用 MSYS_NO_PATHCONV：它連 CLAUDE_CONFIG_DIR 這類環境變數也不轉
+    export MSYS2_ARG_CONV_EXCL='*'
     if [ "$WIN" = 1 ]; then
         claude mcp add --scope user "$1" -- cmd /c npx -y "$(package_of "$1")" </dev/null
     else

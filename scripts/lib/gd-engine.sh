@@ -74,8 +74,9 @@ scope_awk() {
     LC_ALL=C awk -F'\t' "$AWK_SCOPE$prog" src=rules "$GD_TMP/rules" "$@"
 }
 
-tpl_git() { git -C "$GD_TEMPLATE" -c core.quotePath=false -c log.showRoot=true -c log.showSignature=false \
-        -c log.diffMerges=separate "$@"; }
+# 不用 git -C，理由同 gd.sh 的 git_in
+tpl_git() { (cd "$GD_TEMPLATE" && git -c core.quotePath=false -c log.showRoot=true -c log.showSignature=false \
+        -c log.diffMerges=separate "$@"); }
 
 # 路徑、內容編號、權限
 read_template() {

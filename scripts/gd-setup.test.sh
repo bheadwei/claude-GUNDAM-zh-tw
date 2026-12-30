@@ -49,6 +49,7 @@ const a = process.argv.slice(2);
 const empty = fs.readdirSync('.').length === 0;
 fs.appendFileSync(process.env.FAKE_LOG, (empty ? 'EMPTY ' : 'DIRTY ') + a.join('|') + '\n');
 if (Object.values(process.env).some(v => v.includes('FAKEKEY'))) fs.appendFileSync(process.env.FAKE_LOG, 'ENVLEAK\n');
+if (process.env.MSYS_NO_PATHCONV) fs.appendFileSync(process.env.FAKE_LOG, 'NOCONV\n');
 const cfg = (process.env.CLAUDE_CONFIG_DIR || process.env.HOME) + '/.claude.json';
 const read = () => fs.existsSync(cfg) ? JSON.parse(fs.readFileSync(cfg, 'utf8')) : { mcpServers: {} };
 const write = j => (fs.mkdirSync(require('path').dirname(cfg), { recursive: true }), fs.writeFileSync(cfg, JSON.stringify(j), { mode: 0o600 }));
@@ -107,6 +108,17 @@ if [ "$WIN" = 0 ]; then
 fi
 
 # ── 假的 origin 與模板 ──
+# Git Bash 不會替含單引號的路徑轉成 Windows 格式，測試自己呼叫 git 時先轉好
+if command -v cygpath >/dev/null 2>&1; then
+    git() {
+        local a args=()
+        for a in "$@"; do
+            case "$a" in "$T"/*) a="$(cygpath -m "$a")" ;; esac
+            args+=("$a")
+        done
+        command git "${args[@]}"
+    }
+fi
 gitq() { git -c init.defaultBranch=main -c commit.gpgsign=false "$@" >/dev/null 2>&1; }
 ORIGIN="$T/origin.git"; W="$T/writer"
 gitq init --bare "$ORIGIN"
@@ -277,6 +289,7 @@ setup y n
 mkdir -p "$T/elsewhere"
 OUT="$(cd "$T/elsewhere" && printf 'hello\n' | PATH="$FULLPATH" FAKE_READ=1 FAKE_RC=7 TMPDIR="$T/tmp" "$(L)" "$T/專 案" --dry-run 2>&1)"; RC=$?
 check "結束碼、標準輸入、含空格中文單引號的路徑都保留" '[ "$RC" -eq 7 ] && grep -qF "STDIN=hello" "$GD_LOG" && grep -qF "GD_DEST=$T/專 案" "$GD_LOG" && grep -qF "GD_DRY_RUN=1" "$GD_LOG"'
+check "啟動檔不把模板路徑當參數傳給 git（Git Bash 不轉換含單引號的路徑）" '! grep -qF "git -C" "$(L)"'
 check "暫存檔清掉" '[ -z "$(ls -A "$T/tmp")" ]'
 gitq -C "$TPL" checkout -b old "$C0"
 OUT="$(cd "$T/elsewhere" && PATH="$FULLPATH" TMPDIR="$T/tmp" "$(L)" "$T/proj" --dry-run 2>&1 </dev/null)"; RC=$?
@@ -544,10 +557,11 @@ if [ "$WIN" = 0 ]; then
     check "Git 裝在 Program Files → 寫成 %PROGRAMFILES%" 'grep -qF "\"%PROGRAMFILES%\\Git\\bin\\bash.exe\"" "$(L gd.cmd)"'
     check "另放 gd.cmd：CRLF、寫死 Git Bash、用 %~dp0" '[ "$RC" -eq 0 ] && grep -qF "gd-launcher-v1" "$(L gd.cmd)" && grep -qF "\\bin\\bash.exe\" \"%~dp0gd\" %*" "$(L gd.cmd)" && [ "$(tr -cd "\r" <"$(L gd.cmd)" | wc -c | tr -d " ")" = "$(wc -l <"$(L gd.cmd)" | tr -d " ")" ]'
     check "claude mcp add 帶 cmd /c" '[ "$(calls "playwright|--|cmd|/c|npx|-y")" = 1 ]'
+    check "沒有關掉環境變數的路徑轉換（否則 claude 讀到 /c/… 的 CLAUDE_CONFIG_DIR）" '[ "$(calls NOCONV)" = 0 ]'
     check "含金鑰的 JSON 也用 cmd /c" '[ "$(field firecrawl "e.command+e.args[0]")" = cmd/c ]'
     skip "PowerShell 要在 Windows 上驗"
 else
-    for _ in 1 2 3 4; do skip "模擬 Git Bash（本身就是）"; done
+    for _ in 1 2 3 4 5; do skip "模擬 Git Bash（本身就是）"; done
     fresh
     setup y n
     D="$T/含 空格"
