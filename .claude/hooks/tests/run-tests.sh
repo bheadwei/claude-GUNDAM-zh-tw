@@ -67,7 +67,9 @@ _changed_rule() {
         .claude/templates/overview/*)                        echo "=overview.sh" ;;
         .claude/hooks/tests/fixtures/overview/*)             echo "=overview" ;;
         # hook 與被測的腳本：跑提到它的節
-        .claude/hooks/*.sh|.claude/scripts/overview.sh|.claude/scripts/overview-scan.sh)      echo "=${1##*/}" ;;
+        .claude/hooks/*.sh|.claude/scripts/overview.sh)      echo "=${1##*/}" ;;
+        # overview.sh 每次產生都會呼叫掃描腳本，但多數地圖節沒寫到它的檔名
+        .claude/scripts/overview-scan.sh)                    echo "=overview.sh" ;;
         .claude/scripts/overview-serve.*)                    echo "=overview-serve" ;;
         # 只挑常數檢查那節：寫 =check-counts.sh 會連帶挑到只是提到檔名的 copy-template 節
         .claude/scripts/check-counts.sh)                     echo "=專案圖解常數對範本" ;;
@@ -3793,14 +3795,15 @@ cmp -s "$OV_TPL" "$OVO/index.html" && ok "overview/index.html 與畫面原檔相
 OVT="$SANDBOX/.claude/templates/overview"
 cmp -s "$OVT/elk.bundled.js" "$OVO/elk.bundled.js" && ok "overview/elk.bundled.js 與範本相同" \
     || ng "overview/elk.bundled.js 與範本相同" "cmp 相同" "不同或不存在"
-# 畫面原檔與 ELK 各自比對、互不影響：「內容沒變」同一次跑驗完，「內容改了」再同一次跑驗完
+# 畫面原檔與 ELK 各自比對、互不影響：「內容沒變」同一次跑驗完；「內容改了」一次只改一個，才看得出兩者互不牽動
 touch -d '2000-01-01' "$OVO/index.html" "$OVO/elk.bundled.js"; touch -d '2010-01-01' "$OVT/index.html"; ov
 [ "$OVO/index.html" -nt "$OVT/index.html" ] && ok "畫面原檔內容沒變、只有時間較新 → index.html 仍更新時間（開 session 才不會每次重產）" \
     || ng "畫面原檔內容沒變、只有時間較新 → index.html 仍更新時間" "index.html 比原檔新" "仍比原檔舊"
 expect_eq "ELK 範本沒變 → 再跑一次不動、不 touch（mtime 仍是 2000-01-01）" 2000-01-01 "$(date -r "$OVO/elk.bundled.js" +%F 2>/dev/null)"
-echo "<!-- v2 -->" >> "$OVT/index.html"; echo "// v2" >> "$OVT/elk.bundled.js"; ov
+echo "<!-- v2 -->" >> "$OVT/index.html"; ov
 cmp -s "$OVT/index.html" "$OVO/index.html" && ok "畫面原檔改了 → 下一次被覆蓋成新版" \
     || ng "畫面原檔改了 → 下一次被覆蓋成新版" "cmp 相同" "仍是舊版"
+echo "// v2" >> "$OVT/elk.bundled.js"; ov
 cmp -s "$OVT/elk.bundled.js" "$OVO/elk.bundled.js" && ok "ELK 範本改了 → 下一次被覆蓋成新版" \
     || ng "ELK 範本改了 → 下一次被覆蓋成新版" "cmp 相同" "不同或不存在"
 expect_contains "--print-path 印出 file:// 路徑" "taskmaster-data/overview/index.html" \
@@ -3810,6 +3813,8 @@ ov; rc=$?
 expect_eq "範本目錄沒有 elk.bundled.js → exit 0、照常產出 index.html 與 data.js、輸出沒有 elk" "0 1 1 0" \
     "$rc $([ -f "$OVO/index.html" ] && echo 1 || echo 0) $([ -f "$OVO/data.js" ] && echo 1 || echo 0) $([ -e "$OVO/elk.bundled.js" ] && echo 1 || echo 0)"
 cp "$OV_ELK" "$OVT/elk.bundled.js"
+# 留一個未追蹤的程式檔：改動清單與掃描結果都不是空的，下面的「不重寫」才驗得到它們
+mkdir -p "$SANDBOX/src/api"; echo x > "$SANDBOX/src/api/new.ts"
 # data.js 內容沒變就不重寫（畫面輪詢靠它判斷要不要重畫）；易變欄位 generatedAt、scan.ms、scan.cached 不算內容
 ov_wbs "1.1|api|✅ 11-01"; ov
 touch -d '2000-01-01' "$OVO/data.js"; cp "$OVO/data.js" "$OVO/ov-js1.keep"
@@ -4481,6 +4486,7 @@ rm -rf "$SANDBOX/任務 圖"
 
 out=$(printf '%s\n' .claude/scripts/overview-scan.sh | bash "$HOOK_DIR/tests/run-tests.sh" --changed - --dry-run 2>&1)
 expect_contains "--changed：overview-scan.sh 挑到 overview 的節（不是 NONE）" "overview fixture" "$out"
+expect_contains "--changed：overview-scan.sh 挑到架構草稿節（驗掃描結果，但內文沒寫到腳本檔名）" "架構草稿、5.1 與 5.5 不一致" "$out"
 out=$(printf '%s\n' .claude/hooks/tests/fixtures/overview/make-fixture.sh | bash "$HOOK_DIR/tests/run-tests.sh" --changed - --dry-run 2>&1)
 expect_contains "--changed：fixtures/overview 底下的檔挑到 overview 的節（含地圖節）" "overview.sh — 專案地圖" "$out"
 
