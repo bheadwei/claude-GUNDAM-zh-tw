@@ -391,13 +391,15 @@ log "ℹ️ TaskMaster 已初始化"
 # ============================================================================
 # 專案圖解：還沒產過（舊專案剛跑完 update-template、剛 clone），或畫面原檔比現有的新
 # （update-template 帶來新版畫面）→ 在背景產生一次，使用者不用先寫 wbs／plan 才看得到圖。
-# 常態只有兩個檔案測試（bash 內建，不開行程）。背景寫法與 post-write 的圖解觸發段相同
+# 排版函式庫另外看「輸出缺檔」：update-template 的 rsync 保留來源 mtime，畫面原檔不一定比輸出新。
+# 常態只有幾個檔案測試（bash 內建，不開行程）。背景寫法與 post-write 的圖解觸發段相同
 # （理由見那裡）；不輸出任何東西。逃生門：OVERVIEW=off；OVERVIEW_SYNC=1 改前景（測試用）
 # ============================================================================
 _OV_SH="$CLAUDE_DIR/scripts/overview.sh"
 _OV_OUT="$_TM_DATA/overview"
 if [ "${OVERVIEW:-on}" != "off" ] && [ -f "$_OV_SH" ] \
-   && { [ ! -f "$_OV_OUT/data.js" ] || [ "$CLAUDE_DIR/templates/overview/index.html" -nt "$_OV_OUT/index.html" ]; }; then
+   && { [ ! -f "$_OV_OUT/data.js" ] || [ "$CLAUDE_DIR/templates/overview/index.html" -nt "$_OV_OUT/index.html" ] \
+        || { [ -f "$CLAUDE_DIR/templates/overview/elk.bundled.js" ] && [ ! -f "$_OV_OUT/elk.bundled.js" ]; }; }; then
     if [ "${OVERVIEW_SYNC:-}" = "1" ]; then
         bash "$_OV_SH" "$PROJECT_ROOT" </dev/null >/dev/null 2>&1
     else

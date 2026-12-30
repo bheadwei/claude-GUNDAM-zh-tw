@@ -1473,6 +1473,11 @@ fi
 [ -f "$NEWPROJ/app/.claude/scripts/check-counts.sh" ] && ok "新專案有 .claude/scripts/check-counts.sh（排除沒誤傷 .claude/scripts/）" \
     || ng "新專案有 .claude/scripts/check-counts.sh（排除沒誤傷 .claude/scripts/）" "存在" "不存在"
 [ ! -e "$NEWPROJ/app/CLAUDE_TEMPLATE.md" ] && ok "新專案沒有 CLAUDE_TEMPLATE.md（哨兵已廢除）"     || ng "新專案沒有 CLAUDE_TEMPLATE.md（哨兵已廢除）" "不存在" "存在"
+for f in elk.bundled.js elkjs-LICENSE.md elkjs-SOURCE.md; do
+    cmp -s "$HOOK_DIR/../templates/overview/$f" "$NEWPROJ/app/.claude/templates/overview/$f" \
+        && ok "新專案有 .claude/templates/overview/$f（與模板相同）" \
+        || ng "新專案有 .claude/templates/overview/$f（與模板相同）" "cmp 相同" "不同或不存在"
+done
 # 換成一定過期的來源資料：真實的 _sources.json 哪天全部剛同步過，下面的反向測試就會變成空跑
 printf '{"sources":[{"id":"voltagent","repo":"VoltAgent/awesome-design-md","last_synced":null}]}\n' \
     > "$NEWPROJ/app/.claude/ui/_sources.json" 2>/dev/null
@@ -3670,6 +3675,7 @@ section "overview.sh — 專案地圖"
 OV_SRC="$HOOK_DIR/../scripts/overview.sh"
 OV_SCAN="$HOOK_DIR/../scripts/overview-scan.sh"
 OV_TPL="$HOOK_DIR/../templates/overview/index.html"
+OV_ELK="$HOOK_DIR/../templates/overview/elk.bundled.js"
 OVD="$SANDBOX/.claude/taskmaster-data"
 OVO="$OVD/overview"
 
@@ -3698,17 +3704,18 @@ ov_reset() {
     cp "$OV_SRC" "$SANDBOX/.claude/scripts/overview.sh"
     cp "$OV_SCAN" "$SANDBOX/.claude/scripts/overview-scan.sh"
     cp "$OV_TPL" "$SANDBOX/.claude/templates/overview/index.html"
+    cp "$OV_ELK" "$SANDBOX/.claude/templates/overview/elk.bundled.js"
 }
 ov()      { bash "$SANDBOX/.claude/scripts/overview.sh" "$SANDBOX" >/dev/null 2>&1; }
 ov_data() { sed -n 's/^window\.OVERVIEW = //; s/;$//p' "$OVO/data.js" 2>/dev/null; }
 ovq()     { ov_data | jq -r "$1" 2>/dev/null; }
 ov_proj() { printf '{"name":"測試專案","mode":"%s"}\n' "${1:-mvp}" > "$OVD/project.json"; }
 # 架構文件：5.1 三個節點（web→api→db）、5.5 三列。$1 附加在 mermaid 內、$2 附加在模組表後
-# （造不一致用）；OV_ARCH_HEAD 放在檔頭（草稿標記用）
+# （造不一致用）；OV_ARCH_HEAD 放在檔頭（草稿標記用）；OV_ARCH_GRAPH 取代 mermaid 的開頭（可多行）
 ov_arch() {
     {
         echo "${OV_ARCH_HEAD:-}"
-        echo "# 架構"; echo; echo "### 5.1 容器圖"; echo; echo '```mermaid'; echo "graph TD"
+        echo "# 架構"; echo; echo "### 5.1 容器圖"; echo; echo '```mermaid'; echo "${OV_ARCH_GRAPH:-graph TD}"
         echo '    subgraph g1["用戶端"]'; echo "        web[Web App]"; echo "    end"
         echo '    subgraph g2["服務層"]'; echo "        api[API 服務]"; echo "    end"
         echo '    subgraph g3["資料層"]'; echo "        db[(資料庫)]"; echo "    end"
@@ -3754,6 +3761,20 @@ expect_eq "三個模組、WBS 無任務 → 都是 todo" "todo todo todo" "$(ovq
 expect_contains "overview.md 含 class web todo" "class web todo" "$(cat "$OVO/overview.md" 2>/dev/null)"
 expect_contains "產生的 mermaid 連線箭頭兩端留空格" "  web --> api" "$(cat "$OVO/overview.md" 2>/dev/null)"
 expect_eq "版面依 5.1 群組排欄（web／api／db 各一欄）" "0 1 2" "$(ovq '[.modules[].pos.col] | map(tostring) | join(" ")')"
+
+# ---- mermaid 開頭的 frontmatter
+ov_groups=$(ovq '[.modules[] | "\(.id)=\(.group)"] | join(" ")')
+OV_ARCH_GRAPH=$'---\nconfig:\n  layout: elk\n---\nflowchart LR' ov_arch; ov
+expect_eq "5.1 開頭有 frontmatter → 分組與拿掉時相同" "$ov_groups" "$(ovq '[.modules[] | "\(.id)=\(.group)"] | join(" ")')"
+expect_eq "5.1 開頭有 frontmatter → 沒有模組是 _ungrouped" "3 0" "$(ovq '"\(.modules | length) \([.modules[] | select(.group == "_ungrouped")] | length)"')"
+OV_ARCH_GRAPH=$'%%{init: {"layout": "elk"}}%%\nflowchart LR' ov_arch; ov
+expect_eq "5.1 第一行是 %%{init}%% → 分組相同" "$ov_groups" "$(ovq '[.modules[] | "\(.id)=\(.group)"] | join(" ")')"
+OV_ARCH_GRAPH=$'---\nconfig:\n  layout: elk\nflowchart LR' ov_arch; ov; rc=$?
+expect_eq "frontmatter 沒有收尾 → exit 0、該區塊不當容器圖" "0 1" \
+    "$rc $(ovq '[.notices[] | select(.text | test("沒有可解析的容器圖"))] | length')"
+OV_ARCH_GRAPH=$'---\nconfig:\n  layout: elk\n---\nflowchart LR' ov_arch '    web --- db'; ov
+expect_eq "frontmatter 之後的 web --- db 仍是一條連線" 1 "$(ovq '[.edges[] | select(.from == "web" and .to == "db")] | length')"
+ov_arch
 
 ov_wbs "1.1|api|✅ 11-01" "1.2|api|🔄 進行中"; ov
 expect_eq "api 有 ✅ 與 🔄 → wip" wip "$(ovq '.modules[] | select(.id == "api") | .status')"
@@ -3819,6 +3840,19 @@ touch -d '2000-01-01' "$OVO/index.html"; touch -d '2010-01-01' "$SANDBOX/.claude
 expect_contains "--print-path 印出 file:// 路徑" "taskmaster-data/overview/index.html" \
     "$(bash "$SANDBOX/.claude/scripts/overview.sh" --print-path "$SANDBOX" 2>/dev/null)"
 
+OVT="$SANDBOX/.claude/templates/overview"
+cmp -s "$OVT/elk.bundled.js" "$OVO/elk.bundled.js" && ok "overview/elk.bundled.js 與範本相同" \
+    || ng "overview/elk.bundled.js 與範本相同" "cmp 相同" "不同或不存在"
+touch -d '2000-01-01' "$OVO/elk.bundled.js"; ov
+expect_eq "ELK 範本沒變 → 再跑一次不動、不 touch（mtime 仍是 2000-01-01）" 2000-01-01 "$(date -r "$OVO/elk.bundled.js" +%F 2>/dev/null)"
+echo "// v2" >> "$OVT/elk.bundled.js"; ov
+cmp -s "$OVT/elk.bundled.js" "$OVO/elk.bundled.js" && ok "ELK 範本改了 → 下一次被覆蓋成新版" \
+    || ng "ELK 範本改了 → 下一次被覆蓋成新版" "cmp 相同" "不同或不存在"
+rm -f "$OVT/elk.bundled.js" "$OVO/elk.bundled.js" "$OVO/index.html" "$OVO/data.js"
+ov; rc=$?
+expect_eq "範本目錄沒有 elk.bundled.js → exit 0、照常產出 index.html 與 data.js、輸出沒有 elk" "0 1 1 0" \
+    "$rc $([ -f "$OVO/index.html" ] && echo 1 || echo 0) $([ -f "$OVO/data.js" ] && echo 1 || echo 0) $([ -e "$OVO/elk.bundled.js" ] && echo 1 || echo 0)"
+cp "$OV_ELK" "$OVT/elk.bundled.js"; ov
 # data.js 內容沒變就不重寫（畫面輪詢靠它判斷要不要重畫）；易變欄位 generatedAt、scan.ms、scan.cached 不算內容
 ov_wbs "1.1|api|✅ 11-01"; ov
 touch -d '2000-01-01' "$OVO/data.js"; cp "$OVO/data.js" "$OVO/ov-js1.keep"
@@ -4386,6 +4420,14 @@ expect_eq "畫面原檔比現有的新（update-template 帶來新版畫面）�
 rm -f "$OVO/data.js"
 run session-start.sh '{}' OVERVIEW_SYNC=1 OVERVIEW=off >/dev/null
 [ ! -e "$OVO/data.js" ] && ok "OVERVIEW=off → 開 session 不補產" || ng "OVERVIEW=off → 開 session 不補產" "沒有 data.js" "有"
+ov; rm -f "$OVO/elk.bundled.js"; echo sentinel > "$OVO/data.js"
+touch -d '2000-01-01' "$SANDBOX/.claude/templates/overview/index.html"
+run session-start.sh '{}' OVERVIEW_SYNC=1 >/dev/null
+expect_eq "範本有 elk、輸出沒有（畫面原檔不比輸出新）→ 開 session 重產並補上" "2 1" \
+    "$(ovq '.schema') $([ -f "$OVO/elk.bundled.js" ] && echo 1 || echo 0)"
+rm -f "$OVO/elk.bundled.js" "$SANDBOX/.claude/templates/overview/elk.bundled.js"; echo sentinel > "$OVO/data.js"
+run session-start.sh '{}' OVERVIEW_SYNC=1 >/dev/null
+expect_eq "範本與輸出都沒有 elk → 開 session 不重產" sentinel "$(cat "$OVO/data.js" 2>/dev/null)"
 
 # =========================================================================
 section "overview fixture — 測試資料產生器"
@@ -5641,6 +5683,7 @@ if [ -f "$CC_SRC" ] && [ -f "$CC_DS" ] && [ -d "$HOOK_DIR/../skills/project-docs
     printf -- '- project-docs\n- node-package-manager\n- api-design\n- plan-format\n' > "$CC/.claude/skills/INDEX.md"
     cp "$HOOK_DIR/../templates/overview/index.html" "$CC/.claude/templates/overview/"
     cp "$HOOK_DIR/../templates/wbs.template.md" "$CC/.claude/templates/"
+    cp "$HOOK_DIR/../templates/overview/elk.bundled.js" "$HOOK_DIR/../templates/overview/elkjs-LICENSE.md" "$HOOK_DIR/../templates/overview/elkjs-SOURCE.md" "$CC/.claude/templates/overview/"
     CC_NOTES=.claude/skills/project-docs/module-notes.md
     CC_T05=.claude/skills/project-docs/templates/architecture-and-design.md
     cc_run() {
@@ -5675,12 +5718,25 @@ if [ -f "$CC_SRC" ] && [ -f "$CC_DS" ] && [ -d "$HOOK_DIR/../skills/project-docs
     cc_case "架構文件範本的「## 5. 資料流」改成「## 5. 跨服務流程」" "$CC_T05" 's/^## 5\. 資料流/## 5. 跨服務流程/' OVERVIEW_FLOW_SECTION
     cc_case "overview.sh 的 OVERVIEW_FLOW_SECTION 改成 \"流程\"" .claude/scripts/overview.sh \
         's/^OVERVIEW_FLOW_SECTION="資料流"/OVERVIEW_FLOW_SECTION="流程"/' OVERVIEW_FLOW_SECTION
+    for f in elk.bundled.js elkjs-LICENSE.md elkjs-SOURCE.md; do
+        ccf=.claude/templates/overview/$f
+        mv "$CC/$ccf" "$CC_BAK/f"; cc_run
+        [ "$CC_RC" = 1 ] && printf '%s\n' "$CC_OUT" | grep '✗' | grep -qF -- "$ccf" \
+            && ok "範本目錄缺 $f → check-counts 失敗並指出路徑" \
+            || ng "範本目錄缺 $f → check-counts 失敗並指出路徑" "exit 1、✗ 行含 $ccf" "exit $CC_RC：$(printf '%s\n' "$CC_OUT" | grep '✗' | head -3 | tr '\n' ' ')"
+        mv "$CC_BAK/f" "$CC/$ccf"
+    done
     # 畫面大小上限 128KB（ADR-2026-11-12-001）：補空白到指定 bytes（在假模板的複本上，不碰真範本）
-    cc_pad() { cp "$CC/.claude/templates/overview/index.html" "$CC_BAK/idx"; printf '\n<!--' >> "$CC/.claude/templates/overview/index.html"
-        head -c $(( $1 - $(wc -c < "$CC/.claude/templates/overview/index.html") - 3 )) /dev/zero | tr '\0' ' ' >> "$CC/.claude/templates/overview/index.html"
-        printf -- '-->' >> "$CC/.claude/templates/overview/index.html"; }
-    cc_pad 100000; cc_run
-    expect_eq "範本補到 100000 bytes → check-counts 的畫面大小守門通過" "exit 0" "exit $CC_RC"
+    cc_pad() {
+        local idx="$CC/.claude/templates/overview/index.html" n
+        cp "$idx" "$CC_BAK/idx"
+        n=$(( $1 - $(wc -c < "$idx") - 8 ))
+        # head -c 收到負數會一直讀 /dev/zero，把磁碟寫滿
+        [ "$n" -ge 0 ] || { ng "cc_pad $1" "範本小於 $1 bytes" "已經超過"; return; }
+        { printf '\n<!--'; printf '%*s' "$n" ''; printf -- '-->'; } >> "$idx"
+    }
+    cc_pad 120000; cc_run
+    expect_eq "範本補到 120000 bytes → check-counts 的畫面大小守門通過" "exit 0" "exit $CC_RC"
     cp "$CC_BAK/idx" "$CC/.claude/templates/overview/index.html"
     cc_pad 131072; cc_run
     expect_eq "範本剛好 131072 bytes → 通過" "exit 0" "exit $CC_RC"
@@ -7121,6 +7177,457 @@ if grep -qF "'Claude Code'" "$AN_CLS" 2>/dev/null || grep -qF '"Claude Code"' "$
     ok "漂移：classify.ts 有引號包住的 Claude Code"
 else
     ng "漂移：classify.ts 有引號包住的 Claude Code" "找得到 'Claude Code'" "找不到"
+fi
+
+# =========================================================================
+section "overview 地圖排版 — 線不穿框（headless chrome）"
+# =========================================================================
+# 計畫 adhoc-2026-12-17-overview-elk-layout。edge-check.js 是量線的尺；資料用 jq 現造（跑 overview.sh 造 40 模組在 Windows 上太慢），
+# 每個模組的 pos 照 overview.sh 的分欄給，index.html 的退路版面才會跟真實資料一樣穿框。
+EL="$SANDBOX/地圖 排版"; EL_TPL="$HOOK_DIR/../templates/overview/index.html"; EL_EC="$HOOK_DIR/tests/fixtures/overview/edge-check.js"
+EL_ELK="$HOOK_DIR/../templates/overview/elk.bundled.js"
+EL_CHROME="${OV_CHROME:-$(ls -d "$HOME"/.cache/ms-playwright/chromium-*/chrome-linux/chrome 2>/dev/null | tail -1)}"
+[ -z "$EL_CHROME" ] && EL_CHROME=$(command -v chromium chromium-browser google-chrome 2>/dev/null | head -1)
+# el_data <D1|D2|D3|D4> <目錄> [檔名] [jq 後處理]
+#   D1：web→api→db 的鏈，6 模組／3 群組／5 線
+#   D2：40 模組／6 群組／52 線。相鄰群的扇出樹 33 條＋固定的 19 條（多在群內）。這組邊是挑過的：
+#       ELK 分群排版（INCLUDE_CHILDREN）的交叉最小化偏弱，密一點的圖就算畫得出 0 交叉它也排不到
+#   D3：D2 ＋ m21↔m22 雙向、m20→m27→m34→m20 循環、hub 被 s0…s9 十條線指向
+#       （每群超過 8 個模組，退路版面的群組框會重疊，所以來源分兩群）
+#   D4：D2 的模組與群組，連線改由固定公式產生、沒有挑過；ELK 不保證交叉 0，用來跟退路版面比
+el_data() {
+    jq -nc --arg set "$1" '
+      def chain($ids): [range(($ids | length) - 1) as $i | {from: $ids[$i], to: $ids[$i + 1]}];
+      def two: tostring | if length < 2 then "0" + . else . end;
+      [[0, 7], [7, 14], [14, 20], [20, 27], [27, 34], [34, 40]] as $span
+      | [$span | to_entries[] | {id: "g\(.key)", ids: [range(.value[0]; .value[1]) | "m" + two]}] as $g2
+      | ([range(5) as $i | $g2[$i].ids as $a | $g2[$i + 1].ids | to_entries[] | {from: $a[.key / 2 | floor], to: .value}]
+         + [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [9, 10], [10, 11], [20, 21], [21, 22], [22, 23], [29, 30], [32, 33],
+            [4, 6], [9, 11], [11, 13], [13, 15], [3, 6] | {from: ("m" + (.[0] | two)), to: ("m" + (.[1] | two))}]) as $e2
+      | (if $set == "D1" then
+           [{id: "web", ids: ["web1", "web2"]}, {id: "api", ids: ["api1", "api2"]}, {id: "db", ids: ["db1", "db2"]}]
+           | {g: ., e: chain([.[].ids[]])}
+         elif $set == "D2" then {g: $g2, e: $e2}
+         elif $set == "D4" then
+           {g: $g2, e: ([range(40) as $i | ($i + 1 + $i * 7 % 11, $i + 2 + $i * 5 % 13) | select(. < 40) | [$i, .]] | unique
+             | map({from: ("m" + (.[0] | two)), to: ("m" + (.[1] | two))}))}
+         else [range(10) | "s\(.)"] as $s
+           | {g: ($g2 + [{id: "src1", ids: $s[:5]}, {id: "src2", ids: $s[5:]}, {id: "sink", ids: ["hub"]}]),
+              e: ($e2 + [{from: "m22", to: "m21"}, {from: "m34", to: "m20"}] + [$s[] | {from: ., to: "hub"}])}
+         end) as $d
+      | {schema: 2, generatedAt: "2026-12-29T10:00:00.000+08:00", project: {name: $set}, groups: [$d.g[] | {id, label: .id}],
+         modules: [$d.g | to_entries[] | .key as $gn | .value.id as $gid | .value.ids | to_entries[]
+           | {id: .value, name: .value, group: $gid, pos: {col: ($gn * 2 + (.key / 4 | floor)), row: (.key % 4)}, status: "todo", tasks: [], paths: []}],
+         edges: $d.e} | '"${4:-.}" | sed 's/^/window.OVERVIEW = /; s/$/;/' > "$2/${3:-data.js}"
+}
+# el_page <目錄> <elk|noelk|reject|reject2|nowrap|slow> <情境 js>：範本複本塞進量線腳本與情境。
+# 情境裡可用 until(條件, 接著做)、ready()（地圖畫好且排版有結果）、swap（下一次輪詢改讀的檔）、done(結果)（寫進 <pre id="result">）。
+# noelk：目錄裡不放 elk.bundled.js；nowrap：折行排版一律失敗；reject／slow：在它之後換掉 window.ELK（slow 的第一次 layout() 晚 7 秒、之後晚 2 秒）
+el_page() {
+    mkdir -p "$1"; rm -f "$1/elk.bundled.js" "$1"/data*.js
+    [ "$2" = noelk ] || cp "$EL_ELK" "$1/elk.bundled.js"
+    cat > "$1/early.js" <<'EOJS'
+var errs = [], logged = [];
+window.onerror = function (m) { errs.push(String(m)); };
+console.error = function () { logged.push([].join.call(arguments, ' ')); };
+EOJS
+    case "$2" in
+        reject) echo 'window.ELK = function () { this.layout = function () { return Promise.reject(new Error("測試用的失敗")); }; };' ;;
+        nowrap) cat <<'EOJS'
+var WrapELK = window.ELK;
+window.ELK = function () {
+  var real = new WrapELK();
+  this.layout = function (g) { return g.layoutOptions['elk.layered.wrapping.strategy'] === 'MULTI_EDGE' ? Promise.reject(new Error("測試用的折行失敗")) : real.layout(g); };
+};
+EOJS
+        ;;
+        reject2) cat <<'EOJS'
+var LaterELK = window.ELK, laterCalls = 0;
+window.ELK = function () {
+  var real = new LaterELK();
+  this.layout = function (g) { return laterCalls++ ? Promise.reject(new Error("測試用的失敗")) : real.layout(g); };
+};
+EOJS
+        ;;
+        slow) cat <<'EOJS'
+var RealELK = window.ELK, slowCalls = 0;
+window.ELK = function () {
+  var real = new RealELK();
+  this.layout = function (g) {
+    var wait = slowCalls++ ? 2000 : 7000;
+    return new Promise(function (ok) { setTimeout(function () { ok(real.layout(g)); }, wait); });
+  };
+};
+EOJS
+        ;;
+    esac > "$1/stub.js"
+    { echo 'var edgeCheck ='; cat "$EL_EC"; echo ';'; echo 'var qaCheck ='; cat "$HOOK_DIR/tests/fixtures/overview/qa-check.js" | sed '/^\/\//d'; echo ';'
+      cat <<'EOJS'
+var swap = null, append = document.head.appendChild.bind(document.head), html = document.documentElement;
+document.head.appendChild = function (n) {
+  if (swap && n.tagName === 'SCRIPT' && /^data\.js/.test(n.getAttribute('src') || '')) n.src = swap + '?t=' + Date.now();
+  return append(n);
+};
+function $(i) { return document.getElementById(i); }
+function all(s) { return [].slice.call(document.querySelectorAll(s)); }
+function until(cond, then) { var t = setInterval(function () { if (cond()) { clearInterval(t); then(); } }, 100); }
+function ready() { return !!document.querySelector('#world .mod') && /^(elk|fallback)$/.test(html.dataset.layout); }
+function scale() { return $('world').transform.baseVal.consolidate().matrix.a; }
+function paths() { return all('#world .edge').map(function (p) { return p.getAttribute('d'); }); }
+function done(o) {
+  var p = document.createElement('pre'); p.id = 'result';
+  p.textContent = JSON.stringify(Object.assign({layout: html.dataset.layout || null, runs: Number(html.dataset.elkRuns || 0),
+    modCount: all('#world .mod').length, errs: errs.length, logged: logged.length}, o));
+  document.body.appendChild(p);
+}
+function six(r) { return [r.through, r.crossings, r.edgeOverlap, r.loose, r.modOverlap, r.groupOverlap].join(' '); }
+function boxes(sel) {
+  return all(sel).map(function (e) {
+    var b = e.getBBox(), m = e.transform && e.transform.baseVal.consolidate();
+    return {id: e.dataset.id, x: b.x, y: b.y, w: b.width, h: b.height, at: m && {x: m.matrix.e, y: m.matrix.f}};
+  });
+}
+function mods() { return all('#world .mod').map(function (e) { var m = e.transform.baseVal.consolidate().matrix, r = e.querySelector('rect.box'); return {id: e.dataset.id, x: m.e, y: m.f, w: +r.getAttribute('width'), h: +r.getAttribute('height')}; }); }
+// 層＝框左緣 x 由小到大的名次；回傳「逐層、層內由上到下」的模組 id
+function ranks() {
+  var ms = mods(), xs = ms.map(function (m) { return Math.round(m.x); }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort(function (a, b) { return a - b; });
+  return JSON.stringify(xs.map(function (x) { return ms.filter(function (m) { return Math.round(m.x) === x; }).sort(function (a, b) { return a.y - b.y; }).map(function (m) { return m.id; }); }));
+}
+function groupBoxes() { return all('#world rect.grp').map(function (r) { return {label: r.parentNode.querySelector('text').textContent, x: +r.getAttribute('x'), y: +r.getAttribute('y')}; }); }
+function pan() { var m = $('world').transform.baseVal.consolidate().matrix; return {x: m.e, y: m.f}; }
+function ptr(type, x, y) { $('stage').dispatchEvent(new PointerEvent(type, {pointerId: 1, clientX: x, clientY: y, bubbles: true})); }
+function mid(sel) { var b = document.querySelector(sel).getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }
+function key(k, o) { document.body.dispatchEvent(new KeyboardEvent('keydown', Object.assign({key: k, bubbles: true}, o))); }
+EOJS
+      printf '%s\n' "$3"
+    } > "$1/inject.js"
+    awk -v early="$1/early.js" -v stub="$1/stub.js" -v inj="$1/inject.js" '
+        function put(f,   l) { print "<script>"; while ((getline l < f) > 0) print l; close(f); print "</script>" }
+        /<meta charset=/ { print; put(early); next }
+        /<script src="elk\.bundled\.js"><\/script>/ { print; put(stub); next }
+        /<\/body>/ { put(inj) }
+        { print }' "$EL_TPL" > "$1/index.html"
+}
+el_run() {
+    "$EL_CHROME" --headless=new --no-sandbox --disable-gpu --user-data-dir="$EL/prof" --window-size=1440,1000 --virtual-time-budget=30000 \
+        --dump-dom "file://$1/index.html#map" 2>/dev/null | sed -n 's/.*<pre id="result">\(.*\)<\/pre>.*/\1/p' | sed 's/&quot;/"/g; s/&lt;/</g; s/&gt;/>/g; s/&amp;/\&/g'
+}
+rm -rf "$EL"; mkdir -p "$EL"
+
+if command -v node >/dev/null 2>&1; then
+    # 每個案例：[名稱, {mods, groups, edges}]；框的寫法 [id, x, y, w, h]，線 [from, to, [點…]]
+    EL_UNIT=$(cat <<'EOJS' | node - "$EL_EC" 2>&1
+const fs = require('fs');
+const check = eval(fs.readFileSync(process.argv[2], 'utf8'));
+const box = ([id, x, y, w = 100, h = 80]) => ({id, x, y, w, h});
+const geo = (mods, edges, groups = []) => ({mods: mods.map(box), groups: groups.map(box), edges: edges.map(([from, to, pts]) => ({from, to, pts}))});
+const row = [['A', 0, 0], ['B', 200, 0], ['C', 400, 0]];
+const corners = [['A', 0, 0, 20, 20], ['B', 200, 0, 20, 20], ['C', 0, 200, 20, 20], ['D', 200, 200, 20, 20]];
+const x = [['A', 'D', [[20, 20], [200, 200]]], ['B', 'C', [[200, 20], [20, 200]]]];
+const seven = Array.from({length: 7}, (_, i) => ['M' + i, 200 + i * 200, 0]);
+const cases = {
+  straight: geo(row, [['A', 'C', [[100, 40], [400, 40]]]]),
+  around: geo(row, [['A', 'C', [[100, 40], [150, 40], [150, -20], [350, -20], [350, 40], [400, 40]]]]),
+  own: geo([row[0], row[2]], [['A', 'C', [[50, 40], [450, 40]]]]),
+  cross: geo(corners, x),
+  near: geo([...corners, ['E', 112, 100, 30, 20]], x),
+  away: geo([...corners, ['E', 115, 100, 30, 20]], x),
+  vertex: geo(corners, [['A', 'D', [[20, 20], [110, 110], [200, 200]]], ['B', 'C', [[200, 20], [110, 110], [20, 200]]]]),
+  trunk: geo(corners, [['A', 'B', [[20, 110], [200, 110]]], ['A', 'D', [[20, 110], [110, 110], [110, 190]]]]),
+  shared: geo(corners, [['A', 'B', [[20, 110], [150, 110]]], ['C', 'D', [[100, 110.5], [200, 110.5]]]]),
+  merged: geo(corners, [['A', 'D', [[20, 110], [150, 110]]], ['C', 'D', [[100, 110], [150, 110]]]]),
+  pieces: geo(corners, [['A', 'B', Array.from({length: 17}, (_, i) => [20 + i * 10, 110])], ['C', 'D', Array.from({length: 17}, (_, i) => [60 + i * 5, 110])]]),
+  chain: geo(corners, [['A', 'B', [[20, 110], [150, 110]]], ['B', 'C', [[150, 110], [50, 110]]]]),
+  loose: geo([row[0], row[2]], [['A', 'C', [[100, 40], [396, 40]]], ['A', 'C', [[100, 40], [390, 40]]], ['A', 'C', [[900, 900], [990, 900]]]]),
+  lanes: geo(corners, [['A', 'B', [[20, 110], [150, 110]]], ['C', 'D', [[100, 113], [200, 113]]]]),
+  overlap: geo([['A', 0, 0], ['B', 99, 0]], []),
+  touch: geo([['A', 0, 0], ['B', 100, 0]], []),
+  groups: geo([], [], [['g1', 0, 0], ['g2', 50, 40]]),
+  seven: geo([['S', 0, 0], ...seven, ['T', 1600, 0]], [['S', 'T', [[100, 40], [1600, 40]]]])
+};
+const out = {};
+for (const k in cases) out[k] = check(cases[k]);
+console.log(JSON.stringify(out));
+EOJS
+)
+    elq() { printf '%s' "$EL_UNIT" | jq -r "$1" 2>/dev/null | tr -d '\r'; }
+    expect_eq "水平線從 A 直穿 B 到 C → through 1、throughList 是 A->C 穿 B" "1 A->C 穿 B" "$(elq '"\(.straight.through) \(.straight.throughList | join(","))"')"
+    expect_eq "同樣起訖、L 形折線從 B 上方繞過 → through 0" 0 "$(elq '.around.through')"
+    expect_eq "線的端點落在自己的起訖框內 → 不算穿框" 0 "$(elq '.own.through')"
+    expect_eq "兩線 X 交叉、交點離所有框超過 4px → crossings 1" 1 "$(elq '.cross.crossings')"
+    expect_eq "交點在某框外 2px → crossings 0；5px → 1" "0 1" "$(elq '"\(.near.crossings) \(.away.crossings)"')"
+    expect_eq "交叉點剛好是兩條折線的頂點（曲線切段後的中點）→ crossings 1" 1 "$(elq '.vertex.crossings')"
+    expect_eq "兩線共用一段主幹後分開 → 不算交叉" 0 "$(elq '.trunk.crossings')"
+    expect_eq "起訖都不同的兩條線疊著走 50px → edgeOverlap 1；同一終點的合併入口 → 0；平行相距 3px → 0" "1 0 0" "$(elq '"\(.shared.edgeOverlap) \(.merged.edgeOverlap) \(.lanes.edgeOverlap)"')"
+    expect_eq "曲線切成短段的疊線照樣算；頭尾相接（a→b、b→c）疊著走也算" "1 1" "$(elq '"\(.pieces.edgeOverlap) \(.chain.edgeOverlap)"')"
+    expect_eq "線端離自己的框 4px 內 → 有接上；10px 或整條畫在空白處 → loose 各算一條" 2 "$(elq '.loose.loose')"
+    expect_eq "模組框重疊 1px → modOverlap 1；只共用一條邊 → 0" "1 0" "$(elq '"\(.overlap.modOverlap) \(.touch.modOverlap)"')"
+    expect_eq "兩個群組框重疊 → groupOverlap 1" 1 "$(elq '.groups.groupOverlap')"
+    expect_eq "穿 7 個框 → through 7、throughList 只留 6 筆；回傳帶 mods／edges 個數" "7 6 9 1" "$(elq '.seven | "\(.through) \(.throughList | length) \(.mods) \(.edges)"')"
+else
+    printf '  \033[90mℹ\033[0m 沒有 node，略過 edge-check 幾何判法測試（不計入通過數）\n'
+fi
+
+if [ -n "$EL_CHROME" ] && [ -x "$EL_CHROME" ]; then
+    elr() { printf '%s' "$EL_RES" | jq -r "$1" 2>/dev/null | tr -d '\r'; }
+    el_static='until(ready, function () { var r = edgeCheck(); done({mods: r.mods, edges: r.edges, six: six(r), qa: qaCheck(), r: r, k: scale()}); });'
+    el_add='.modules += [{id: "m40", name: "m40", group: "g5", pos: {col: 11, row: 2}, status: "todo", tasks: [], paths: []}] | .edges += [{from: "m34", to: "m40"}]'
+    el_new="$el_add"' | .generatedAt = "2026-12-29T11:00:00.000+08:00" | .project.name = "b"'
+    el_same='.generatedAt = "2026-12-29T11:00:00.000+08:00" | .project.name = "b"'
+
+    # 退路版面（沒有 elk.bundled.js）：尺量得到現況的問題，也是 D4 交叉數的比較基準
+    el_page "$EL/no" noelk "$el_static"
+    el_data D1 "$EL/no"; EL_K1=$(el_run "$EL/no" | jq -r '.k' 2>/dev/null | tr -d '\r')
+    el_data D2 "$EL/no"; EL_RES=$(el_run "$EL/no")
+    expect_eq "沒有 elk.bundled.js → data-layout=fallback、40 個 .mod、52 線、window.onerror 沒被觸發" "fallback 40 52 0" "$(elr '"\(.layout) \(.modCount) \(.edges) \(.errs)"')"
+    expect_eq "沒有 elk.bundled.js → console.error 一次、不呼叫 ELK" "1 0" "$(elr '"\(.logged) \(.runs)"')"
+    expect_eq "退路版面載入 D2 → through ≥ 1（尺量得到現況的問題）" true "$(elr '.r.through >= 1')"
+    EL_K2=$(elr '.k')
+    el_data D3 "$EL/no"; EL_RES=$(el_run "$EL/no")
+    EL_K3=$(elr '.k')
+    expect_eq "D3 退路版面 → 尺讀到 51 模組、63 線（雙向的 m21↔m22 併成一條）" "51 63" "$(elr '"\(.mods) \(.edges)"')"
+    el_data D4 "$EL/no"; EL_RES=$(el_run "$EL/no")
+    expect_eq "退路版面載入 D4 → 40 模組、66 線都接在框上；穿框、交叉、疊線都量得到" "40 66 0 true true true" "$(elr '.r | "\(.mods) \(.edges) \(.loose) \(.through >= 1) \(.crossings >= 1) \(.edgeOverlap >= 1)"')"
+    EL_BASE=$(elr '.r.crossings'); EL_K4=$(elr '.k')
+
+    el_page "$EL/elk" elk "$el_static"
+    el_data D1 "$EL/elk"; EL_RES=$(el_run "$EL/elk")
+    expect_eq "D1 開頁 → data-layout=elk、6 模組、5 線、ELK 只跑一次" "elk 6 5 1" "$(elr '"\(.layout) \(.mods) \(.edges) \(.runs)"')"
+    expect_eq "D1 開頁 → 六項都是 0（座標讀錯，線會穿框或接不到框）" "0 0 0 0 0 0" "$(elr '.six')"
+    expect_eq "D1 全圖倍率不低於退路版面（${EL_K1}）" true "$(elr ".k >= ${EL_K1:-9}")"
+    el_data D2 "$EL/elk"; EL_RES=$(el_run "$EL/elk")
+    expect_eq "D2 開頁 → data-layout=elk、40 模組、52 線" "elk 40 52" "$(elr '"\(.layout) \(.mods) \(.edges)"')"
+    expect_eq "D2 開頁 → 六項都是 0" "0 0 0 0 0 0" "$(elr '.six')"
+    expect_eq "第一次開頁、ELK 算完 → qa-check 的 offStage 0（自動縮放成全圖）" 0 "$(elr '.qa.offStage')"
+    expect_eq "D2 全圖倍率不低於退路版面（${EL_K2}）" true "$(elr ".k >= ${EL_K2:-9}")"
+    el_data D3 "$EL/elk"; EL_RES=$(el_run "$EL/elk")
+    expect_eq "D3 全圖倍率不低於退路版面（${EL_K3}）" true "$(elr ".k >= ${EL_K3:-9}")"
+    el_data D4 "$EL/elk"; EL_RES=$(el_run "$EL/elk")
+    expect_eq "D4 開頁 → data-layout=elk、40 模組、66 線" "elk 40 66" "$(elr '"\(.layout) \(.mods) \(.edges)"')"
+    expect_eq "D4 開頁 → through、edgeOverlap、loose、modOverlap、groupOverlap 都是 0" "0 0 0 0 0" "$(elr '.r | "\(.through) \(.edgeOverlap) \(.loose) \(.modOverlap) \(.groupOverlap)"')"
+    expect_eq "D4 開頁 → crossings ≤ 62，也少於退路版面（${EL_BASE}）" true "$(elr ".r.crossings <= 62 and .r.crossings < ${EL_BASE:-0}")"
+    expect_eq "D4 全圖倍率不低於退路版面（${EL_K4}）" true "$(elr ".k >= ${EL_K4:-9}")"
+
+    el_page "$EL/reject" reject 'until(ready, function () { swap = "data2.js"; until(function () { return $("title").textContent.slice(-1) === "b"; }, function () { done({}); }); });'
+    el_data D2 "$EL/reject"; el_data D2 "$EL/reject" data2.js "$el_same"; EL_RES=$(el_run "$EL/reject")
+    expect_eq "layout() 會 reject 的 ELK → data-layout=fallback、40 個 .mod" "fallback 40" "$(elr '"\(.layout) \(.modCount)"')"
+    expect_eq "reject 後再輪詢一份同樣的圖 → 不重算、console.error 只有一次、沒有 onerror" "1 1 0" "$(elr '"\(.runs) \(.logged) \(.errs)"')"
+
+    el_page "$EL/nowrap" nowrap "$el_static"
+    el_data D2 "$EL/nowrap"; EL_RES=$(el_run "$EL/nowrap")
+    expect_eq "折行排版失敗 → 改用不折行的 ELK 版面，不退回 pos" "elk 1 0 0 0 0 0 0 0" "$(elr '"\(.layout) \(.runs) \(.logged) \(.six)"')"
+
+    el_page "$EL/poll" elk 'until(ready, function () {
+  var before = paths(), o = {first: html.dataset.layout};
+  swap = "data2.js";
+  until(function () { return $("title").textContent.slice(-1) === "b" && ready(); }, function () {
+    o.sameRuns = Number(html.dataset.elkRuns); o.sameD = before.length > 0 && JSON.stringify(before) === JSON.stringify(paths());
+    swap = "data3.js";
+    until(function () { return all("#world .mod").length === 41 && ready(); }, function () { var r = edgeCheck(); o.edges = r.edges; o.six = six(r); done(o); });
+  });
+});'
+    el_data D2 "$EL/poll"; el_data D2 "$EL/poll" data2.js "$el_same"
+    el_data D2 "$EL/poll" data3.js "$el_add"' | .generatedAt = "2026-12-29T12:00:00.000+08:00"'
+    EL_RES=$(el_run "$EL/poll")
+    expect_eq "輪詢換一份只改 generatedAt 的 data.js → data-elk-runs 仍是 1" "elk 1" "$(elr '"\(.first) \(.sameRuns)"')"
+    expect_eq "輪詢換一份只改 generatedAt 的 data.js → 每條 .edge 的 d 不變" true "$(elr '.sameD')"
+    expect_eq "輪詢換一份多一個模組的 data.js → data-elk-runs 變成 2、41 模組、53 線" "elk 2 41 53" "$(elr '"\(.layout) \(.runs) \(.modCount) \(.edges)"')"
+    expect_eq "多一個模組重排後 → 六項仍是 0" "0 0 0 0 0 0" "$(elr '.six')"
+
+    el_page "$EL/zoom" elk 'until(ready, function () {
+  var r = $("stage").getBoundingClientRect(), fit = scale();
+  $("stage").dispatchEvent(new WheelEvent("wheel", {deltaY: -600, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true}));
+  var zoomed = scale(), tf = $("world").getAttribute("transform");
+  swap = "data2.js";
+  until(function () { return all("#world .mod").length === 41 && ready(); }, function () {
+    done({zoomedIn: zoomed > fit, keptK: scale() === zoomed, keptT: $("world").getAttribute("transform") === tf});
+  });
+});'
+    el_data D2 "$EL/zoom"; el_data D2 "$EL/zoom" data2.js "$el_new"; EL_RES=$(el_run "$EL/zoom")
+    expect_eq "滾輪放大後換一份多一個模組的 data.js → 重排完縮放倍率與平移不變" "elk 2 true true true" "$(elr '"\(.layout) \(.runs) \(.zoomedIn) \(.keptK) \(.keptT)"')"
+
+    el_inner='(.modules[] | select(.id == "m00")) += {inner: {root: "src/m00", nodes: ["a.js", "b.js"], edges: [[0, 1, 1]], out: [], folded: 0}}'
+    el_page "$EL/inner" slow 'until(function () { return !!document.querySelector("#world .mod"); }, function () {
+  var o = {early: html.dataset.layout || null, earlyMods: all("#world .mod").length};
+  var b = document.querySelector("#world .mod[data-id=m00]").getBoundingClientRect();
+  $("stage").dispatchEvent(new MouseEvent("dblclick", {clientX: b.left + b.width / 2, clientY: b.top + b.height / 2, bubbles: true}));
+  setTimeout(function () {
+    $("pexp").click();
+    o.opened = html.classList.contains("v-inner") && html.dataset.layout === "pending";
+    until(function () { return html.dataset.layout === "elk"; }, function () {
+      setTimeout(function () {
+        o.inner = html.classList.contains("v-inner"); o.nodes = all("#world .nd").length; o.modsWhileInner = all("#world .mod").length;
+        $("cfull").click();
+        o.six = six(edgeCheck());
+        done(o);
+      }, 500);
+    });
+  }, 600);
+});'
+    el_data D2 "$EL/inner" data.js "$el_inner"; EL_RES=$(el_run "$EL/inner")
+    expect_eq "ELK 還沒算完 → data-layout=pending、先畫退路版面" "pending 40" "$(elr '"\(.early) \(.earlyMods)"')"
+    expect_eq "ELK resolve 前展開內部圖 → resolve 之後仍是內部圖" "true true 2 0" "$(elr '"\(.opened) \(.inner) \(.nodes) \(.modsWhileInner)"')"
+    expect_eq "回全圖 → 套用算好的 ELK 版面、不重算" "elk 1 0 0 0 0 0 0" "$(elr '"\(.layout) \(.runs) \(.six)"')"
+
+    el_page "$EL/stale" slow 'until(function () { return !!document.querySelector("#world .mod"); }, function () {
+  swap = "data2.js";
+  setTimeout(function () { var r = edgeCheck(); done({edges: r.edges, six: six(r)}); }, 9000);
+});'
+    el_data D2 "$EL/stale"; el_data D2 "$EL/stale" data2.js "$el_new"; EL_RES=$(el_run "$EL/stale")
+    expect_eq "算到一半資料又變、舊結果比新結果晚到 → 舊的丟掉，畫面是新資料的版面" "elk 2 41 53 0 0 0 0 0 0" "$(elr '"\(.layout) \(.runs) \(.modCount) \(.edges) \(.six)"')"
+
+    el_page "$EL/d1x" elk 'until(ready, function () { done({x: groupBoxes().map(function (g) { return g.label + ":" + g.x; })}); });'
+    el_data D1 "$EL/d1x"; EL_RES=$(el_run "$EL/d1x")
+    expect_eq "D1（web→api→db）→ 群組框左緣 x 由小到大是 web、api、db" "web api db" "$(elr '.x | map(split(":")) | sort_by(.[1] | tonumber) | map(.[0]) | join(" ")')"
+
+    # 階段 5：位置穩定。8 個檔＝框的最大高度（6 列＋「還有 N 個」）
+    el_stable='until(ready, function () {
+  var tall = function () { return mods().filter(function (m) { return m.id === TALL; })[0].h; };
+  var before = ranks(), h = tall();
+  swap = "data2.js";
+  until(function () { return $("title").textContent.slice(-1) === "b" && ready(); }, function () {
+    done({taller: tall() > h, same: before === ranks(), six: six(edgeCheck())});
+  });
+});'
+    for el_case in "D2 m03 6" "D3 m00 6" "D3 m07 8" "D3 m22 6" "D4 m00 8"; do
+        read -r el_set el_mod el_n <<<"$el_case"
+        # D4 不保證交叉 0，只量其他五項
+        el_want="0 0 0 0 0 0"; el_js="$el_stable"
+        [ "$el_set" = D4 ] && el_want="0 0 0 0 0" && el_js=${el_stable/'six: six(edgeCheck())'/'six: [edgeCheck()].map(function (r) { return [r.through, r.edgeOverlap, r.loose, r.modOverlap, r.groupOverlap].join(" "); })[0]'}
+        el_tall=".changes = [range($el_n) as \$i | {module: \"$el_mod\", file: \"src/f\\(\$i).js\", summary: \"改\", added: 1, removed: 0}]"
+        el_page "$EL/stable" elk "$el_js"
+        sed -i "s/^var swap = null,/var TALL = \"$el_mod\", swap = null,/" "$EL/stable/index.html"
+        el_data "$el_set" "$EL/stable" data.js '.changes = []'; el_data "$el_set" "$EL/stable" data2.js "$el_same | $el_tall"; EL_RES=$(el_run "$EL/stable")
+        expect_eq "$el_set 的 $el_mod 改動檔 0→$el_n（框變高）→ 層與同層上下順序不變、六項仍合格" "elk 2 true true $el_want" "$(elr '"\(.layout) \(.runs) \(.taller) \(.same) \(.six)"')"
+    done
+
+    el_page "$EL/order" elk 'until(ready, function () {
+  var gs = groupBoxes().sort(function (a, b) { return Math.abs(a.y - b.y) < 40 ? a.x - b.x : a.y - b.y; });
+  done({order: gs.map(function (g) { return g.label; }).join(" ")});
+});'
+    el_data D1 "$EL/order" data.js '.edges = []'; EL_RES=$(el_run "$EL/order")
+    expect_eq "三個群組之間沒有連線 → 群組框閱讀順序照 data.groups" "web api db" "$(elr '.order')"
+    el_data D2 "$EL/order" data.js '.edges |= map(select((.from | ltrimstr("m") | tonumber) < 7 and (.to | ltrimstr("m") | tonumber) < 7))'; EL_RES=$(el_run "$EL/order")
+    expect_eq "六個群組只有 g0 內部有連線 → 群組框閱讀順序照 data.groups" "g0 g1 g2 g3 g4 g5" "$(elr '.order')"
+
+    # 循環線、箭頭間距、同層間距
+    el_page "$EL/d3" elk 'until(ready, function () {
+  var r = edgeCheck(), b = $("world").getBBox(), ms = mods(), gap = 1e9;
+  var pair = all("#world .edge").filter(function (p) { return /^(m21 m22|m22 m21)$/.test(p.dataset.from + " " + p.dataset.to); });
+  var ends = all("#world .edge[data-to=hub]").map(function (p) { return p.getPointAtLength(p.getTotalLength()); });
+  var min = 1e9, max = 0;
+  ends.forEach(function (a, i) { ends.slice(i + 1).forEach(function (c) { var d = Math.hypot(a.x - c.x, a.y - c.y); min = Math.min(min, d); max = Math.max(max, d); }); });
+  var g = {}; window.OVERVIEW.modules.forEach(function (m) { g[m.id] = m.group; });
+  var gn = function (id) { return g[id]; };
+  ms.forEach(function (a) { ms.forEach(function (c) { if (a !== c && gn(a.id) === gn(c.id) && Math.abs(a.x - c.x) < 1 && c.y >= a.y) gap = Math.min(gap, c.y - a.y - a.h); }); });
+  var full = {w: b.width, h: b.height};
+  var o = {six: six(r), pair: pair.length, both: pair.map(function (p) { return !!p.getAttribute("marker-start") && !!p.getAttribute("marker-end"); }).join(),
+    single: all("#world .edge[marker-start]").length, hubs: ends.length, spread: min >= 12 || max < 0.5, gap: gap};
+  swap = "data2.js";
+  until(function () { return $("title").textContent.slice(-1) === "b" && ready(); }, function () {
+    var n = $("world").getBBox();
+    o.ratio = Math.max(full.w / n.width, full.h / n.height);
+    done(o);
+  });
+});'
+    el_data D3 "$EL/d3"; el_data D3 "$EL/d3" data2.js "$el_same"' | .edges |= map(select(.from != "m34" or .to != "m20"))'
+    EL_RES=$(el_run "$EL/d3")
+    expect_eq "D3（雙向、三角循環、hub）開頁 → 六項都是 0" "0 0 0 0 0 0" "$(elr '.six')"
+    expect_eq "a→b 與 b→a 同時存在 → 只有 1 條線，兩端都有箭頭；其他線沒有起點箭頭" "1 true 1" "$(elr '"\(.pair) \(.both) \(.single)"')"
+    expect_eq "三角循環 → 全圖寬、高各不超過拿掉 c→a 的 1.3 倍" true "$(elr '.ratio <= 1.3')"
+    expect_eq "hub 的 10 條線 → 箭頭端點兩兩 ≥ 12px 或併成一點" "10 true" "$(elr '"\(.hubs) \(.spread)"')"
+    expect_eq "同群組同層的兩個框 → 上下間距 ≥ 36px" true "$(elr '.gap >= 35.9 and .gap < 1000')"
+
+    # 階段 4 審查的 4 點
+    el_page "$EL/keys" slow 'until(function () { return !!document.querySelector("#world .mod"); }, function () {
+  var o = {}, k = scale();
+  key("-", {ctrlKey: true}); key("-", {metaKey: true});
+  o.ctrl = scale() === k;
+  document.querySelector(".tabs button[data-v=now]").click();
+  key("-"); key("+");
+  document.querySelector(".tabs button[data-v=map]").click();
+  until(ready, function () { o.refit = scale() > k + 0.005; done(o); });
+});'
+    el_data D2 "$EL/keys"; EL_RES=$(el_run "$EL/keys")
+    expect_eq "Ctrl／⌘ 加 -、= 不動地圖縮放" true "$(elr '.ctrl')"
+    expect_eq "地圖沒顯示時按 -、+ → ELK 算完照樣自動縮放成全圖" "elk true" "$(elr '"\(.layout) \(.refit)"')"
+
+    el_page "$EL/back" slow 'until(function () { return !!document.querySelector("#world .mod"); }, function () {
+  var c = mid("#world .mod[data-id=m00]"), k = scale();
+  ptr("pointerdown", c[0], c[1]); ptr("pointerup", c[0], c[1]);
+  $("pexp").click();
+  var o = {pending: html.classList.contains("v-inner") && html.dataset.layout === "pending"};
+  until(function () { return html.dataset.layout === "elk"; }, function () {
+    setTimeout(function () { $("cfull").click(); o.refit = scale() > k + 0.005; done(o); }, 300);
+  });
+});'
+    el_data D2 "$EL/back" data.js "$el_inner"; EL_RES=$(el_run "$EL/back")
+    expect_eq "單擊開面板、內部圖開著時算完 → 回全圖自動縮放成全圖" "true true" "$(elr '"\(.pending) \(.refit)"')"
+
+    for el_op in drag focus; do
+        el_page "$EL/$el_op" elk 'until(ready, function () {
+  var c = mid("#stage"), fit = scale(), x0 = pan().x;
+  if (OP === "drag") { ptr("pointerdown", c[0], c[1]); ptr("pointermove", c[0] + 80, c[1] + 40); ptr("pointerup", c[0] + 80, c[1] + 40); }
+  else { var m = mid("#world .mod[data-id=m00]"); $("stage").dispatchEvent(new MouseEvent("dblclick", {clientX: m[0], clientY: m[1], bubbles: true})); }
+  setTimeout(function () {
+    var tf = $("world").getAttribute("transform"), acted = pan().x;
+    swap = "data2.js";
+    until(function () { return all("#world .mod").length === 41 && ready(); }, function () {
+      done({acted: OP === "drag" ? Math.abs(acted - x0 - 80) < 1 : scale() > fit, kept: $("world").getAttribute("transform") === tf});
+    });
+  }, 800);
+});'
+        sed -i "s/^var swap = null,/var OP = \"$el_op\", swap = null,/" "$EL/$el_op/index.html"
+        el_data D2 "$EL/$el_op"; el_data D2 "$EL/$el_op" data2.js "$el_new"; EL_RES=$(el_run "$EL/$el_op")
+        expect_eq "$el_op 之後換一份多一個模組的 data.js → 重排完平移縮放不變" "elk 2 true true" "$(elr '"\(.layout) \(.runs) \(.acted) \(.kept)"')"
+    done
+
+    el_page "$EL/hold" slow 'until(function () { return !!document.querySelector("#world .mod"); }, function () {
+  var c = mid("#stage");
+  ptr("pointerdown", c[0], c[1]);
+  until(ready, function () {
+    var a = pan(), k = scale();
+    ptr("pointermove", c[0] + 100, c[1]);
+    var b = pan(); ptr("pointerup", c[0] + 100, c[1]);
+    done({dx: Math.round(b.x - a.x), dy: Math.round(b.y - a.y), sameK: scale() === k});
+  });
+});'
+    el_data D2 "$EL/hold"; EL_RES=$(el_run "$EL/hold")
+    expect_eq "按住滑鼠時 ELK 算完、接著拖 100px → 只平移 100px，畫面不跳" "100 0 true" "$(elr '"\(.dx) \(.dy) \(.sameK)"')"
+
+    # 第一次算好之後資料多了模組／群組：重算期間舊模組不動
+    el_grow='until(function () { return html.dataset.layout === "elk"; }, function () {
+  var at = function () { var o = {}; mods().forEach(function (m) { o[m.id] = m.x + "," + m.y; }); return o; };
+  var before = at();
+  swap = "data2.js";
+  until(function () { return $("title").textContent.slice(-1) === "b"; }, function () {
+    var now = at(), r = edgeCheck();
+    done({pending: html.dataset.layout, added: all("#world .mod").length, edges: r.edges, overlap: r.modOverlap,
+      same: Object.keys(before).every(function (id) { return before[id] === now[id]; })});
+  });
+});'
+    el_page "$EL/keep" slow "$el_grow"
+    el_data D2 "$EL/keep" data.js '.changes = []'; el_data D2 "$EL/keep" data2.js "$el_same | .changes = [range(6) as \$i | {module: \"m00\", file: \"src/f\\(\$i).js\", summary: \"改\", added: 1, removed: 0}]"; EL_RES=$(el_run "$EL/keep")
+    expect_eq "框變高、重算期間 → 沿用上一版座標，框不互相重疊" "pending 40 0 true" "$(elr '"\(.pending) \(.added) \(.overlap) \(.same)"')"
+    el_group='.groups += [{id: "g6", label: "g6"}] | .modules += [{id: "n0", name: "n0", group: "g6", status: "todo", tasks: [], paths: []}, {id: "n1", name: "n1", group: "g6", status: "todo", tasks: [], paths: []}] | .edges += [{from: "n0", to: "n1"}, {from: "m00", to: "n0"}]'
+    el_page "$EL/grow" slow "$el_grow"
+    el_data D2 "$EL/grow"; el_data D2 "$EL/grow" data2.js "$el_new"; EL_RES=$(el_run "$EL/grow")
+    expect_eq "多一個模組、重算期間 → 舊模組座標不變、新模組已出現且不疊到別的框" "pending 41 53 0 true" "$(elr '"\(.pending) \(.added) \(.edges) \(.overlap) \(.same)"')"
+    el_data D2 "$EL/grow" data2.js "$el_group | $el_same"; EL_RES=$(el_run "$EL/grow")
+    expect_eq "多一個群組、重算期間 → 舊模組座標不變、新模組已出現且不疊到別的框" "pending 42 54 0 true" "$(elr '"\(.pending) \(.added) \(.edges) \(.overlap) \(.same)"')"
+
+    el_page "$EL/later" reject2 'until(function () { return html.dataset.layout === "elk"; }, function () {
+  swap = "data2.js";
+  until(function () { return html.dataset.layout === "fallback"; }, function () {
+    var b = mid("#world .mod[data-id=m40]");
+    ptr("pointerdown", b[0], b[1]); ptr("pointerup", b[0], b[1]);
+    done({sel: all("#world .mod.sel").map(function (e) { return e.dataset.id; }).join()});
+  });
+});'
+    el_data D2 "$EL/later"; el_data D2 "$EL/later" data2.js "$el_new"; EL_RES=$(el_run "$EL/later")
+    expect_eq "有上一版版面、這次 ELK reject → 走退路畫出新模組，點得到" "fallback 41 m40 0" "$(elr '"\(.layout) \(.modCount) \(.sel) \(.errs)"')"
+else
+    printf '  \033[90mℹ\033[0m 沒有 chrome，略過地圖排版的畫面測試（不計入通過數）\n'
 fi
 
 # =========================================================================
