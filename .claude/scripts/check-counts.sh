@@ -318,7 +318,7 @@ done
 # 判準：`taskmaster-data/` 底下 `.` 開頭的檔案都是 hook 寫的
 # 「單一 session／單一 worktree 私有」旗標（`.current-task-mode`、`.ui-catalog-refreshed` …）。
 # 被 git 追蹤會有兩個後果：hook 每次寫入就讓工作區莫名變髒；而且它會被
-# copy-template 帶到新專案，讓「超過 N 天沒更新」這類判斷從模板作者的日期起算。
+# clone 模板的人一起拿到，讓「超過 N 天沒更新」這類判斷從模板作者的日期起算。
 # 實際發生過：`.ui-catalog-refreshed` 漏在 .gitignore 的清單外，被 commit 進版控。
 if git rev-parse --git-dir >/dev/null 2>&1; then
     CHECKED=$((CHECKED + 1))

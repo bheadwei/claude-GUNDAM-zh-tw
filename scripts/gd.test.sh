@@ -2,7 +2,7 @@
 # gd.test.sh — scripts/gd.sh 的測試
 #
 # 全部在 mktemp -d 的沙箱裡：假模板 repo、本機 bare repo 當 origin、假家目錄，
-# gd-engine.sh／gd-setup.sh 是只記錄收到什麼的假版本。不連網。
+# gd-engine.sh／gd-setup.sh 是只記錄收到什麼的假版本。最後一組例外，用這個 checkout 已 commit 的內容真的裝。不連網。
 #
 # 用法：bash scripts/gd.test.sh
 # 退出碼：0 = 全過，1 = 有失敗
@@ -339,6 +339,42 @@ check "別人的 gd 不算裝過" 'printf "%s" "$OUT" | grep -qF -- "$HINT"'
 printf '#!/usr/bin/env bash\n# gd-launcher-v1\n' >"$HOME/.local/bin/mygd"
 run "$PROJ"
 check "有含 gd-launcher-v1 的啟動檔（任何名稱）→ 不提醒" '[ "$RC" -eq 0 ] && ! printf "%s" "$OUT" | grep -qF -- "$HINT"'
+
+echo "▶ 11. 用真的模板內容裝到空資料夾與既有專案"
+# 假家目錄蓋掉了使用者的 safe.directory
+git config --global safe.directory '*'
+REAL="$(git -C "$REPO" rev-parse HEAD)"
+RT="$T/tmp [1]"; mkdir "$RT"
+install() {
+    OUT="$(cd "$T/elsewhere" && TMPDIR="$RT" GD_REF="$REAL" "$BASH" "$SCRIPT" "$1" --yes --offline 2>&1 </dev/null)"; RC=$?
+}
+has_template() {
+    [ -f "$1/.claude/scripts/check-counts.sh" ] && [ -f "$1/.claude/scripts/context-gc.sh" ] \
+        && [ -f "$1/.claude/ui/_licenses/voltagent-awesome-design-md.txt" ] && [ -f "$1/.gitattributes" ]
+}
+P="$T/真 新"
+install "$P"
+check "新專案 → 裝好，.claude/scripts/ 與 _licenses/ 都在" '[ "$RC" -eq 0 ] && has_template "$P"'
+# .vscode/ 要有 jq 才會建
+check "根目錄只有這幾項：沒有 scripts/、tools/、CLAUDE.md、CLAUDE_TEMPLATE.md、.mcp.json 範本" '[ "$(ls -A "$P" | grep -vx .vscode | LC_ALL=C sort | tr "\n" " ")" = ".claude .gitattributes .gitignore .worktreeinclude " ]'
+check "沒有 scripts/sync-ui-sources.sh（session-start.sh 靠它判斷是不是模板 repo）" '[ -f "$REPO/scripts/sync-ui-sources.sh" ] && [ -d "$P/.claude" ] && [ ! -e "$P/scripts/sync-ui-sources.sh" ]'
+check "暫存資料夾的路徑有空白與中括號 → 照樣完成，不留東西" '[ "$RC" -eq 0 ] && [ -z "$(ls -A "$RT")" ]'
+
+P="$T/真 舊"; gitq init "$P"
+for f in .env .env.local .mcp.json CLAUDE.md README.md LICENSE .vscode/launch.json .idea/a.xml \
+    node_modules/a.js src/node_modules/b.js .venv/x __pycache__/x.pyc src/old.bak src/tmp/a.txt \
+    workshop/a.txt .github/workflows/template-ci.yml scripts/mine.sh scripts/check-counts.sh pic/a.png tools/t.sh design/README.md \
+    .claude/taskmaster-data/wbs.md .claude/sessions/s.md .claude/qa-history/q.md .claude/logs/l.log \
+    .claude/context/quality/mine.md .claude/coordination/handoffs/h.md .claude/hooks/tests/mine.sh .claude/tests/mine.sh; do
+    mkdir -p "$(dirname "$P/$f")"; echo "專案的 $f" >"$P/$f"
+done
+sums() { (cd "$P" && find . -type f -exec cksum {} + | LC_ALL=C sort); }
+sums >"$T/sums-before"
+install "$P"
+sums >"$T/sums-after"
+check "既有專案 → 裝好" '[ "$RC" -eq 0 ] && has_template "$P"'
+check "專案原有的檔（含 .env、.git/、跟模板同名的）全部還在，內容不變" '[ -s "$T/sums-before" ] && [ -z "$(LC_ALL=C comm -23 "$T/sums-before" "$T/sums-after")" ]'
+check "scripts/ 只有專案自己的，沒有 CLAUDE_TEMPLATE.md 與 .mcp.json 範本" '[ "$(ls -A "$P/scripts" | LC_ALL=C sort | tr "\n" " ")" = "check-counts.sh mine.sh " ] && ! ls -A "$P" | grep -qE "^(CLAUDE_TEMPLATE\.md|\.mcp\.json\..*)$"'
 
 echo
 echo "通過 $PASS／失敗 $FAIL／略過 $SKIP"

@@ -1,9 +1,9 @@
-# vscode-live-server.sh — 讓 Live Server 忽略專案地圖資料夾（copy-template.sh、update-template.sh 共用，用 source 載入）
+# vscode-live-server.sh — 讓 Live Server 忽略專案地圖資料夾（gd-extras.sh 用 source 載入）
 #
 # 專案地圖的資料每幾秒更新一次，Live Server 會整頁重載、畫面一直閃。
 # `liveServer.settings.ignoreFiles` 一設就整個蓋掉預設值，所以新建與補鍵時要帶上預設值
 # （預設值來源：https://ritwickdey.github.io/vscode-live-server/docs/settings.html）。
-# 讀不懂的檔（註解、尾逗號）或沒有 jq：一個 byte 都不動，只印手動那行。copy／update 的 .ps1 要一致
+# 讀不懂的檔（註解、尾逗號）或沒有 jq：一個 byte 都不動，只印手動那行
 
 LIVE_SERVER_GLOB='.claude/taskmaster-data/overview/**'
 LIVE_SERVER_DEFAULTS='[".vscode/**","**/*.scss","**/*.sass"]'
