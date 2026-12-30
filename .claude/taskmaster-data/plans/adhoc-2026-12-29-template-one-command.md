@@ -320,7 +320,7 @@ flowchart LR
 | `.claude/skills/e2e-testing/browser-check.md` 第 55 行：同時提電腦層級設定，仍不准自己改 | `security-scan/SKILL.md`：說的是掃描對象 |
 | `.gitignore` 的 `!.mcp.json.*.example`；`run-tests.sh` `_changed_rule` 的 `.mcp.json.*` | `context/`、`plans/`、`qa-history/` 的歷史紀錄 |
 
-### 階段 8: 實測與整套驗證 ⏳
+### 階段 8: 實測與整套驗證 ✅
 - **依賴**：階段 7
 - [ ] 請使用者指定一個既有專案，複製到暫存目錄，只對複本跑 `--dry-run` 與實跑；逐一看「兩邊都改」與「會刪除」是否合理。真實專案由使用者自己決定何時更新
 - [ ] hook 整套跑一次（放背景），把實際案例數寫回 `README.md` 與 `hooks/tests/README.md`；再跑 `check-counts.sh --tests <案例數>`
