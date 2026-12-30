@@ -3627,7 +3627,7 @@ expect_contains "被問的原因寫進 hooks.log" "delete gate [project] ask" "$
 rm -rf "$DSP" "$DSO"   # 留在沙箱會被專案地圖那節當成模組
 
 # =========================================================================
-section "overview.sh — 專案地圖"
+section "overview.sh — 專案地圖：背景模式、模組狀態、架構解析、兩份產出"
 # =========================================================================
 # 產生器在沙箱裡跑：把 overview.sh 與畫面原檔複製進沙箱的 .claude（post-write 找的是
 # $MAIN_CLAUDE/scripts/overview.sh，而沙箱就是主 checkout），改原檔的測試才不會碰到真的範本。
@@ -3723,7 +3723,8 @@ expect_eq "版面依 5.1 群組排欄（web／api／db 各一欄）" "0 1 2" "$(
 
 # ---- mermaid 開頭的 frontmatter
 ov_groups=$(ovq '[.modules[] | "\(.id)=\(.group)"] | join(" ")')
-OV_ARCH_GRAPH=$'---\nconfig:\n  layout: elk\n---\nflowchart LR' ov_arch; ov
+OV_ARCH_GRAPH=$'---\nconfig:\n  layout: elk\n---\nflowchart LR' ov_arch '    web --- db'; ov
+expect_eq "frontmatter 之後的 web --- db 仍是一條連線" 1 "$(ovq '[.edges[] | select(.from == "web" and .to == "db")] | length')"
 expect_eq "5.1 開頭有 frontmatter → 分組與拿掉時相同" "$ov_groups" "$(ovq '[.modules[] | "\(.id)=\(.group)"] | join(" ")')"
 expect_eq "5.1 開頭有 frontmatter → 沒有模組是 _ungrouped" "3 0" "$(ovq '"\(.modules | length) \([.modules[] | select(.group == "_ungrouped")] | length)"')"
 OV_ARCH_GRAPH=$'%%{init: {"layout": "elk"}}%%\nflowchart LR' ov_arch; ov
@@ -3731,18 +3732,13 @@ expect_eq "5.1 第一行是 %%{init}%% → 分組相同" "$ov_groups" "$(ovq '[.
 OV_ARCH_GRAPH=$'---\nconfig:\n  layout: elk\nflowchart LR' ov_arch; ov; rc=$?
 expect_eq "frontmatter 沒有收尾 → exit 0、該區塊不當容器圖" "0 1" \
     "$rc $(ovq '[.notices[] | select(.text | test("沒有可解析的容器圖"))] | length')"
-OV_ARCH_GRAPH=$'---\nconfig:\n  layout: elk\n---\nflowchart LR' ov_arch '    web --- db'; ov
-expect_eq "frontmatter 之後的 web --- db 仍是一條連線" 1 "$(ovq '[.edges[] | select(.from == "web" and .to == "db")] | length')"
 ov_arch
 
-ov_wbs "1.1|api|✅ 11-01" "1.2|api|🔄 進行中"; ov
+# 三個模組的狀態互不影響（燈號只看自己那一欄的任務）→ 一份 WBS 產一次
+ov_wbs "1.1|api|✅ 11-01" "1.2|api|🔄 進行中" "1.3|db|🚫 阻塞" "2.1|web|✅ 11-01" "2.2|web|⏭️ 跳過"; ov
 expect_eq "api 有 ✅ 與 🔄 → wip" wip "$(ovq '.modules[] | select(.id == "api") | .status')"
-
-ov_wbs "1.1|api|✅ 11-01" "1.3|db|🚫 阻塞"; ov
 expect_eq       "db 只有 🚫 → issue"          issue "$(ovq '.modules[] | select(.id == "db") | .status')"
 expect_contains "issue 的 statusReason 含 1.3" "1.3"  "$(ovq '.modules[] | select(.id == "db") | .statusReason')"
-
-ov_wbs "2.1|web|✅ 11-01" "2.2|web|⏭️ 跳過"; ov
 expect_eq "全 ✅／⏭️（至少一個 ✅）→ done" done "$(ovq '.modules[] | select(.id == "web") | .status')"
 
 OV_NOCOL=1 ov_wbs "1.1||✅ 11-01" "1.2||⏳ 待處理"; ov; rc=$?
@@ -3788,30 +3784,32 @@ ov
 [ ! -e "$OVO/.last-error" ] && ok "下一次成功 → .last-error 被清掉" || ng "下一次成功 → .last-error 被清掉" "沒有 .last-error" "還在"
 expect_eq "下一次成功 → data.js 反映新輸入" issue "$(ovq '.modules[] | select(.id == "web") | .status')"
 
+# =========================================================================
+section "overview.sh — 專案地圖：範本複製、data.js 快取、畫面重畫、鎖"
+# =========================================================================
+ov_reset; ov_proj; ov_arch; ov_wbs "1.1|api|✅ 11-01"; ov
 cmp -s "$OV_TPL" "$OVO/index.html" && ok "overview/index.html 與畫面原檔相同" \
     || ng "overview/index.html 與畫面原檔相同" "cmp 相同" "不同或不存在"
-echo "<!-- v2 -->" >> "$SANDBOX/.claude/templates/overview/index.html"; ov
-cmp -s "$SANDBOX/.claude/templates/overview/index.html" "$OVO/index.html" && ok "畫面原檔改了 → 下一次被覆蓋成新版" \
-    || ng "畫面原檔改了 → 下一次被覆蓋成新版" "cmp 相同" "仍是舊版"
-touch -d '2000-01-01' "$OVO/index.html"; touch -d '2010-01-01' "$SANDBOX/.claude/templates/overview/index.html"; ov
-[ "$OVO/index.html" -nt "$SANDBOX/.claude/templates/overview/index.html" ] && ok "畫面原檔內容沒變、只有時間較新 → index.html 仍更新時間（開 session 才不會每次重產）" \
-    || ng "畫面原檔內容沒變、只有時間較新 → index.html 仍更新時間" "index.html 比原檔新" "仍比原檔舊"
-expect_contains "--print-path 印出 file:// 路徑" "taskmaster-data/overview/index.html" \
-    "$(bash "$SANDBOX/.claude/scripts/overview.sh" --print-path "$SANDBOX" 2>/dev/null)"
-
 OVT="$SANDBOX/.claude/templates/overview"
 cmp -s "$OVT/elk.bundled.js" "$OVO/elk.bundled.js" && ok "overview/elk.bundled.js 與範本相同" \
     || ng "overview/elk.bundled.js 與範本相同" "cmp 相同" "不同或不存在"
-touch -d '2000-01-01' "$OVO/elk.bundled.js"; ov
+# 畫面原檔與 ELK 各自比對、互不影響：「內容沒變」同一次跑驗完，「內容改了」再同一次跑驗完
+touch -d '2000-01-01' "$OVO/index.html" "$OVO/elk.bundled.js"; touch -d '2010-01-01' "$OVT/index.html"; ov
+[ "$OVO/index.html" -nt "$OVT/index.html" ] && ok "畫面原檔內容沒變、只有時間較新 → index.html 仍更新時間（開 session 才不會每次重產）" \
+    || ng "畫面原檔內容沒變、只有時間較新 → index.html 仍更新時間" "index.html 比原檔新" "仍比原檔舊"
 expect_eq "ELK 範本沒變 → 再跑一次不動、不 touch（mtime 仍是 2000-01-01）" 2000-01-01 "$(date -r "$OVO/elk.bundled.js" +%F 2>/dev/null)"
-echo "// v2" >> "$OVT/elk.bundled.js"; ov
+echo "<!-- v2 -->" >> "$OVT/index.html"; echo "// v2" >> "$OVT/elk.bundled.js"; ov
+cmp -s "$OVT/index.html" "$OVO/index.html" && ok "畫面原檔改了 → 下一次被覆蓋成新版" \
+    || ng "畫面原檔改了 → 下一次被覆蓋成新版" "cmp 相同" "仍是舊版"
 cmp -s "$OVT/elk.bundled.js" "$OVO/elk.bundled.js" && ok "ELK 範本改了 → 下一次被覆蓋成新版" \
     || ng "ELK 範本改了 → 下一次被覆蓋成新版" "cmp 相同" "不同或不存在"
+expect_contains "--print-path 印出 file:// 路徑" "taskmaster-data/overview/index.html" \
+    "$(bash "$SANDBOX/.claude/scripts/overview.sh" --print-path "$SANDBOX" 2>/dev/null)"
 rm -f "$OVT/elk.bundled.js" "$OVO/elk.bundled.js" "$OVO/index.html" "$OVO/data.js"
 ov; rc=$?
 expect_eq "範本目錄沒有 elk.bundled.js → exit 0、照常產出 index.html 與 data.js、輸出沒有 elk" "0 1 1 0" \
     "$rc $([ -f "$OVO/index.html" ] && echo 1 || echo 0) $([ -f "$OVO/data.js" ] && echo 1 || echo 0) $([ -e "$OVO/elk.bundled.js" ] && echo 1 || echo 0)"
-cp "$OV_ELK" "$OVT/elk.bundled.js"; ov
+cp "$OV_ELK" "$OVT/elk.bundled.js"
 # data.js 內容沒變就不重寫（畫面輪詢靠它判斷要不要重畫）；易變欄位 generatedAt、scan.ms、scan.cached 不算內容
 ov_wbs "1.1|api|✅ 11-01"; ov
 touch -d '2000-01-01' "$OVO/data.js"; cp "$OVO/data.js" "$OVO/ov-js1.keep"
@@ -3893,6 +3891,9 @@ rm -f "$OVO/data.js" "$OVO/.dirty"; mkdir -p "$OVO/.lock"; date +%s > "$OVO/.loc
     || ng "鎖還新 → 讓位、留下 .dirty" "沒有 data.js、有 .dirty" "$(ls -a "$OVO")"
 rm -rf "$OVO/.lock"
 
+# =========================================================================
+section "overview.sh — 專案地圖：架構草稿、5.1 與 5.5 不一致"
+# =========================================================================
 ov_reset; ov_proj; OV_ARCH_HEAD='<!-- overview: draft -->' ov_arch; ov_wbs
 mkdir -p "$SANDBOX/src/web"; echo 'export const a = 1' > "$SANDBOX/src/web/a.ts"; echo 'export const b = 2' > "$SANDBOX/src/web/b.ts"
 ov
@@ -3904,17 +3905,19 @@ rm -rf "$SANDBOX/src"
 expect_contains "架構草稿 → notices 為「架構草稿待確認」" "架構草稿待確認" "$(ovq '[.notices[].text] | join("\n")')"
 
 ov_reset; ov_proj; ov_wbs
-ov_arch "    api --> cache[(快取)]" '| search | 搜尋 | `src/search/**` | — | 搜尋 | — | — |'
+ov_arch $'    api --> cache[(快取)]\n    mq -- 讀取 --> db' '| search | 搜尋 | `src/search/**` | — | 搜尋 | — | — |'
 ov
 expect_eq       "5.1 有、5.5 沒有的節點照畫並標成未宣告" false "$(ovq '.modules[] | select(.id == "cache") | .declared')"
 expect_contains "5.1 有、5.5 沒有 → notices 列出"        "cache" "$(ovq '[.notices[].text] | join("\n")')"
 expect_eq       "5.5 有、5.1 沒有 → 放進未分組"          _ungrouped "$(ovq '.modules[] | select(.id == "search") | .group')"
 expect_eq       "未分組群組存在且標為「未分組」"          未分組 "$(ovq '.groups[] | select(.id == "_ungrouped") | .label')"
 
-ov_reset; ov_proj; ov_wbs; ov_arch "    cache -- 讀取 --> db"; ov
-expect_eq "「a -- 文字 --> b」畫成連線，文字不會變成節點名稱" "1 cache" \
-    "$(ovq '"\([.edges[] | select(.from == "cache" and .to == "db")] | length) \(.modules[] | select(.id == "cache") | .name)"')"
+expect_eq "「a -- 文字 --> b」畫成連線，文字不會變成節點名稱" "1 mq" \
+    "$(ovq '"\([.edges[] | select(.from == "mq" and .to == "db")] | length) \(.modules[] | select(.id == "mq") | .name)"')"
 
+# =========================================================================
+section "overview.sh — 專案地圖：post-write 觸發、節流、worktree"
+# =========================================================================
 # post-write 觸發段（OVERVIEW_SYNC=1 讓它前景跑，才能斷言）
 ov_reset; ov_proj; ov_arch; ov_wbs
 out=$(run post-write.sh "$(w "$SANDBOX/.claude/taskmaster-data/plans/1.2-x.md")" OVERVIEW_SYNC=1)
@@ -4006,6 +4009,9 @@ expect_contains "主 checkout 路徑含中文與空格 → --print-path 保留�
 ( cd "$OVCJK" && git worktree remove --force "$OVCJKWT" ) >/dev/null 2>&1
 rm -rf "$SANDBOX/中文 目錄"
 
+# =========================================================================
+section "overview.sh — 專案地圖：任務圖的部件狀態、帳本、--actual"
+# =========================================================================
 # ---- 任務圖（階段 4）
 # 獨立的假專案、每個案例重開 repo（沙箱根目錄有別節留下的檔，會混進「計畫外」）。
 # 路徑刻意含中文與空格：jq 讀中文絕對路徑會失敗（context/learned/2026-11-04-jq-windows-non-ascii-path.md）。
@@ -4181,6 +4187,9 @@ tg_bad_markers "兩組區塊" '<!-- overview:actual:start -->' 'a' '<!-- overvie
     '<!-- overview:actual:start -->' 'b' '<!-- overview:actual:end -->'
 tg_bad_markers "end 在 start 前" '<!-- overview:actual:end -->' '中間' '<!-- overview:actual:start -->'
 
+# =========================================================================
+section "overview.sh — 專案地圖：本次任務、worktree 疊層、已歸檔"
+# =========================================================================
 tg_reset; tg_plan 1.2-x.md ⏳ ⏳; echo 1.2 > "$TGD/.current-task"; tg_ov
 expect_eq "主 checkout 的 .current-task 是 1.2 → 任務 1.2 的模組 current:true" true "$(tgq '.modules[] | select(.id == "api") | .current')"
 rm -f "$TGD/.current-task"
@@ -4284,6 +4293,9 @@ expect_eq "wbs-archive 舊節無模組欄不報錯；api 已歸檔完成 3（0.9
     "ok 3 1 4" "$([ -e "$TGO/.last-error" ] && echo err || echo ok) $(tgq '"\(.modules[] | select(.id == "api") | .counts.archivedDone) \(.archived.unmapped) \(.archived.done)"')"
 expect_contains "overview.md 說明已歸檔任務有幾個沒標模組" "1 個沒有標模組" "$(cat "$TGO/overview.md" 2>/dev/null)"
 
+# =========================================================================
+section "overview.sh — 專案地圖：大量改動的彙總與 data.js 大小上限"
+# =========================================================================
 # 改動超過 200 個：plan 與地圖都只列前 200（依檔名排序），其餘依第一層目錄彙總
 tg_reset; tg_plan 1.2-x.md 🔄 ⏳; echo 1.2 > "$TGD/.current-task"; mkdir -p "$TG/lib" "$TG/src/gen"
 for i in $(seq 1 100); do echo x > "$TG/lib/l$i.ts"; done
@@ -4303,6 +4315,9 @@ expect_eq "超過上限、另有非本次 plan → 放得下、本次 plan 明�
     "$([ "$(wc -c < "$TGO/data.js")" -le 40000 ] && echo 1 || echo 0) $(tgp '.changes | length') $(tgp '.changes | length' 1.3-y.md) $(tgq '[.notices[].level] | any(. == "warn")')"
 rm -f "$TGD/plans/1.3-y.md" "$TGD/.current-task"
 
+# =========================================================================
+section "overview.sh — 專案地圖：300 任務的大量資料"
+# =========================================================================
 # 提案階段 5 驗收 1 的量級：300 個任務、20 份 plan、每份 500 個改動
 tg_reset
 OV_ROWS=(); for i in $(seq 1 300); do OV_ROWS+=("9.$i|api|⏳ 待處理"); done
@@ -4320,6 +4335,9 @@ expect_eq "縮到非本次 plan 變 stub → stub 仍帶 changesFrom（不會在
 expect_eq "縮到非本次 plan 變 stub → stub 仍帶 plannedModules" "true true" \
     "$(tgq '[.plans[] | select(.stub)] | "\(length > 0) \(all(.plannedModules | type == "array"))"')"
 
+# =========================================================================
+section "overview.sh — 專案地圖：沒有 jq、--print-path 的提示"
+# =========================================================================
 # 沒有 jq：PATH 拿掉 jq 所在的目錄。jq 跟 bash 同一個目錄（Linux 的 /usr/bin）時，
 # 改放一個除了 jq 以外全部 symlink 過去的目錄頂替
 # 每個含 jq 的目錄各做一個複本：jq 同時在 ~/.local/bin 與 /usr/bin 時，共用一個複本會讓 /usr/bin 的 bash、sed 一起消失
@@ -4365,6 +4383,9 @@ printf '{"name":"x","mode":"demo"}\n' > "$TGD/project.json"
 expect_eq "--print-path：demo 沒有架構是正常的 → 不提示" 0 "$(tg_pp | grep -c '^提示：')"
 rm -rf "$SANDBOX/任務 圖"
 
+# =========================================================================
+section "overview.sh — 專案地圖：開 session 補產"
+# =========================================================================
 # 舊專案 update-template 之後還沒寫過 wbs／plan：開 session 就補產，使用者不用手動做任何事
 ov_reset; ov_proj; ov_arch; ov_wbs "1.1|api|✅ 11-01"
 out=$(run session-start.sh '{}' OVERVIEW_SYNC=1)
