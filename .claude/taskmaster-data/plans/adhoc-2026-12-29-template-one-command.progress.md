@@ -78,3 +78,10 @@
 - 2026-12-30 10:31 Ruling: 保留 CI 的 PowerShell 語法 job — `tools/…/raise-window.ps1` 還在 — 沒有代價
 - 2026-12-30 10:31 Ruling: 模板 `.gitignore` 列了三個短命狀態檔的檢查移到 gd-extras.test.sh — 刪舊案例會少掉這項驗證 — 多一個案例
 - 2026-12-30 10:31 派工 implementer（opus，worktree 隔離）｜BASE=下一個 docs commit
+- 2026-12-30 10:45 回報 DONE_WITH_CONCERNS｜commit=d388257，合併=b9cc48d｜說明文字（主模型）=61d374e｜舊案例逐條對照，仍適用的都有 gd 案例
+- 2026-12-30 10:45 合併後快檢：gd 83、gd-engine 165（略過 1）、gd-extras 74、gd-setup 101（略過 1）、sync-ui-sources 62、hook 三節 90，失敗 0；check-counts 732 項一致
+- 2026-12-30 10:45 觀察：gd.test 的 Ctrl-C 案例在背景跑曾紅過兩次（實作者回報），前景都過；CI 是前景跑，不改
+
+## 階段 7: 移除 .mcp.json 範本
+- 2026-12-30 10:45 主模型實作｜commit=5fcbca7、4c99c7a｜範本只有占位文字，沒有真的金鑰
+- 2026-12-30 10:45 派工 code-quality-specialist（opus、隔離）審階段 6、7｜範圍=a537772..4c99c7a
