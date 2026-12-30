@@ -806,6 +806,13 @@ P="$T/e2e2"; install "$V1" "$P"; lock "$V1" "$P"
 OUT="$(cd "$T" && printf 'y\n' | TMPDIR="$T/tmp" GD_REF="$VE" GD_TEMPLATE="$TPL" "$BASH" "$REPO/scripts/gd.sh" "$P" 2>&1)"; RC=$?
 check "回答 y → 更新完成" '[ "$RC" -eq 0 ] && is "$P/.claude/agents/both.md" "both v5" && grep -q "^commit $VE$" "$P/.claude/template.lock"'
 
+# git archive 的檔案時間是 commit 時間；session-start.sh 靠畫面原檔比產物新來決定要不要重產地圖
+OLD_DATE="$(GIT_COMMITTER_DATE='2020-01-01T00:00:00Z' git -C "$TPL" commit-tree "$VE^{tree}" -p "$VE" -m old-date)"
+P="$T/mtime"; install "$V1" "$P"; lock "$V1" "$P"
+touch -t 202101010000 "$T/made-2021"
+OUT="$(cd "$T" && TMPDIR="$T/tmp" GD_REF="$OLD_DATE" GD_TEMPLATE="$TPL" "$BASH" "$REPO/scripts/gd.sh" "$P" --yes 2>&1 </dev/null)"; RC=$?
+check "寫入的檔用安裝當下的時間，不是 commit 的時間" '[ "$RC" -eq 0 ] && is "$P/.claude/agents/both.md" "both v5" && [ "$P/.claude/agents/both.md" -nt "$T/made-2021" ]'
+
 echo
 echo "通過 $PASS／失敗 $FAIL／略過 $SKIP"
 [ "$FAIL" -eq 0 ]

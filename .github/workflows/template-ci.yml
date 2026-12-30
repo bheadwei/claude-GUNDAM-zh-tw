@@ -256,11 +256,11 @@ jobs:
                    .claude/taskmaster-data/.doc-impact \
                    .claude/taskmaster-data/timelog.jsonl ; do : > "$f"; done
           # 秘密 → 該忽略；範本 → 該進版控
-          for f in .env .env.production .env.local; do : > "$f"; done
+          for f in .env .env.production .env.local .mcp.json; do : > "$f"; done
           : > .env.example
           git add -A
           want_tracked=".claude/taskmaster-data/wbs.md .claude/taskmaster-data/plans/2.1-x.md .claude/sessions/s.md .env.example"
-          want_ignored=".claude/taskmaster-data/.current-task-mode .claude/taskmaster-data/.doc-impact .claude/taskmaster-data/timelog.jsonl .env .env.production .env.local"
+          want_ignored=".claude/taskmaster-data/.current-task-mode .claude/taskmaster-data/.doc-impact .claude/taskmaster-data/timelog.jsonl .env .env.production .env.local .mcp.json"
           for f in $want_tracked; do
             git ls-files --error-unmatch "$f" >/dev/null 2>&1 \
               || { echo "✗ 應進版控卻沒有：$f"; exit 1; }

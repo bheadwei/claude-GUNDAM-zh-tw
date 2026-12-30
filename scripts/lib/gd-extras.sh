@@ -13,7 +13,7 @@ docs/17_frontend_information_architecture.md docs/frontend-information-architect
 
 # 模板 .gitignore 裡只跟模板 repo 自己有關的行
 # shellcheck disable=SC2016
-AWK_TEMPLATE_ONLY='function template_only(line) { return line ~ /^(\.claude\/tests\/|!\.mcp\.json\.|pic\/$|workshop\/$)/ }'
+AWK_TEMPLATE_ONLY='function template_only(line) { return line ~ /^(\.claude\/tests\/|pic\/$|workshop\/$)/ }'
 
 # 一段的規則全被拿掉時，連同它的說明一起拿掉
 project_ignore() {

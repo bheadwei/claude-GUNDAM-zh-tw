@@ -233,7 +233,7 @@ mkdir "$WORK/src" "$WORK/tmp"
 
 # Windows 的 autocrlf 會讓 archive 輸出 CRLF
 git -C "$TEMPLATE" -c core.autocrlf=false -c core.eol=lf archive --format=tar "$COMMIT" \
-    | tar -xf - -C "$WORK/src"
+    | tar -xmf - -C "$WORK/src"
 
 if [ "$SETUP" = 1 ]; then CHILD=gd-setup.sh; else CHILD=gd-engine.sh; fi
 CHILD="$WORK/src/scripts/lib/$CHILD"

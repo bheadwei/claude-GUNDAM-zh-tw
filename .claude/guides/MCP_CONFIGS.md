@@ -44,7 +44,7 @@ claude mcp add --scope user <名稱> -- npx -y <套件>
 claude mcp add --scope user <名稱> -- cmd /c npx -y <套件>
 ```
 
-需要金鑰時加 `-e <變數名>=<金鑰>`，放在 `--` 前面。這樣金鑰會留在 shell 的歷史紀錄；
+需要金鑰時加 `-e <變數名>=<金鑰>`，放在 `<名稱>` 後面、`--` 前面（放在名稱前面會報錯）。這樣金鑰會留在 shell 的歷史紀錄；
 不想留就改用 `claude mcp add-json --scope user <名稱> -`，設定從標準輸入傳。
 
 只想給某個專案用：把 `--scope user` 換成 `--scope local`。

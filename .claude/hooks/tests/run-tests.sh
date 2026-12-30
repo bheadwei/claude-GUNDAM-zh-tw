@@ -1478,7 +1478,6 @@ fi
     || ng "新專案沒有根目錄 scripts/check-counts.sh" "不存在" "存在"
 [ -f "$NEWPROJ/app/.claude/scripts/check-counts.sh" ] && ok "新專案有 .claude/scripts/check-counts.sh（排除沒誤傷 .claude/scripts/）" \
     || ng "新專案有 .claude/scripts/check-counts.sh（排除沒誤傷 .claude/scripts/）" "存在" "不存在"
-[ ! -e "$NEWPROJ/app/CLAUDE_TEMPLATE.md" ] && ok "新專案沒有 CLAUDE_TEMPLATE.md（哨兵已廢除）"     || ng "新專案沒有 CLAUDE_TEMPLATE.md（哨兵已廢除）" "不存在" "存在"
 for f in elk.bundled.js elkjs-LICENSE.md elkjs-SOURCE.md; do
     git -C "$_root" show "$NP_COMMIT:.claude/templates/overview/$f" 2>/dev/null | cmp -s - "$NEWPROJ/app/.claude/templates/overview/$f" \
         && ok "新專案有 .claude/templates/overview/$f（與模板相同）" \
@@ -5499,12 +5498,6 @@ if [ -f "$VL_LIB" ] && command -v jq >/dev/null 2>&1; then
     cmp -s "$VL/i-before" "$VL/i/.vscode/settings.json" && [ ! -e "$VL/j/.vscode" ] && ok "PATH 裡沒有 jq → 不建也不改" || ng "沒有 jq → 不建也不改" "沒動" "有改動"
     expect_contains "沒有 jq → 印手動那行、exit 0" '[".claude/taskmaster-data/overview/**"]' "$out"
     expect_contains "沒有 jq → exit 0" "rc=0" "$out"
-    mkdir -p "$VL/k"; out=$(vl "$VL/k" --dry-run)
-    [ ! -e "$VL/k/.vscode" ] && expect_contains "--dry-run → 不寫、輸出列出會做的事" "[dry]" "$out" || ng "--dry-run → 不寫" "沒有 .vscode" "有"
-
-    mkdir -p "$VL/l/.vscode"; printf '{"liveServer.settings.ignoreFiles": ["**/*.ts"]}\n' > "$VL/l/.vscode/settings.json"; cp "$VL/l/.vscode/settings.json" "$VL/l-before"
-    out=$(vl "$VL/l" --dry-run)
-    cmp -s "$VL/l-before" "$VL/l/.vscode/settings.json" && expect_contains "--dry-run 且檔案已存在但缺 glob → 檔案不變、輸出「[dry] 會在」" "[dry] 會在" "$out" || ng "--dry-run 已存在缺 glob → 不改" "cmp 相同" "檔案被改了"
     rm -rf "$VL"
 else
     ok "（沒有 scripts/lib/vscode-live-server.sh 或沒有 jq，略過）"

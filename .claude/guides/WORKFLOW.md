@@ -262,7 +262,7 @@ PreToolUse 閘門攔截（.current-task-mode 不存在）
 | 放哪裡 | 影響 |
 |---|---|
 | `.claude/settings.local.json` | 只有這個專案、這台電腦；`gd` 不會動它 |
-| 模板 repo 的 `.claude/settings.json` | 之後複製或更新到的專案都帶著走 |
+| 模板 repo 的 `.claude/settings.json` | 推上 GitHub 的 `main` 之後，用 `gd` 建立或更新的專案都帶著走 |
 
 不建議改在一般專案的 `.claude/settings.json`：之後 `gd` 更新時會保留你那份，模板新增的 hook 接線就不會自動加進去，要自己比對。想退回就刪掉那一行。
 每次詢問的原因記在 `.claude/logs/hooks.log`（搜尋 `delete gate`），可以拿來判斷該不該換檔位。

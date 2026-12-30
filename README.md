@@ -32,6 +32,12 @@ cd claude-GUNDAM-zh-tw
 bash scripts/gd.sh --setup       # Windows 請在 Git Bash 執行；不要在 Claude Code 裡面跑
 ```
 
+模板資料夾停在舊分支、裡面沒有 `scripts/gd.sh` 的話，不必切分支，改跑這行：
+
+```bash
+git fetch origin main && bash <(git show origin/main:scripts/gd.sh) --setup
+```
+
 會做三件事，每一件都先問：安裝 `gd` 指令、設定三個 MCP（context7、playwright、firecrawl）、檢查 Playwright 要用的瀏覽器。
 MCP（讓 Claude 使用外部工具的介面）設在電腦層級，所有專案共用，不用每個專案各填一次金鑰。這三個都需要 Node.js。
 
@@ -41,7 +47,7 @@ MCP（讓 Claude 使用外部工具的介面）設在電腦層級，所有專案
 ### 開新專案
 
 ```bash
-gd /path/to/new-project          # Windows：gd D:\projects\my-app
+gd /path/to/new-project          # Windows：gd 'D:\projects\my-app'（要加單引號）
 ```
 
 一律安裝 GitHub 上最新的 `main`，跟模板資料夾目前停在哪個分支無關；抓不到時會問要不要用本機已有的版本。
@@ -75,9 +81,11 @@ gd /path/to/project              # 先列出會改什麼，回答 y 才寫入
 | 模板的檔，你改過、模板沒改 | 保留你的 |
 | 模板的檔，兩邊都改過 | **保留你的**，新版放在 `.claude-backups/<時間>/new/` 供比對 |
 | 模板已經移除的舊檔 | 沒改過才刪除，改過就保留 |
+| 模板的檔，你刪掉了 | 不會補回來；要拿回來用 `--take <檔案>` |
 | 你自己新增的 agent、skill、command | 不動 |
 | WBS、計畫、報告、session、問答紀錄、`settings.local.json`、`CLAUDE.md`、`.mcp.json` | 不動 |
 | `.gitignore`、`.vscode/settings.json` | 只補缺少的設定，你原有的規則不動 |
+| `docs/12_frontend_architecture.md`、`docs/17_frontend_information_architecture.md`（舊檔名） | 改成沒有數字的新檔名，`docs/` 裡的連結一起換 |
 
 被更新或刪除的檔，原本的內容都在 `.claude-backups/<時間>/old/`。裝的是哪一版記在 `.claude/template.lock`，請一起 commit。
 

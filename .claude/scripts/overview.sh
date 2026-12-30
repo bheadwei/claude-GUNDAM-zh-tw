@@ -1679,7 +1679,7 @@ def parse_ledger:
     (if $demo then {level: "info", text: "demo 情境沒有架構文件，專案地圖不會出現（之後的任務圖仍可用）", action: "/docs-init --mvp"} else empty end),
     (if $draft then {level: "warn", text: "架構草稿待確認：\($archPath) 帶 `\($draftMark)` 標記，地圖照畫，但不拿它覆寫模組名稱；確認模組切分後移除標記", action: "確認後由主模型移除標記"} else empty end),
     (if $scanState == "failed" then {level: "warn", text: "骨架掃描失敗，地圖只有架構文件寫的模組", action: "錯誤訊息在 taskmaster-data/overview/.scan-error"}
-     elif $scanState == "missing" then {level: "warn", text: "找不到 .claude/scripts/overview-scan.sh，地圖只有架構文件寫的模組", action: "跑 gd 補齊"} else empty end),
+     elif $scanState == "missing" then {level: "warn", text: "找不到 .claude/scripts/overview-scan.sh，地圖只有架構文件寫的模組", action: "gd <專案路徑> --take .claude/scripts/overview-scan.sh"} else empty end),
     (if $docValid and $dg == null then {level: "info", text: "架構文件沒有可解析的容器圖（5.1 mermaid），模組全部放在「未分組」", action: null} else empty end),
     ([$docMods[] | select(.declared | not) | .id] | if length > 0 then {level: "warn", text: "容器圖有、模組表沒有的節點（灰色虛線）：\(join("、"))", action: "在 5.5 補上這幾列"} else empty end),
     ([$rows[] | select(.id as $i | $dgIds | index($i) | not) | .id] | if length > 0 and $dg != null then {level: "info", text: "模組表有、容器圖沒畫的模組（放在「未分組」）：\(join("、"))", action: "在 5.1 補上節點"} else empty end),

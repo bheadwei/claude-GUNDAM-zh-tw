@@ -24,7 +24,7 @@
 - **新增 agent／skill／command／rule** → `bash .claude/scripts/check-counts.sh`（CI 也跑）；新增 skill 另更新 `.claude/skills/INDEX.md`
 - **改 `.claude/` 目錄結構** → 同步 `scripts/lib/gd-engine.sh` 的 `scope_rules`：沒列在裡面的新資料夾不會裝到專案，也不會更新
 - **新增 `context/` 的 area 子目錄** → 放一個 `.gitkeep` 並進版控；`gd` 對 `context/`、`coordination/` 只裝 `README.md`／`_*.md`／`.gitkeep`
-- **`gd` 只裝已進 `main` 的內容** → 還沒 commit 或還在分支上的改動裝不到專案；測試分支用 `GD_REF=<commit 編號>`
+- **`gd` 只裝已推上 GitHub 的 `main`** → 還沒推、還在分支上的改動裝不到專案；測試分支用 `GD_REF=<commit 編號>`
 - **新增 `.claude/ui/` 風格** → 用 `scripts/sync-ui-sources.sh --import <來源>:<id>`，再補 `CATALOG.md` 兩處（分類索引＋清單）；自己抽的照 `_sources.json` 的 `self-extracted` 欄位手寫 `SOURCE.json`；新上游同步 `_sources.json` 與 `_licenses/`。AI 痕跡判準見 `ui-style-compliance/anti-ai.md`
 - **改 hook** → `bash .claude/hooks/tests/run-tests.sh --changed <起點>`（放背景），新分支要補案例；整套何時跑見 `commands/verify.md` 步驟 4。動 hook 前先看 `.claude/context/decisions/KNOWN-GAPS.md` 的四個暫不修問題
 - **新增 hook 事件接線** → 同步 `.claude/settings.json` **和** `.claude/hooks/README.md`（`check-counts.sh` 不會提醒）
