@@ -252,6 +252,8 @@ PreToolUse 閘門攔截（.current-task-mode 不存在）
 | `PITFALL_GATE=off` | 只關坑閘門，保留任務模式閘門 |
 | `DOC_SYNC_GATE=off` | 只關文件影響偵測與 `/verify` 的文件關卡 |
 | `REPORT_AUDIT=off` | 只關 agent 報告稽核 |
+| `PR_GATE=off` | 關掉「critical 沒通過 `/verify` 就擋開 PR／MR」與推送提醒 |
+| `TEMPLATE_UPDATE_CHECK=off` | 關掉「模板有新版」的提醒與背景檢查（每天最多一次，只連 GitHub 讀版本） |
 | `RM_STATE_GATE=project`／`off` | 放寬或關掉刪除確認，見下方「刪除要不要問」 |
 | `ATTENTION_NOTIFY=off` | 關掉「需要你時的通知」（放使用者層 `~/.claude/settings.json` 的 `env`，見下方小節） |
 

@@ -476,7 +476,7 @@ el => { const o = { v: 0 }; gsap.to(o, { v: +el.dataset.to, duration: 1.6, ease:
 2. **等級對得上嗎？** WebGL、3D、影片背景都是 L3（`motion.md` 第 2 節）
 3. **它處理了 `prefers-reduced-motion` 和觸控嗎？** 範例常常沒有——沒有就自己補，補不了就不用
 4. **改寫，不整包貼。** 數字改讀 `CONFIG`／motion tokens、顏色改用 tokens，刪掉範例裡用不到的分支
-5. **授權要保留聲明的（MIT 等）**，在用到的檔案頂端留一行出處網址與授權——這屬於 `coding-style.md` 允許的「外部約束」註解
+5. **授權要保留聲明的（MIT 等）**，在用到的檔案頂端留一行出處網址與授權，要含 `Copyright` 或 `SPDX-License-Identifier`（`coding-style.md`「註解」的授權類）
 
 ---
 

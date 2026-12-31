@@ -4,7 +4,7 @@ slug: "pr-gate-update-notice"
 created: "2026-12-30"
 updated: "2026-12-31"
 status: "🔄 進行中"
-current_phase: 2
+current_phase: 4
 mode: "standard"
 files:
   - ".claude/hooks/lib/pr-gate.sh"
@@ -208,15 +208,15 @@ flowchart LR
   - 跑 `run-tests.sh 'PR 閘門' '模板新版提醒'` → 兩節都執行、失敗數 0
 - **注意**：做完要先 commit 再開 worktree，否則兩條線拿不到這個入口
 
-### 階段 2: 沒驗證就開 PR／MR 的檢查 ⏳
+### 階段 2: 沒驗證就開 PR／MR 的檢查 ✅
 - **依賴**：階段 1
-- [ ] 先查 GitLab 官方文件：`glab mr create` 的旗標與別名、三個 push option 的名稱、`glab auth status` 指定主機的寫法。跟規格不同就以文件為準，記進「發現與決策」；另查 push option 的值能不能含換行（`/pr` 不用 push option 的理由靠這點）
-- [ ] 在 `cases/pr-gate.sh` 寫失敗案例：真的 git repo、有 `origin/main`、critical plan 放 `archive/`
-- [ ] `lib/pr-gate.sh`：切段用 `cmd_split`；路徑、分支、push option 的值要回頭看原始指令，因為切段會清空引號內容。plan 用一次 `git grep` 從要開 PR 的 commit 讀，不逐檔開程式
-- [ ] `pre-tool-use.sh` 用 bash 內建字串比對先篩：有 `gh`＋`pr` 或 `glab`＋`mr`，而且有 `create`／`new`；或有 `git`＋`push`。都不符合就不載入這支。擋下排在 git 閘門與整套測試閘門之後、`rm_gate` 之前；**提醒先存著，等 `rm_gate` 沒有輸出才印**，一次只能輸出一個 JSON
-- [ ] 提醒用 `additionalContext` 加 `systemMessage`，不設 `permissionDecision`，免得跳過原本的權限確認
-- [ ] `pr.md`：critical 而且 `REUSE: no` → 先跑 `/verify pre-pr`（它會寫紀錄）再走把關鏈；開頭加一句「直接跑建立指令由 `lib/pr-gate.sh` 檢查」
-- [ ] `pr.md` 照「`/pr` 選哪個工具」改前置檢查、步驟 4、步驟 5（`gh pr checks` 只給 GitHub，GitLab 給 pipeline 頁面或 `glab ci status`）。查不到公開或私有時照舊當公開；不用會印出 token 的參數
+- [x] 先查 GitLab 官方文件：`glab mr create` 的旗標與別名、三個 push option 的名稱、`glab auth status` 指定主機的寫法。跟規格不同就以文件為準，記進「發現與決策」；另查 push option 的值能不能含換行（`/pr` 不用 push option 的理由靠這點）
+- [x] 在 `cases/pr-gate.sh` 寫失敗案例：真的 git repo、有 `origin/main`、critical plan 放 `archive/`
+- [x] `lib/pr-gate.sh`：切段用 `cmd_split`；路徑、分支、push option 的值要回頭看原始指令，因為切段會清空引號內容。plan 用一次 `git grep` 從要開 PR 的 commit 讀，不逐檔開程式
+- [x] `pre-tool-use.sh` 用 bash 內建字串比對先篩：有 `gh`＋`pr` 或 `glab`＋`mr`，而且有 `create`／`new`；或有 `git`＋`push`。都不符合就不載入這支。擋下排在 git 閘門與整套測試閘門之後、`rm_gate` 之前；**提醒先存著，等 `rm_gate` 沒有輸出才印**，一次只能輸出一個 JSON
+- [x] 提醒用 `additionalContext` 加 `systemMessage`，不設 `permissionDecision`，免得跳過原本的權限確認
+- [x] `pr.md`：critical 而且 `REUSE: no` → 先跑 `/verify pre-pr`（它會寫紀錄）再走把關鏈；開頭加一句「直接跑建立指令由 `lib/pr-gate.sh` 檢查」
+- [x] `pr.md` 照「`/pr` 選哪個工具」改前置檢查、步驟 4、步驟 5（`gh pr checks` 只給 GitHub，GitLab 給 pipeline 頁面或 `glab ci status`）。查不到公開或私有時照舊當公開；不用會印出 token 的參數
 - **預估**：Claude 約 12–15 分鐘，含測試來回
 - **驗收**（`bash .claude/hooks/tests/run-tests.sh 'PR 閘門'`）：
   - critical plan 在 `plans/` 或 `archive/`、沒有 `.last-verify` → deny，訊息含 plan 檔名與 `/verify pre-pr`
@@ -242,11 +242,11 @@ flowchart LR
   - 照 `pr.md` 走一次：`origin` 是內網 IP、沒有 `glab`、`gh` 沒登入 → 不停下，走 push 加連結那條（推到本機 bare repo，不碰真實專案）
 - **注意**：pre-tool-use 開頭會把指令前 60 字寫進 `hooks.log`，這是既有行為；上面 `SECRET` 那條測的是 remote 設定裡的網址。「在不在 worktree」要看 `<root>/.git` 是不是檔案，不要用 `IN_WORKTREE`；`claude -w` 開的 session 裡它是 0（`KNOWN-GAPS.md`）
 
-### 階段 3: 模板新版提醒 ⏳
+### 階段 3: 模板新版提醒 ✅
 - **依賴**：階段 1
-- [ ] 在 `cases/template-update.sh` 寫失敗案例，用本機 bare repo 當遠端
-- [ ] `lib/template-update.sh`：被載入時只提供前景函式，直接執行時做背景檢查。模板網址只寫在這裡
-- [ ] `session-start.sh` 在 `_IS_TEMPLATE_REPO` 之後呼叫，要早於「尚未初始化」那個 `finish`。背景寫法照同檔的專案圖解段，輸出全部導掉
+- [x] 在 `cases/template-update.sh` 寫失敗案例，用本機 bare repo 當遠端
+- [x] `lib/template-update.sh`：被載入時只提供前景函式，直接執行時做背景檢查。模板網址只寫在這裡
+- [x] `session-start.sh` 在 `_IS_TEMPLATE_REPO` 之後呼叫，要早於「尚未初始化」那個 `finish`。背景寫法照同檔的專案圖解段，輸出全部導掉
 - **預估**：Claude 約 5–7 分鐘，含測試來回
 - **驗收**（`bash .claude/hooks/tests/run-tests.sh '模板新版提醒'`）：
   - lock 落後 2 個 commit：第一次開 → 不提醒、快取寫下 2；第二次開 → 提醒，含 7 碼編號與「2」；第三次開 → 不提醒
@@ -262,10 +262,10 @@ flowchart LR
   - `TEMPLATE_UPDATE_CHECK=off` → 不提醒、不建快取檔
 - **注意**：`session-start.sh` 與它載入的檔要能在 bash 3.2 跑，取時間不能只靠 `printf '%(%s)T'`。Windows 的 `System32\timeout.exe` 是另一個程式，要先確認拿到的是 Git Bash 那支
 
-### 階段 4: 文件、整套測試、PR ⏳
+### 階段 4: 文件、整套測試、PR 🔄
 - **依賴**：階段 2, 3
-- [ ] `hooks/README.md` 的檔案清單與兩支 hook 的說明；`WORKFLOW.md` 逃生門表加 `PR_GATE`、`TEMPLATE_UPDATE_CHECK`
-- [ ] `KNOWN-GAPS.md`：GitHub MCP、`gh api`／`glab api`、網頁開 PR／MR（強制點是 GitLab CI 加「Pipelines must succeed」）、寫在 git 設定裡的 `push.pushOption`、包在引號或 `bash -c` 裡的 `gh pr create`、plan 沒進版控而且模式檔已清掉時認不出 critical、hook 逾時等於放行
+- [x] `hooks/README.md` 的檔案清單與兩支 hook 的說明；`WORKFLOW.md` 逃生門表加 `PR_GATE`、`TEMPLATE_UPDATE_CHECK`
+- [x] `KNOWN-GAPS.md`：GitHub MCP、`gh api`／`glab api`、網頁開 PR／MR（強制點是 GitLab CI 加「Pipelines must succeed」）、寫在 git 設定裡的 `push.pushOption`、包在引號或 `bash -c` 裡的 `gh pr create`、plan 沒進版控而且模式檔已清掉時認不出 critical、hook 逾時等於放行
 - [ ] 整套測試跑一次（放背景）；開 PR、合併前都先問使用者；案例數以 CI Ubuntu 為準更新
 - **預估**：Claude 約 3 分鐘，不含整套測試與 CI 的時間
 - **驗收**：
@@ -302,6 +302,8 @@ flowchart LR
 | 沒有版本紀錄的舊專案 | 不知道要先跑 `gd` | 開對話時提醒 |
 
 ## 發現與決策
+
+- 2026-12-31 整套測試 2306 通過、0 失敗（Linux，8 份同時跑 135 秒）。文件裡的案例數等 PR 的 Ubuntu CI 出來再改；`svg-diagram` 測試在這台要用 Python 3.7 以上跑（系統 `python3` 是 3.6.8）
 
 - 2026-12-31 **`glab` 與 push option 已查官方文件，規格的旗標表正確**：`glab mr create`／`mr new`，`-b/--target-branch`、`-s/--source-branch`、`--draft`（`--wip` 同義，也要認）、`-d` 是描述不是草稿、`-H` 是來源專案、`-h/--help`；`merge_request.create`、`.target`（11.10）、`.draft`（15.0）。push option 的值不能含換行；`glab auth status --hostname <主機>`
 - 2026-12-30 **standard 的提醒會在 PR 開出去之後才被看到**：官方文件寫 `PreToolUse` 的 `additionalContext` 跟工具結果一起送達。要在開之前就看到，只能擋一次或跳確認，兩者都不是「只提醒」

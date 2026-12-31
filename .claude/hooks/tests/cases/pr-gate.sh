@@ -203,6 +203,9 @@ env X=1 gh pr create
 timeout 60 gh pr create
 winpty gh pr create
 sudo -u me gh pr create
+sudo -n gh pr create
+sudo -g staff gh pr create
+nice -n 5 gh pr create
 URL="$(gh pr create --fill)"
 echo "url: $(cd src && gh pr create --title "a b" --fill)"
 URL="$(git push -o merge_request.create 2>&1)"
@@ -256,7 +259,7 @@ gh issue create --title "pr create"
 echo "gh pr create"
 echo "$(echo gh pr create)"
 echo '"$(gh pr create)"'
-echo "$HOME \\\\$(gh pr create)"
+echo "\$(gh pr create)"
 git commit -m "gh pr create 說明"
 glab mr list
 glab mr create --help

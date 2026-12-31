@@ -4,7 +4,7 @@ slug: "lint-starter"
 created: "2026-12-29"
 updated: "2026-12-31"
 status: "🔄 進行中"
-current_phase: 2
+current_phase: 5
 mode: "standard"
 files:
   - ".claude/templates/lint/**"
@@ -165,11 +165,11 @@ flowchart LR
   - `printf '.claude/tests/lint-starter/ts/run.sh\n' | bash .claude/hooks/tests/run-tests.sh --changed - --dry-run` → 印「不跑」，不是整套
   - 放行清單六類各有一個寫法與樣本
 
-### 階段 2: Python 檢查包 ⏳
+### 階段 2: Python 檢查包 ✅
 - **依賴**：階段 1
-- [ ] `ruff.toml`、`ci.github.yml`、`ci.gitlab.yml`；`python-patterns` skill 的 ruff 範例改成指向這份（現在寫的是另一組規則）
-- [ ] `lint-starter/check.py`（只用標準庫）：`tokenize` 查註解、`ast` 查 docstring 位置、登記檔與基底比對、`--register`／`--prune`
-- [ ] 樣本與測試，一律用 uv、版本鎖定 — 驗證：`bash .claude/tests/lint-starter/py/run.sh`
+- [x] `ruff.toml`、`ci.github.yml`、`ci.gitlab.yml`；`python-patterns` skill 的 ruff 範例改成指向這份（現在寫的是另一組規則）
+- [x] `lint-starter/check.py`（只用標準庫）：`tokenize` 查註解、`ast` 查 docstring 位置、登記檔與基底比對、`--register`／`--prune`
+- [x] 樣本與測試，一律用 uv、版本鎖定 — 驗證：`bash .claude/tests/lint-starter/py/run.sh`
 - **預估**：Claude 約 10–15 分鐘，含測試來回
 - **驗收**（每條規則都有壞樣本失敗、好樣本通過）：
   - 基本款：`except Exception: pass`、`print("debug")`、可變的預設參數 → 失敗；`def f(db=Depends(get_db))` → 通過；`.claude/` 內的壞樣本 → 不掃
@@ -183,11 +183,11 @@ flowchart LR
   - 只抓來源分支的 clone，照 GitLab 範本的步驟抓目標分支並設 `LINT_BASE`：偷登記 → 失敗；`LINT_BASE` 指到不存在的 commit → 失敗並說明；全是 0 → 印出「略過偷登記比對」，多餘註解仍失敗
 - **注意**：不用 `ERA001`，註解檢查已涵蓋，留著同一行會報兩次
 
-### 階段 3: TypeScript 檢查包 ⏳
+### 階段 3: TypeScript 檢查包 ✅
 - **依賴**：階段 1
-- [ ] `eslint.config.mjs`（基本款）、`ci.github.yml`、`ci.gitlab.yml`；npm、pnpm、bun 的安裝步驟差異寫在範本的說明裡
-- [ ] `lint-starter/`：只含註解規則的 ESLint 設定、規則本身、`check.mjs`（帶 `--no-inline-config` 跑、用 ESLint 內建登記檔、比對基底）
-- [ ] 樣本與測試，套件版本鎖定 — 驗證：`bash .claude/tests/lint-starter/ts/run.sh`
+- [x] `eslint.config.mjs`（基本款）、`ci.github.yml`、`ci.gitlab.yml`；npm、pnpm、bun 的安裝步驟差異寫在範本的說明裡
+- [x] `lint-starter/`：只含註解規則的 ESLint 設定、規則本身、`check.mjs`（帶 `--no-inline-config` 跑、用 ESLint 內建登記檔、比對基底）
+- [x] 樣本與測試，套件版本鎖定 — 驗證：`bash .claude/tests/lint-starter/ts/run.sh`
 - **預估**：Claude 約 10–15 分鐘，含測試來回
 - **驗收**（每條規則都有壞樣本失敗、好樣本通過）：
   - 基本款：沒有 `await` 的 Promise、`any`、`console.log`、空的 catch → 失敗；`console.error` → 通過；設定檔本身 → 不報型別錯誤；`.claude/` 內的壞樣本 → 不掃
@@ -200,20 +200,20 @@ flowchart LR
   - 已有 ESLint 設定的樣本專案裝完註解檢查：原設定內容不變，原本的 `eslint .` 結果也不變
 - **注意**：catch 裡寫一行 `why:` 就能通過空 catch 規則，`return null` 也抓不到，這兩種交給審查
 
-### 階段 4: `/verify` 與規則文字 ⏳
+### 階段 4: `/verify` 與規則文字 ✅
 - **依賴**：階段 1
-- [ ] `verify.md` 步驟 3 改寫，每個語言根目錄都做：
+- [x] `verify.md` 步驟 3 改寫，每個語言根目錄都做：
   - 找指令，第一個有的就用：CI 裡的 lint 指令 → `package.json` 的 `lint` → 有設定檔就跑該工具。`lint-starter/check.*` 存在而上面沒跑到就補跑
   - CI 讀 `.github/workflows/` 與 `.gitlab-ci.yml`。兩種都有 → `origin` 是 `github.com` 用 GitHub 那份，其他用 `.gitlab-ci.yml`
   - 結束碼不是 0 → `VERIFICATION: FAIL`，列檔案:行號；跑不起來也是 FAIL，寫原因。只有警告 → 列出，不算 FAIL。不加 `--fix`
   - 沒有 linter → `Lint: none`，加一行「要裝跑 `/check-quality`」，不算 FAIL
   - `quick` 也跑這一步；輸出的 `Lint:` 改成 `[OK/X errors/none]`
-- [ ] `implementer-prompt.md`「專案」加一行 lint 指令，「必須遵守」加「階段結束前 lint 要通過」
-- [ ] `learned/README.md`「重複的錯改成檢查（唯一來源）」加五條：錯誤訊息要寫出正確做法；本機與 CI 用同一個指令；舊違規太多先只擋新增；關閉規則或加例外要在該行寫原因；多個專案都踩到的坑，由使用者決定要不要收回模板。第 3 層連到 `templates/lint/README.md`
-- [ ] `learn.md` 觸發時機加「使用者糾正了 AI 的寫法」
-- [ ] `coding-style.md`「註解」節改成放行清單，刪掉「絕不寫」清單，保留判準一句；加一句「裝了註解檢查的專案由 `lint-starter/` 強制」
-- [ ] `code-quality-specialist.md`：有 `lint-starter/` 時，只審留下來的 `why:`、JSDoc、docstring 是不是廢話，是就列 `[CUT]`；另看登記檔或規則檔有沒有被改弱
-- [ ] `refactor-clean.md` 加一類「既有註解清理」：可選，一次一個資料夾，有原因的改寫成 `why:`、不確定就留，每批跑測試後 `--prune`
+- [x] `implementer-prompt.md`「專案」加一行 lint 指令，「必須遵守」加「階段結束前 lint 要通過」
+- [x] `learned/README.md`「重複的錯改成檢查（唯一來源）」加五條：錯誤訊息要寫出正確做法；本機與 CI 用同一個指令；舊違規太多先只擋新增；關閉規則或加例外要在該行寫原因；多個專案都踩到的坑，由使用者決定要不要收回模板。第 3 層連到 `templates/lint/README.md`
+- [x] `learn.md` 觸發時機加「使用者糾正了 AI 的寫法」
+- [x] `coding-style.md`「註解」節改成放行清單，刪掉「絕不寫」清單，保留判準一句；加一句「裝了註解檢查的專案由 `lint-starter/` 強制」
+- [x] `code-quality-specialist.md`：有 `lint-starter/` 時，只審留下來的 `why:`、JSDoc、docstring 是不是廢話，是就列 `[CUT]`；另看登記檔或規則檔有沒有被改弱
+- [x] `refactor-clean.md` 加一類「既有註解清理」：可選，一次一個資料夾，有原因的改寫成 `why:`、不確定就留，每批跑測試後 `--prune`
 - **預估**：Claude 約 5 分鐘
 - **驗收**：
   - 只有自己的 ruff、沒裝檢查包的專案，放一個未使用的 import → `/verify quick` 為 FAIL，拿掉 → 該步 OK
@@ -224,13 +224,13 @@ flowchart LR
   - `bash .claude/scripts/check-counts.sh` → exit 0
 - **注意**：這階段只引用階段 1 的規格，不需要等階段 2、3 的程式
 
-### 階段 5: 安裝入口 ⏳
+### 階段 5: 安裝入口 🔄
 - **依賴**：階段 2、階段 3、階段 4
-- [ ] `task-init.md`：步驟 2.6 之後加兩題。第一題「要裝程式檢查嗎（基本 lint＋擋不必要的註解）」，只在 Python／TypeScript 問，已有 lint 設定時題目寫明「只加註解檢查，不動原設定」。第二題「要替這個專案寫一份 CI 嗎」，已有 CI 就不問，平台與選項照共同規格；「GitHub 設定」選「跳過」仍要問，用 GitLab 的人會選跳過。步驟 3 顯示結果，步驟 4 安裝
-- [ ] 還沒有 `package.json` 的專案 → WBS 第一個里程碑、緊接在建骨架之後加一項「裝程式檢查與 CI（照 `.claude/templates/lint/README.md`）」
-- [ ] `check-quality.md`：既有專案的入口，沒裝過才問一題。先列出會新增的檔與套件，確認後登記舊註解，印出有幾個、集中在哪些資料夾，並提示可用 `/refactor-clean` 分批清。已有 CI 的專案不改 CI，只印出該平台要加的那幾行（檢查指令、完整歷史、`LINT_BASE`）
-- [ ] `template-ci.yml`：加 Python、TypeScript 兩個測試 job；`gd` 沙箱那段確認新專案有 `templates/lint/`、沒有 `.claude/tests/`，而且專案原有的 `.github/workflows/ci.yml` 與 `.gitlab-ci.yml` 更新後不變
-- [ ] `README.md`「開發流程」加一段；提醒 CI 紅燈要擋合併：GitHub 把它設成必要檢查，GitLab 開「Pipelines must succeed」。產生 CI 後也印一次該平台的那句
+- [x] `task-init.md`：步驟 2.6 之後加兩題。第一題「要裝程式檢查嗎（基本 lint＋擋不必要的註解）」，只在 Python／TypeScript 問，已有 lint 設定時題目寫明「只加註解檢查，不動原設定」。第二題「要替這個專案寫一份 CI 嗎」，已有 CI 就不問，平台與選項照共同規格；「GitHub 設定」選「跳過」仍要問，用 GitLab 的人會選跳過。步驟 3 顯示結果，步驟 4 安裝
+- [x] 還沒有 `package.json` 的專案 → WBS 第一個里程碑、緊接在建骨架之後加一項「裝程式檢查與 CI（照 `.claude/templates/lint/README.md`）」
+- [x] `check-quality.md`：既有專案的入口，沒裝過才問一題。先列出會新增的檔與套件，確認後登記舊註解，印出有幾個、集中在哪些資料夾，並提示可用 `/refactor-clean` 分批清。已有 CI 的專案不改 CI，只印出該平台要加的那幾行（檢查指令、完整歷史、`LINT_BASE`）
+- [x] `template-ci.yml`：加 Python、TypeScript 兩個測試 job；`gd` 沙箱那段確認新專案有 `templates/lint/`、沒有 `.claude/tests/`，而且專案原有的 `.github/workflows/ci.yml` 與 `.gitlab-ci.yml` 更新後不變
+- [x] `README.md`「開發流程」加一段；提醒 CI 紅燈要擋合併：GitHub 把它設成必要檢查，GitLab 開「Pipelines must succeed」。產生 CI 後也印一次該平台的那句
 - [ ] 改了常駐規則 `coding-style.md`，跑 `bash .claude/tests/skill-compliance/run-compliance.sh -n 3 12`
 - [ ] 跑 `check-counts.sh`；hook 整套與開 PR 併到 pr-gate 那份的階段 4 一起做。那份若沒有一起做，就在這裡跑一次整套（放背景）。開 PR、合併前都先問使用者
 - **預估**：Claude 約 10 分鐘，不含等 CI 與整套測試
@@ -257,6 +257,9 @@ flowchart LR
 | 糾正過的錯 | 留在對話或文件裡 | 加成一條檢查，訊息寫出正確做法 |
 
 ## 發現與決策
+
+- 2026-12-31 **沙箱安裝驗收抓到兩件事**：TypeScript 檢查在「加了 remote 但還沒推送過」時會停掉（Python 版不會），已補上改用本機預設分支；`uv init` 的範例程式含 `print` 會被 ruff 擋，安裝說明已寫明要刪
+- 2026-12-31 三種沙箱都通過：新 FastAPI＋GitHub、IP 主機前後端＋GitLab（一份 `.gitlab-ci.yml`、兩種 job）、既有專案（原設定與兩份 CI 逐位元相同，5 則舊註解登記後通過、再加 1 則失敗）。沒驗證：真的 GitHub／GitLab CI、Windows、`/task-init` 整段問答實跑
 
 - 2026-12-31 **查過官方文件，規格有這些調整**（細節寫在 `templates/lint/README.md`，之後以那份為準；ESLint 參數合用是讀原始碼得出，要在階段 3 實跑確認）：
   - ESLint 10.17.0：登記功能要 9.24.0 以上；`--config` 會取代專案設定；`--suppressions-location` 指到不存在的檔 → exit 2；有未收回的登記 → exit 2；只對 `error` 等級的規則有效；**登記的檔整個被刪掉時不會報**，由 `check.mjs` 自己比對

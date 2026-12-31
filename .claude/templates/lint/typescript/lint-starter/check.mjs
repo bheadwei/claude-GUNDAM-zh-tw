@@ -62,7 +62,8 @@ function lint(location, extra) {
     { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 },
   );
   const unused = result.status === 2 && result.stderr.includes('suppressions left');
-  if (!unused && result.status !== 0 && result.status !== 1) {
+  const crashed = !result.stdout?.trimStart().startsWith('[');
+  if (crashed || (!unused && result.status !== 0 && result.status !== 1)) {
     throw new Broken(result.stderr || result.error?.message || `ESLint 結束碼 ${result.status}`);
   }
   return { files: JSON.parse(result.stdout), unused, clean: result.status === 0 };
@@ -111,12 +112,13 @@ function checkGoneFiles(linted) {
 }
 
 function localDefaultBranch() {
-  const remote = git('remote')?.split('\n')[0];
+  const remotes = git('remote')?.split('\n').filter(Boolean) ?? [];
+  const remote = remotes.includes('origin') ? 'origin' : remotes[0];
   const names = [git('config', 'init.defaultBranch'), 'main', 'master'].filter(Boolean);
-  const candidates = remote
-    ? [git('symbolic-ref', '--quiet', `refs/remotes/${remote}/HEAD`), ...names.map((n) => `${remote}/${n}`)]
-    : names;
-  return candidates.filter(Boolean).find(commitOf);
+  const remoteRefs = remote
+    ? [git('symbolic-ref', '--quiet', `refs/remotes/${remote}/HEAD`), ...names.map((n) => `refs/remotes/${remote}/${n}`)]
+    : [];
+  return [...remoteRefs, ...names.map((n) => `refs/heads/${n}`)].filter(Boolean).find(commitOf);
 }
 
 function forkPoint(ref, name) {

@@ -172,6 +172,9 @@ git -C "$R" checkout -qb feat
 sed -i 's/3/4/' "$R/lint-starter/comments.json"
 commit "$R" cheat
 check "$R"; is "沒有 remote：跟本機預設分支比" 1 "從 3 增加到 4"
+git -C "$R" remote add origin https://example.invalid/x.git
+check "$R"; is "remote 還沒推送過：跟本機預設分支比" 1 "從 3 增加到 4"
+git -C "$R" remote remove origin
 LINT_BASE=main check "$R"; is "LINT_BASE 取得到：偷登記失敗" 1 "從 3 增加到 4"
 LINT_BASE=0000000000000000000000000000000000000000 check "$R"
 is "LINT_BASE 全是 0：略過比對" 0 "略過偷登記比對"

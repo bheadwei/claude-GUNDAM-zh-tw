@@ -189,6 +189,24 @@ jobs:
       - name: 跑 svg_diagram.py 的測試
         run: bash .claude/tests/svg-diagram/run.sh
 
+  lint-starter:
+    name: 專案檢查包（${{ matrix.lang }}）
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        lang: [py, ts]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: matrix.lang == 'py'
+      - uses: actions/setup-node@v7
+        if: matrix.lang == 'ts'
+        with:
+          node-version: 24
+      - name: 跑檢查包的測試
+        run: bash .claude/tests/lint-starter/${{ matrix.lang }}/run.sh
+
   counts:
     name: 文件計數一致性
     runs-on: ubuntu-latest
@@ -225,8 +243,16 @@ jobs:
             .claude/skills/subagent-execution/SKILL.md \
             .claude/skills/worktree-orchestration/SKILL.md \
             .claude/commands/worktree.md \
+            .claude/hooks/lib/pr-gate.sh \
+            .claude/hooks/lib/template-update.sh \
+            .claude/templates/lint/README.md \
+            .claude/templates/lint/python/lint-starter/check.py \
+            .claude/templates/lint/typescript/lint-starter/check.mjs \
             .worktreeinclude ; do
             test -e "/tmp/newproj/$f" || { echo "✗ 缺 $f"; exit 1; }
+          done
+          for d in .claude/tests .claude/hooks/tests; do
+            test ! -e "/tmp/newproj/$d" || { echo "✗ 帶了模板自己的測試 $d"; exit 1; }
           done
           echo "全部到位"
 
@@ -281,6 +307,10 @@ jobs:
           echo "# 我的 session" > "$p/.claude/sessions/mine.md"
           echo "# 專案自己加的" >> "$p/.worktreeinclude"
           echo "# 專案改過的" >> "$p/.claude/rules/security.md"
+          mkdir -p "$p/.github/workflows"
+          echo "name: mine" > "$p/.github/workflows/ci.yml"
+          echo "mine: {script: [true]}" > "$p/.gitlab-ci.yml"
+          cp "$p/.github/workflows/ci.yml" /tmp/ci.github; cp "$p/.gitlab-ci.yml" /tmp/ci.gitlab
           # 退回上一版的內容、拿掉版本紀錄 → 要查歷史才認得出是沒改過的舊檔
           old=$(git log --format=%H -n 2 -- .claude/README.md | tail -1)
           git show "$old:.claude/README.md" > "$p/.claude/README.md"
@@ -297,6 +327,8 @@ jobs:
             || { echo "✗ 專案報告被動到"; exit 1; }
           grep -q '我的 session' "$p/.claude/sessions/mine.md" \
             || { echo "✗ 專案 session 被動到"; exit 1; }
+          cmp /tmp/ci.github "$p/.github/workflows/ci.yml" && cmp /tmp/ci.gitlab "$p/.gitlab-ci.yml" \
+            || { echo "✗ 專案的 CI 被動到"; exit 1; }
           grep -q '專案自己加的' "$p/.worktreeinclude" \
             || { echo "✗ 只在沒有時建立的檔被覆寫"; exit 1; }
 

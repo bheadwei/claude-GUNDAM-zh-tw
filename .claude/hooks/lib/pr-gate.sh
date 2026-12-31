@@ -4,7 +4,7 @@
 # critical 沒有有效的驗證紀錄 → deny；standard、或看不出等級但改了超過 2 個程式檔 → 只提醒；其他不出聲。
 # 一般的 `git push` 不擋：推到 github.com 以外、critical、沒有有效紀錄時，每個 commit 提醒一次。
 #
-# 判斷不出來一律放行：只有「確定是 critical，而且確定沒有有效紀錄」才擋。因此放行的會在 hooks.log 留原因。
+# 判斷不出來一律放行：只有「確定是 critical，而且確定沒有有效紀錄」才擋。因為出錯而放行的會在 hooks.log 留原因。
 #
 # 切段用 cmd_split 先篩（它會清空引號內容），確定有候選才用 _rm_tokenize／_ds_ps_tokenize 從
 # 原始指令取路徑、分支、push option 的值；cmd_split 是 bash 語法，PowerShell 直接走後者。
@@ -102,7 +102,10 @@ _prg_lead() {
             env|time|nice|nohup|command|exec|timeout|sudo|winpty)
                 i=$((i + 1))
                 while [ "$i" -lt "$n" ] && [[ ${w[i]:1} == -* ]]; do
-                    case "${w[i]:1}" in -u|-n|-k|-s) i=$((i + 2)) ;; *) i=$((i + 1)) ;; esac
+                    case "$raw:${w[i]:1}" in
+                        sudo:-[ughpCDRrTt]|env:-[uC]|nice:-n|timeout:-[ks]|exec:-a) i=$((i + 2)) ;;
+                        *) i=$((i + 1)) ;;
+                    esac
                 done
                 [ "$raw" = timeout ] && i=$((i + 1)) ;;
             *) break ;;

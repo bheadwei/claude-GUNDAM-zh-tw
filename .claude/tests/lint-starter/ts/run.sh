@@ -266,6 +266,38 @@ expect "移進忽略路徑要收回" 1 "--prune" check "$I"
 expect "移進忽略路徑 --prune" 0 "" check "$I" --prune
 expect "--prune 後登記清空" 0 "0" node -p 'Object.keys(require(process.argv[1])).length' "$I/lint-starter/comments.json"
 
+# 加了 remote 但還沒推送過：用本機的預設分支
+U="$TMP/unpushed"
+new_project "$U"
+printf '// 甲\nexport const a = 1;\n' > "$U/a.ts"
+git -c init.defaultBranch=main init -q "$U"
+git -C "$U" remote add origin https://example.invalid/x.git
+check "$U" --register >/dev/null 2>&1
+commit_all "$U"
+expect "remote 還沒推送過" 0 "" check "$U"
+git -C "$U" checkout -q -b topic
+echo '// 乙' >> "$U/a.ts"
+check "$U" --register >/dev/null 2>&1
+expect "remote 還沒推送過，偷登記仍失敗" 1 "從 1 增加到 2" check "$U"
+
+# 檔案留在原地、後來才被忽略
+J="$TMP/ignored-later"
+new_project "$J"
+printf '// 甲\nexport const a = 1;\n' > "$J/a.ts"
+git init -q "$J"
+check "$J" --register >/dev/null 2>&1
+echo 'a.ts' > "$J/.gitignore"
+expect "原地被忽略要收回" 1 "--prune" check "$J"
+expect "原地被忽略 --prune" 0 "" check "$J" --prune
+
+# ESLint 當掉時要看得到它的錯誤訊息
+E="$TMP/eslint-crash"
+mkdir -p "$E/node_modules/eslint/bin"
+cp -r "$J/lint-starter" "$E/"
+echo '{"name":"eslint","version":"0.0.0"}' > "$E/node_modules/eslint/package.json"
+echo 'console.error("eslint blew up"); process.exit(1);' > "$E/node_modules/eslint/bin/eslint.js"
+expect "ESLint 當掉" 2 "eslint blew up" check "$E"
+
 # 語言根目錄在子資料夾
 M="$TMP/mono"
 git init -q "$M"

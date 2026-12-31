@@ -33,3 +33,11 @@ CLAUDE.md 只留指標和一條當下就要照做的（衝突檔含 hook 時自�
   - 目錄裡面的 junction：Windows PowerShell 5.1 的 `Remove-Item -Recurse` 會不會跟進去沒有實測，閘門只檢查目標本身
   - hook 逾時或沒有 `jq` 時整個閘門不存在，只剩 `settings.json` 的四條 deny
   - `git worktree remove --force`（丟掉那個 worktree 沒提交的工作）、`npx rimraf <專案外>`：2026-12-28 安全審查的 M4，不在該計畫範圍
+- **開 PR／MR 檢查管不到的開法**（2026-12-31，`lib/pr-gate.sh`）。真正的強制點是專案自己的 CI 加上 GitHub 必要檢查／GitLab「Pipelines must succeed」：
+  - GitHub MCP、`gh api`／`glab api`、在網頁上開；寫在 git 設定裡的 `push.pushOption`
+  - `bash -c "gh pr create"`；雙引號裡用反引號包的指令；PowerShell 的 `"$(gh pr create)"`；`"\\$(gh pr create)"`（偶數個反斜線）；沒加引號的 `git push … $(git branch --show-current)`；引號或 heredoc 沒配對的指令
+  - `(cd 別處 && …); (gh pr create)`、`"$(cd 別處 && …) $(gh pr create)"`、`pushd`／`popd`：會被當成在別的目錄
+  - plan 沒進版控而且模式檔已清掉 → 認不出是 critical；來源分支有自己的 worktree 時，不看那邊的模式檔
+  - 沒有 `origin/HEAD`、預設分支又叫 `master` → 放行；hook 逾時等於放行（指令內文有上百個 `$(…)` 時會變慢，Linux 最壞約 1.6 秒，Windows 未測）
+  - 會誤擋的：任務編號像 `3.2` 時，對到「bash 3.2 相容」這類無關的 commit 訊息；`--base "$BASE"` 讀不到值時當成預設分支
+- **專案檢查包還沒驗到的**（2026-12-31，`templates/lint/`）：CI 範本沒在真的 GitHub／GitLab 上跑過，GitLab 映像檔沒實際拉過，pnpm／bun 的換法沒實跑，Windows 沒測。註解檢查可以用這些方式繞過，靠審查：空行分段的 `why:`、不存在的規則名、語言根目錄改名後重新登記、模組頂層的單獨字串
