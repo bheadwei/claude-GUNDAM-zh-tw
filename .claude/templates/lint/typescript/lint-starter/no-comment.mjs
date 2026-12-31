@@ -4,7 +4,14 @@ const MESSAGE =
 const WHY_MAX_LINES = 2;
 const WHY_MAX_LENGTH = 120;
 
-const ESLINT_DIRECTIVE = /^\s*(eslint-disable(?:-next-line|-line)?|eslint(?=\s))(.*)$/s;
+const LINE_DIRECTIVE = /^\s*(eslint-disable(?:-next-line|-line))(?![\w-])(.*)$/s;
+const BLOCK_DIRECTIVE = /^\s*(eslint-disable(?:-next-line|-line)?|eslint-enable|eslint)(?![\w-])(.*)$/s;
+const RULE_NAMES = /^[\w@/-]+(?:\s*,\s*[\w@/-]+)*\s*,?$/;
+const SETTING = `["']?[\\w@/-]+["']?\\s*:\\s*(?:["']?(?:off|warn|error)["']?|[012]|\\[[^\\]]*\\])`;
+const RULE_SETTINGS = new RegExp(`^${SETTING}(?:\\s*,\\s*${SETTING})*\\s*,?$`);
+const USE_DIRECTIVE = /^use [a-z]+(?:[ :-]+[a-z]+)*$/;
+const REFERENCE =
+  /^\/\s*<reference\s+(?:path|types|lib|no-default-lib)\s*=\s*(?:"[^"]*"|'[^']*')(?:\s+(?:resolution-mode|preserve)\s*=\s*(?:"[^"]*"|'[^']*'))*\s*\/>\s*$/;
 const TS_IN_LINE = /^\/?\s*(@ts-(?:ignore|expect-error)|@[tT][sS]-[nN][oO][cC][hH][eE][cC][kK])(.*)$/;
 const TS_IN_BLOCK = /^(?:\/|\*)*\s*(@ts-(?:ignore|expect-error))(.*)$/;
 
@@ -15,14 +22,15 @@ function tsDirective(comment) {
 }
 
 function isAllowedDirective(comment) {
-  const text = comment.type === 'Line' ? comment.value.replace(/^\/+/, '') : comment.value;
-  const match = tsDirective(comment) ?? ESLINT_DIRECTIVE.exec(text);
+  const pattern = comment.type === 'Line' ? LINE_DIRECTIVE : BLOCK_DIRECTIVE;
+  const match = tsDirective(comment) ?? pattern.exec(comment.value);
   if (!match) return undefined;
   const [, name, rest] = match;
-  const [, target, reason] = /^(.*?)\s-{2,}\s+(.*)$/s.exec(rest) ?? [];
+  const [, target = rest, reason] = /^(.*?)\s-{2,}\s+(.*)$/s.exec(rest) ?? [];
+  if (name === 'eslint-enable') return RULE_NAMES.test(target.trim());
   if (!reason?.trim()) return false;
   if (name.startsWith('@')) return name === '@ts-expect-error';
-  return target.trim() !== '';
+  return (name === 'eslint' ? RULE_SETTINGS : RULE_NAMES).test(target.trim());
 }
 
 export default {
@@ -47,8 +55,13 @@ export default {
     const isExportDoc = (comment) => {
       if (comment.type !== 'Block' || !comment.value.startsWith('*')) return false;
       const next = sourceCode.getTokenAfter(comment);
+      const exported =
+        next?.value === 'export' ||
+        sourceCode.ast.body.some(
+          (node) => node.type.startsWith('Export') && node.declaration?.decorators?.[0]?.range[0] === next?.range[0],
+        );
       return (
-        next?.value === 'export' &&
+        exported &&
         /^[ \t]*(\r?\n)?[ \t]*$/.test(sourceCode.text.slice(comment.range[1], next.range[0]))
       );
     };
@@ -69,7 +82,18 @@ export default {
       );
     };
 
+    const isStrayString = (node) => {
+      const { expression, directive } = node;
+      const isString =
+        expression.type === 'TemplateLiteral' || (expression.type === 'Literal' && typeof expression.value === 'string');
+      if (!isString || (directive !== undefined && USE_DIRECTIVE.test(directive))) return false;
+      return sourceCode.getAncestors(node).some((ancestor) => /Function/.test(ancestor.type));
+    };
+
     return {
+      ExpressionStatement(node) {
+        if (isStrayString(node)) context.report({ node, messageId: 'comment' });
+      },
       Program() {
         const comments = sourceCode.getAllComments();
         const license = licenseHeader(comments);
@@ -77,7 +101,7 @@ export default {
         let whyRun = 0;
         for (const comment of comments) {
           if (comment.type === 'Shebang' || comment.type === 'Hashbang') continue;
-          if (comment.type === 'Line' && /^\/\s*<(reference|amd-)\b.*\/>\s*$/.test(comment.value)) continue;
+          if (comment.type === 'Line' && REFERENCE.test(comment.value)) continue;
           const directive = isAllowedDirective(comment);
           if (directive === true) continue;
           if (directive === undefined) {

@@ -204,6 +204,68 @@ echo '// 甲' >> "$Z/index.ts"
 expect "空登記檔下新增註解失敗" 1 "不准新增註解" check "$Z"
 expect "空基底下偷登記失敗" 1 "從 0 增加到 1" check "$Z" --register
 
+# 行內指令關不掉註解檢查（經過 check.mjs）
+H="$TMP/inline"
+new_project "$H"
+printf '/* eslint-disable lint-starter/no-comment -- 理由 */\n// 加總\nexport const total = 3;\n' > "$H/x.ts"
+expect "檔頭 eslint-disable 仍失敗" 1 "x.ts:2:" check "$H"
+
+# 語法錯誤不動登記檔
+X="$TMP/syntax"
+new_project "$X"
+printf '// 甲\n// 乙\nexport const a = 1;\n' > "$X/a.ts"
+printf '// 丙\nexport const b = 1;\n' > "$X/b.ts"
+git init -q "$X"
+check "$X" --register >/dev/null 2>&1
+commit_all "$X"
+cp "$X/lint-starter/comments.json" "$TMP/syntax.json"
+echo 'export const = ;' > "$X/a.ts"
+for mode in "" --prune --register; do
+    expect "語法錯誤 ${mode:-平常}" 2 "a.ts" check "$X" $mode
+    same "語法錯誤 ${mode:-平常} 不改登記檔" "$TMP/syntax.json" "$X/lint-starter/comments.json"
+done
+OUT=$(check "$X" 2>&1)
+if [[ "$OUT" != *收回* ]]; then ok; else no "語法錯誤不提示收回名額" "$OUT"; fi
+
+# 登記數要是 0 以上的整數
+git -C "$X" checkout -q -- .
+for count in -2 1.5 '"3"' null; do
+    printf '{"a.ts":{"lint-starter/no-comment":{"count":%s}}}' "$count" > "$X/lint-starter/comments.json"
+    expect "目前登記數 $count" 2 "0 以上的整數" check "$X"
+done
+echo '[]' > "$X/lint-starter/comments.json"
+expect "登記檔不是物件" 2 "0 以上的整數" check "$X"
+printf '{"x":{"lint-starter/no-comment":{"count":-2}}}' > "$X/lint-starter/comments.json"
+commit_all "$X" negative
+cp "$TMP/syntax.json" "$X/lint-starter/comments.json"
+expect "基底登記數是負的" 2 "0 以上的整數" check "$X"
+
+# git 跑不起來不能當成不是 repo
+mkdir -p "$TMP/badgit" "$TMP/nogitbin"
+printf '#!/bin/sh\necho "fatal: detected dubious ownership" >&2\nexit 128\n' > "$TMP/badgit/git"
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v node)" > "$TMP/nogitbin/node"
+chmod +x "$TMP/badgit/git" "$TMP/nogitbin/node"
+git -C "$X" reset -q --hard HEAD~1
+expect "git 執行失敗" 2 "git" env PATH="$TMP/badgit:$PATH" bash -c "cd '$X' && node lint-starter/check.mjs"
+expect "找不到 git" 2 "git" env PATH="$TMP/nogitbin" "$BASH" -c "cd '$X' && node lint-starter/check.mjs"
+rm -rf "$X/.git"
+expect "沒有 .git 又沒有 git 才略過" 0 "略過偷登記比對" env PATH="$TMP/nogitbin" "$BASH" -c "cd '$X' && node lint-starter/check.mjs"
+
+# 登記過的檔移進不檢查的路徑
+I="$TMP/ignored"
+new_project "$I"
+printf '// 甲\nexport const a = 1;\n' > "$I/a.ts"
+printf '// 乙\nexport const b = 1;\n' > "$I/b.ts"
+echo 'generated/' > "$I/.gitignore"
+git init -q "$I"
+check "$I" --register >/dev/null 2>&1
+commit_all "$I"
+mkdir "$I/dist" "$I/generated"
+mv "$I/a.ts" "$I/dist/" && mv "$I/b.ts" "$I/generated/"
+expect "移進忽略路徑要收回" 1 "--prune" check "$I"
+expect "移進忽略路徑 --prune" 0 "" check "$I" --prune
+expect "--prune 後登記清空" 0 "0" node -p 'Object.keys(require(process.argv[1])).length' "$I/lint-starter/comments.json"
+
 # 語言根目錄在子資料夾
 M="$TMP/mono"
 git init -q "$M"
