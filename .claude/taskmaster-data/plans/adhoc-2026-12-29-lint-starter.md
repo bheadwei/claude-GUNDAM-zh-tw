@@ -2,9 +2,9 @@
 wbs_task: "none"
 slug: "lint-starter"
 created: "2026-12-29"
-updated: "2026-12-30"
-status: "⏳ 未開始"
-current_phase: 1
+updated: "2026-12-31"
+status: "🔄 進行中"
+current_phase: 2
 mode: "standard"
 files:
   - ".claude/templates/lint/**"
@@ -153,13 +153,13 @@ flowchart LR
 **防止偷登記**：拿登記檔跟基底分支比，總數不得增加（用總數，檔案改名才不會誤擋）。基底沒有登記檔視為第一次安裝，放行並印出登記了幾個；
 基底有、現在被刪 → 失敗；取不到基底 → 失敗並說明，不默默通過。
 
-### 階段 1: 共同約定 ⏳
+### 階段 1: 共同約定 ✅
 - **依賴**：無
-- [ ] 查官方文件並把結論與版本記進「發現與決策」：ESLint `--config`、`--no-inline-config`、`--suppressions-location` 合用時的行為與最低版本；typescript-eslint 目前建議的設定寫法；ruff `extend-immutable-calls`、`# noqa` 後面接理由；checkout、setup-uv、setup-node 的現行版本
-- [ ] 同樣查 GitLab CI 官方文件：merge request pipeline 的 `workflow:rules`（避免同一次推送跑兩份）、`GIT_DEPTH`、`CI_MERGE_REQUEST_TARGET_BRANCH_NAME` 與 `CI_COMMIT_BEFORE_SHA` 何時有值、job 裡能不能 `git fetch` 目標分支、「Pipelines must succeed」的位置與適用版本。公司 GitLab 可能較舊，記下每項需要的最低版本
-- [ ] 寫 `templates/lint/README.md`：上面的規格，加上安裝（含還沒有 `package.json` 時怎麼辦、CI 平台、內網 runner）、加一條規則、註解放行、移除 — 驗證：四節都在
-- [ ] 「加一條規則」只寫各語言的落點：ESLint 用 `no-restricted-syntax`／`no-restricted-imports` 的 `message`；ruff 用現成規則或 `banned-api` 的 `msg`；都表達不了就寫測試。原則連到 `learned/README.md`，不重抄
-- [ ] `run-tests.sh` 的 `_changed_rule`：`.claude/tests/skill-compliance/*` 改成 `.claude/tests/*`；選節測試「只改文件／範本 → 不跑」那條的輸入加上 `.claude/tests/lint-starter/ts/run.sh` — 驗證：`bash .claude/hooks/tests/run-tests.sh 選節`
+- [x] 查官方文件並把結論與版本記進「發現與決策」：ESLint `--config`、`--no-inline-config`、`--suppressions-location` 合用時的行為與最低版本；typescript-eslint 目前建議的設定寫法；ruff `extend-immutable-calls`、`# noqa` 後面接理由；checkout、setup-uv、setup-node 的現行版本
+- [x] 同樣查 GitLab CI 官方文件：merge request pipeline 的 `workflow:rules`（避免同一次推送跑兩份）、`GIT_DEPTH`、`CI_MERGE_REQUEST_TARGET_BRANCH_NAME` 與 `CI_COMMIT_BEFORE_SHA` 何時有值、job 裡能不能 `git fetch` 目標分支、「Pipelines must succeed」的位置與適用版本。公司 GitLab 可能較舊，記下每項需要的最低版本
+- [x] 寫 `templates/lint/README.md`：上面的規格，加上安裝（含還沒有 `package.json` 時怎麼辦、CI 平台、內網 runner）、加一條規則、註解放行、移除 — 驗證：四節都在
+- [x] 「加一條規則」只寫各語言的落點：ESLint 用 `no-restricted-syntax`／`no-restricted-imports` 的 `message`；ruff 用現成規則或 `banned-api` 的 `msg`；都表達不了就寫測試。原則連到 `learned/README.md`，不重抄
+- [x] `run-tests.sh` 的 `_changed_rule`：`.claude/tests/skill-compliance/*` 改成 `.claude/tests/*`；選節測試「只改文件／範本 → 不跑」那條的輸入加上 `.claude/tests/lint-starter/ts/run.sh` — 驗證：`bash .claude/hooks/tests/run-tests.sh 選節`
 - **預估**：Claude 約 5 分鐘，含查文件
 - **驗收**：
   - `printf '.claude/tests/lint-starter/ts/run.sh\n' | bash .claude/hooks/tests/run-tests.sh --changed - --dry-run` → 印「不跑」，不是整套
@@ -258,6 +258,13 @@ flowchart LR
 
 ## 發現與決策
 
+- 2026-12-31 **查過官方文件，規格有這些調整**（細節寫在 `templates/lint/README.md`，之後以那份為準；ESLint 參數合用是讀原始碼得出，要在階段 3 實跑確認）：
+  - ESLint 10.17.0：登記功能要 9.24.0 以上；`--config` 會取代專案設定；`--suppressions-location` 指到不存在的檔 → exit 2；有未收回的登記 → exit 2；只對 `error` 等級的規則有效；**登記的檔整個被刪掉時不會報**，由 `check.mjs` 自己比對
+  - typescript-eslint 8.79.0：用 `eslint/config` 的 `defineConfig`（`tseslint.config` 已棄用）；`.js` 類設定檔用 `disableTypeChecked`，`.mjs`／`.cjs` 要自己列；TypeScript 要 `<6.1`，npm 最新是 7.1.2
+  - ruff 0.17.8：`extend-immutable-calls` 要寫完整名稱 `fastapi.Depends`；`# noqa: T201 -- 理由` 有效；另有 `# ruff: ignore[]`、`file-ignore[]`、`disable[]` 三種關閉寫法，註解檢查要一起管
+  - GitHub Actions：`actions/checkout@v7`、`actions/setup-node@v7`；`astral-sh/setup-uv` 沒有主版本標籤，用 `@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2`
+  - GitLab：`workflow:rules` 只列 `merge_request_event` 與預設分支就不會跑兩份；`CI_COMMIT_BEFORE_SHA` 在 MR pipeline、第一個 commit、手動執行都是全 0
+- 2026-12-31 登記檔兩種語言都叫 `lint-starter/comments.json`；結束碼統一 0／1／2
 - 2026-12-30 **範圍調整**：加入基本 lint、專案 CI、`/verify` 判 FAIL、「重複的錯改成檢查」五條。註解檢查依使用者補充列為正式範圍，不是選配
 - 2026-12-30 **改掉舊決定「不用需要型別資訊的規則」**：基本款要用，沒 `await` 的 Promise 只有這樣抓得到；代價是 ESLint 較慢。註解檢查仍不用型別資訊
 - 2026-12-30 **舊計畫的過時處**：`gd` 已取代更新腳本，`scope_rules` 涵蓋 `.claude/templates`、不含 `.github` 與 `.gitlab-ci.yml`，所以不用改 `gd`，也碰不到專案 CI；重疊的分支都已合併

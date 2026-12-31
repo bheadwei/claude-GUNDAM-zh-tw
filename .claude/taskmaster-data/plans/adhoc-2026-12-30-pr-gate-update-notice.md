@@ -303,6 +303,7 @@ flowchart LR
 
 ## 發現與決策
 
+- 2026-12-31 **`glab` 與 push option 已查官方文件，規格的旗標表正確**：`glab mr create`／`mr new`，`-b/--target-branch`、`-s/--source-branch`、`--draft`（`--wip` 同義，也要認）、`-d` 是描述不是草稿、`-H` 是來源專案、`-h/--help`；`merge_request.create`、`.target`（11.10）、`.draft`（15.0）。push option 的值不能含換行；`glab auth status --hostname <主機>`
 - 2026-12-30 **standard 的提醒會在 PR 開出去之後才被看到**：官方文件寫 `PreToolUse` 的 `additionalContext` 跟工具結果一起送達。要在開之前就看到，只能擋一次或跳確認，兩者都不是「只提醒」
 - 2026-12-30 **不用 async hook 送提醒**：官方文件寫 async 的結果要等下一輪對話才送達，`-p` 模式結束時還會被砍掉，而且要多一個事件接線。改成背景查完寫快取，下次開對話時讀
 - 2026-12-30 **不只比編號相不相同**：`GD_REF` 裝的版本跟 main 一定不同，光比相同與否會叫使用者裝回舊版。所以不同時再確認 lock 的編號在 main 歷史裡

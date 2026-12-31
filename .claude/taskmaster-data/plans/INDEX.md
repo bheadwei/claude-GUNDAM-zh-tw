@@ -22,7 +22,7 @@
 | adhoc-2026-12-28 | 刪除只防專案外：`RM_STATE_GATE` 加 `project` 檔位（`archive/adhoc-2026-12-28-boundary-gate.md`，分支 `feat/project-boundary-gate`） | - | ✅ 完成（已歸檔） | 2026-12-30 |
 | adhoc-2026-12-29 | pstack 五項修正：可刪程式清理一次、嚴重問題附證據、重複的錯改成檢查、先實際執行再問人、測試兩問（`archive/adhoc-2026-12-29-pstack-five-fixes.md`，分支 `feat/pstack-five-fixes`、`chore/integrate-doc-diagram`） | - | ✅ 完成（已歸檔） | 2026-12-30 |
 | adhoc-2026-12-29-b | `/verify` 畫面類驗收開瀏覽器操作並截圖（`archive/adhoc-2026-12-29-verify-ui-evidence.md`，分支 `feat/verify-ui-evidence`） | - | ✅ 完成（已歸檔） | 2026-12-30 |
-| adhoc-2026-12-29-c | 專案檢查：基本 lint、擋不必要的註解、專案自己的 CI（`adhoc-2026-12-29-lint-starter.md`，分支 `feat/project-lint-ci`） | - | ⏳ 未開始（0/5 階段） | 2026-12-30 |
+| adhoc-2026-12-29-c | 專案檢查：基本 lint、擋不必要的註解、專案自己的 CI（`adhoc-2026-12-29-lint-starter.md`，分支 `feat/project-lint-ci`） | - | 🔄 進行中（1/5 階段） | 2026-12-31 |
 | adhoc-2026-12-30 | 沒驗證就開 PR 會被擋；模板有新版會提醒（`adhoc-2026-12-30-pr-gate-update-notice.md`，分支 `feat/project-lint-ci`，與上一份平行，合併順序見該檔） | - | 🔄 進行中（1/4 階段） | 2026-12-31 |
 | adhoc-2026-12-29-d | 一個指令 `gd`：把模板裝到新專案、更新到既有專案，並移除 `.mcp.json` 範本（`archive/adhoc-2026-12-29-template-one-command.md`，分支 `feat/template-one-command`） | - | ✅ 完成（已歸檔） | 2026-12-30 |
 
