@@ -15,7 +15,7 @@ git -c init.defaultBranch=main clone -q --bare "$TU/src" "$TU/remote.git" 2>/dev
 
 # 記下每次 git 呼叫再轉給真的 git
 TU_REAL_GIT=$(command -v git)
-printf '#!/usr/bin/env bash\necho "$*" >> "%s"\nexec "%s" "$@"\n' "$TU/git.log" "$TU_REAL_GIT" > "$TU/bin/git"
+printf '#!/usr/bin/env bash\necho "$* | ${GIT_TERMINAL_PROMPT-unset} [${GIT_ASKPASS-unset}] [${SSH_ASKPASS-unset}] ${GCM_INTERACTIVE-unset}" >> "%s"\nexec "%s" "$@"\n' "$TU/git.log" "$TU_REAL_GIT" > "$TU/bin/git"
 # 只有第一次呼叫會睡：測試殺掉它之後，背景檢查就會失敗收工
 printf '#!/usr/bin/env bash\n[ -e "%s" ] && exit 1\necho $$ > "%s"\nexec sleep 30\n' "$TU/slow.pid" "$TU/slow.pid" > "$TU/slow/git"
 chmod +x "$TU/bin/git" "$TU/slow/git"
@@ -70,18 +70,36 @@ rm -rf "$SANDBOX/scripts"
 
 # 24 小時節流
 tu_fresh; tu_lock "$TU_OLD"; tu_ctx PATH="$TU/bin:$PATH" >/dev/null
+tu_call=$(grep ls-remote "$TU/git.log" 2>/dev/null)
 expect_eq "第一次開 → 啟動背景檢查" "1" "$(tu_gitcalls ls-remote)"
 rm -f "$TU/git.log"; tu_ctx PATH="$TU/bin:$PATH" >/dev/null
 expect_eq "24 小時內再開 → 不啟動背景檢查" "0" "$(tu_gitcalls)"
 printf 'v1 %s %s - 0\n' "$(($(date +%s) - 90000))" "$TU_OLD" > "$TU_CACHE"
 tu_ctx PATH="$TU/bin:$PATH" >/dev/null
 expect_eq "25 小時前查過 → 啟動" "1" "$(tu_gitcalls ls-remote)"
+tu_fresh; tu_lock "$TU_OLD"; printf 'v1 %s %s - 0\n' "$(($(date +%s) + 90000))" "$TU_OLD" > "$TU_CACHE"
+tu_ctx PATH="$TU/bin:$PATH" >/dev/null
+expect_eq "快取時間在未來（時鐘調過）→ 啟動" "1" "$(tu_gitcalls ls-remote)"
+
+tu_fresh; tu_lock "$TU_OLD"; printf 'v1 %s %s 2 1\n' "$(($(date +%s) - 90000))" "$TU_OLD" > "$TU_CACHE"
+expect_not_contains "已提醒過、隔天重新檢查 → 不提醒" "$TU_MARK" "$(tu_ctx)"
+expect_eq "隔天重新檢查後仍記得落後數與已提醒" "2 1" "$(tu_field 4) $(tu_field 5)"
+expect_not_contains "已提醒過、隔天檢查完再開 → 不提醒" "$TU_MARK" "$(tu_ctx)"
 
 # 不會卡在帳密、低速會中止、不碰鑰匙圈
-tu_call=$(grep ls-remote "$TU/git.log" 2>/dev/null)
 expect_contains "清掉 credential.helper" "-c credential.helper= " "$tu_call"
 expect_contains "清掉 github.com 專屬的 helper" "-c credential.https://github.com.helper= " "$tu_call"
 expect_contains "低速中止" "http.lowSpeedTime=15" "$tu_call"
+expect_contains "不跳出帳密詢問" "| 0 [] [] never" "$tu_call"
+
+# 使用者把 https 改寫成 ssh 時，不能啟動 ssh（會問 passphrase 或解鎖鑰匙圈）
+mkdir -p "$TU/home" "$TU/sshbin"
+printf '[url "git@example.invalid:"]\n\tinsteadOf = https://example.invalid/\n' > "$TU/home/.gitconfig"
+printf '#!/usr/bin/env bash\n: > "%s"\nexit 1\n' "$TU/ssh.called" > "$TU/sshbin/ssh"; chmod +x "$TU/sshbin/ssh"
+tu_fresh; tu_lock "$TU_OLD"
+tu_ctx HOME="$TU/home" PATH="$TU/sshbin:$TU/bin:$PATH" TEMPLATE_UPDATE_URL=https://example.invalid/t.git >/dev/null
+expect_eq "https 被改寫成 ssh → 有嘗試檢查" "1" "$(tu_gitcalls ls-remote)"
+[ ! -e "$TU/ssh.called" ] && ok "https 被改寫成 ssh → 不啟動 ssh" || ng "https 被改寫成 ssh → 不啟動 ssh" "沒有呼叫" "有呼叫"
 
 # 遠端網址不存在
 tu_fresh; tu_lock "$TU_OLD"

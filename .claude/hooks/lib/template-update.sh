@@ -66,7 +66,7 @@ template_update_notice() {
     fi
 
     _tu_read_cache "$cache" || true
-    [ -n "$TU_T" ] && [ $((now - TU_T)) -lt 86400 ] || due=1
+    [ -n "$TU_T" ] && [ "$TU_T" -le "$now" ] && [ $((now - TU_T)) -lt 86400 ] || due=1
 
     if [ "$commit" = - ]; then
         if [ "$due" = 1 ] || [ "$TU_C" != - ]; then
@@ -105,6 +105,8 @@ _tu_check() { # <快取檔> <lock 編號>
     local cache="$1" commit="$2" latest behind
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_NAMESPACE
     export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="" SSH_ASKPASS="" GCM_INTERACTIVE=never
+    # 使用者的 insteadOf 可能把網址改成 ssh，那會問 passphrase 或解鎖鑰匙圈
+    export GIT_ALLOW_PROTOCOL=https:file
     _TU_LIMIT=()
     # Windows 的 System32\timeout.exe 是另一個程式，不認得 --version
     timeout --version >/dev/null 2>&1 </dev/null && _TU_LIMIT=(timeout 20)
