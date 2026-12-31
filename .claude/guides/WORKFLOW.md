@@ -595,5 +595,5 @@ bash .claude/scripts/check-counts.sh --tests 2177         # 文件計數一致�
 CI（`.github/workflows/template-ci.yml`）會在 push 與 PR 時自動跑整套與計數檢查，
 加上 Windows/Git Bash 的回歸測試、shell 與 PowerShell 語法、`gd` 三平台測試與沙箱實跑。
 
-整套 2200 個案例，全綠才算沒破壞閘門；什麼時候跑整套、什麼時候依改動挑，唯一來源是
+整套 2427 個案例，全綠才算沒破壞閘門；什麼時候跑整套、什麼時候依改動挑，唯一來源是
 `commands/verify.md` 步驟 4。詳見 `.claude/hooks/tests/README.md`。
