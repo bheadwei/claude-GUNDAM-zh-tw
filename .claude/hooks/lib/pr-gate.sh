@@ -4,7 +4,7 @@
 # critical 沒有有效的驗證紀錄 → deny；standard、或看不出等級但改了超過 2 個程式檔 → 只提醒；其他不出聲。
 # 一般的 `git push` 不擋：推到 github.com 以外、critical、沒有有效紀錄時，每個 commit 提醒一次。
 #
-# 判斷不出來一律放行：只有「確定是 critical，而且確定沒有有效紀錄」才擋。
+# 判斷不出來一律放行：只有「確定是 critical，而且確定沒有有效紀錄」才擋。因此放行的會在 hooks.log 留原因。
 #
 # 切段用 cmd_split 先篩（它會清空引號內容），確定有候選才用 _rm_tokenize／_ds_ps_tokenize 從
 # 原始指令取路徑、分支、push option 的值；cmd_split 是 bash 語法，PowerShell 直接走後者。
@@ -25,6 +25,9 @@ SCOPE=(':(top)' ':(top,exclude).claude/taskmaster-data' ':(top,exclude).claude/c
 PR_NOTICE="" PR_NOTICE_SHA="" PR_NOTICE_FILE=""
 
 # 以下函式的「字」沿用 _rm_tokenize 的格式：S 開頭是字面值，U 開頭含展開、內容判斷不了
+
+# 訊息不放 remote 網址（可能帶憑證）
+_prg_log() { declare -F log >/dev/null 2>&1 && log "pr gate: $1"; return 0; }
 
 # _prg_join <目錄> <字> → REPLY：cd 或 -C 之後的目錄；判斷不了是空字串
 _prg_join() {
@@ -88,7 +91,7 @@ _prg_opts() {
     done
 }
 
-# _prg_lead <字>… → REPLY：真正執行的字是第幾個（略過 X=1、env、timeout 60、then、$url = 這類前綴）
+# _prg_lead <字>… → REPLY：真正執行的字是第幾個（略過 X=1、env、sudo、timeout 60、then、$url = 這類前綴）
 _prg_lead() {
     local -a w=("$@")
     local n=$# i=0 raw
@@ -96,7 +99,7 @@ _prg_lead() {
         raw="${w[i]:1}"
         case "$raw" in
             [A-Za-z_]*=*|'$'*|=|then|do|else|if|elif|while|until|'!'|'{') i=$((i + 1)) ;;
-            env|time|nice|nohup|command|exec|timeout)
+            env|time|nice|nohup|command|exec|timeout|sudo|winpty)
                 i=$((i + 1))
                 while [ "$i" -lt "$n" ] && [[ ${w[i]:1} == -* ]]; do
                     case "${w[i]:1}" in -u|-n|-k|-s) i=$((i + 2)) ;; *) i=$((i + 1)) ;; esac
@@ -124,7 +127,7 @@ _prg_source() {
 }
 
 _prg_deny() {
-    declare -F log >/dev/null 2>&1 && log "pr gate: deny"
+    _prg_log deny
     jq -n --arg r "$1" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
     exit 0
 }
@@ -156,6 +159,19 @@ _prg_refs() {
     _SRC="${ls:-$os}"; _TAG=""
     [ -z "$ls" ] && _TAG="$tg"
     return 0
+}
+
+# _prg_worktree_of <root> <分支> → REPLY：checkout 著這條分支的目錄，沒有就是空字串
+_prg_worktree_of() {
+    local l dir=""
+    REPLY=""
+    while IFS= read -r l; do
+        l="${l%$'\r'}"
+        case "$l" in
+            "worktree "*) dir="${l#worktree }" ;;
+            "branch refs/heads/$2") [ -d "$dir" ] && REPLY="$dir"; return 0 ;;
+        esac
+    done < <(git -C "$1" worktree list --porcelain 2>/dev/null)
 }
 
 # _prg_verified <root> <來源 commit> —— 有有效的驗證紀錄回 0；沒有時 _WHY 寫差在哪
@@ -198,7 +214,10 @@ _prg_plan_done() {
     fi
     # 純數字的編號在 commit 訊息裡分不出是不是任務編號
     [[ $p_wbs =~ ^[A-Za-z0-9._-]*[^0-9][A-Za-z0-9._-]*$ && $p_wbs != none ]] || return 0
-    [ "$have_msgs" = 1 ] || { msgs=$(git -C "$root" log --format=%B "$_BASE..$src" 2>/dev/null) || msgs=""; have_msgs=1; }
+    [ "$have_msgs" = 1 ] || {
+        have_msgs=1
+        msgs=$(git -C "$root" log --format=%B "$_BASE..$src" 2>/dev/null) || { msgs=""; _prg_log "git log 失敗，commit 訊息不列入等級判斷"; }
+    }
     [[ $msgs == *"$p_wbs"* ]] || return 0
     id="${p_wbs//./[.]}"
     re="(^|[^A-Za-z0-9.])$id(\$|[^A-Za-z0-9.]|[.](\$|[^A-Za-z0-9]))"
@@ -210,10 +229,11 @@ _prg_plan_done() {
 # → _LV（0 看不出來／1 quick／2 standard／3 critical）、_FROM（從哪裡判的）、_NCODE（改了幾個程式檔）。判斷不了回 1
 _prg_level() {
     local root="$1" src="$2" files f plans=$'\n' l path="" cur text fence=0
-    local p_mode="" p_status="" p_wbs="" msgs="" have_msgs=0 mf m="" now mtime
+    local p_mode="" p_status="" p_wbs="" msgs="" have_msgs=0 mf m="" now mtime out rc=0
     local re='^(mode|status|wbs_task):[[:space:]]*["'\'']?([^"'\''#]*)'
     _LV=0 _FROM="" _NCODE=0
-    files=$(git -C "$root" -c core.quotepath=off diff --name-only --no-renames "$_BASE...$src" 2>/dev/null) || return 1
+    files=$(git -C "$root" -c core.quotepath=off diff --name-only --no-renames "$_BASE...$src" 2>/dev/null) \
+        || { _prg_log "git diff 失敗（shallow clone 或沒有共同起點），放行"; return 1; }
     while IFS= read -r f; do
         case "$f" in
             .claude/taskmaster-data/plans/*.md) plans="$plans$f"$'\n' ;;
@@ -223,6 +243,9 @@ _prg_level() {
     done <<< "$files"
 
     # 一次讀完所有 plan 的 frontmatter；`---` 一起抓，才分得出內文裡的 mode:
+    out=$(git -C "$root" -c core.quotepath=off -c grep.column=false grep --no-color -n -E \
+        -e '^(mode|status|wbs_task):' -e '^---[[:space:]]*$' "$src" -- '.claude/taskmaster-data/plans/*.md' 2>/dev/null) || rc=$?
+    [ "$rc" -le 1 ] || _prg_log "git grep 失敗（結束碼 $rc），plan 不列入等級判斷"
     while IFS= read -r l; do
         l="${l%$'\r'}"; l="${l#*:}"; cur="${l%%:*}"; l="${l#*:}"; text="${l#*:}"
         if [ "$cur" != "$path" ]; then
@@ -234,8 +257,7 @@ _prg_level() {
         [ "$fence" -eq 1 ] && [[ $text =~ $re ]] || continue
         m="${BASH_REMATCH[2]}"; m="${m%"${m##*[![:space:]]}"}"
         case "${BASH_REMATCH[1]}" in mode) p_mode="$m" ;; status) p_status="$m" ;; wbs_task) p_wbs="$m" ;; esac
-    done < <(git -C "$root" -c core.quotepath=off -c grep.column=false grep --no-color -n -E \
-        -e '^(mode|status|wbs_task):' -e '^---[[:space:]]*$' "$src" -- '.claude/taskmaster-data/plans/*.md' 2>/dev/null)
+    done <<< "$out"
     [ -n "$path" ] && _prg_plan_done
 
     mf="$root/.claude/taskmaster-data/.current-task-mode"
@@ -286,22 +308,23 @@ _prg_github() {
 # _prg_check <create|push> <目錄> <目標分支的字或空> <來源的字或空> <前面有會產生 commit 的指令 0/1> [remote 的字]
 # common 是 pr_gate 的 local，靠動態作用域讀到
 _prg_check() {
-    local kind="$1" pre="$5" root base="" src_name="" head="" branch="" src here=1 warned="" verified=0 next name
+    local kind="$1" pre="$5" root base="" src_name="" head="" branch="" src here=1 warned="" verified=0 next name where
     [ -n "$2" ] && _prg_root "$2" || return 0
-    root="$REPLY"
+    root="$REPLY" where="$REPLY"
     [ "$REPLY2" -ef "$common" ] || return 0
     [ "${3:0:1}" = S ] && { base="${3:1}"; base="${base#refs/heads/}"; }   # `--base "$BASE"` 讀不到值，當成沒指定
     if [ -n "$4" ]; then _prg_source "$4" || return 0; src_name="$REPLY"; fi
 
     { IFS= read -r head; IFS= read -r branch; } < <(git -C "$root" rev-parse HEAD --abbrev-ref HEAD 2>/dev/null)
     head="${head%$'\r'}" branch="${branch%$'\r'}"
-    [ -n "$branch" ] || return 0
+    [ -n "$branch" ] || { _prg_log "讀不到目前的 commit，放行"; return 0; }
     [ "$src_name" = "$branch" ] && src_name=""
     src="$head"
     if [ -n "$src_name" ]; then
         here=0
         _prg_refs "$root" "$base" "$src_name"
-        [ -n "$_SRC" ] && [ -z "$_TAG" ] || return 0
+        [ -z "$_TAG" ] || return 0
+        [ -n "$_SRC" ] || { _prg_log "找不到來源分支 $src_name，放行"; return 0; }
         src="$_SRC"
     fi
 
@@ -313,11 +336,12 @@ _prg_check() {
     fi
 
     [ "$here" = 1 ] || pre=0
+    if [ "$here" = 0 ]; then _prg_worktree_of "$root" "$src_name"; where="$REPLY"; fi
     _WHY=""
-    _prg_verified "$root" "$src" && verified=1
+    _prg_verified "${where:-$root}" "$src" && verified=1
     [ "$verified" = 1 ] && [ "$pre" = 0 ] && return 0
     [ "$here" = 1 ] && _prg_refs "$root" "$base" ""
-    [ -n "$_BASE" ] || return 0
+    [ -n "$_BASE" ] || { _prg_log "找不到目標分支 ${base:-（origin/HEAD、main 都沒有）}，放行"; return 0; }
     _prg_level "$root" "$src" "$here" || return 0
     [ "$_NCODE" -gt 0 ] || [ "$pre" = 1 ] || return 0
     name="${src_name:-$branch}"
@@ -338,9 +362,10 @@ _prg_check() {
         3)  ;;
         *)  return 0 ;;
     esac
-    next="1. 跑 \`/verify pre-pr\`；有還沒 commit 的改動先 commit 再跑
+    if [ -n "$where" ]; then where="在 $where"; else where="在 $root 切到 $name 之後"; fi
+    next="1. $where 跑 \`/verify pre-pr\`；有還沒 commit 的改動先 commit 再跑
 2. PASS 之後重試同一條指令。走 \`/pr\` 會連把關鏈一起做"
-    [ "$pre" = 1 ] && next="1. 先單獨 commit，再跑 \`/verify pre-pr\`
+    [ "$pre" = 1 ] && next="1. $where 先單獨 commit，再跑 \`/verify pre-pr\`
 2. PASS 之後單獨跑開 PR／MR 的那段。走 \`/pr\` 會連把關鏈一起做"
     _prg_deny "⛔ 分支 $name 是 critical，還沒有有效的驗證紀錄，不能開 PR／MR（草稿也一樣）。
 
@@ -354,40 +379,90 @@ $next
 （關閉：設定檔 env 的 PR_GATE=off，重開 session 生效；立即生效的是 /suggest-mode off）"
 }
 
+# _prg_restores <git checkout 之後的字>… —— 確定只是還原檔案、沒有換分支回 0
+_prg_restores() {
+    local k
+    for ((k = 1; k < $#; k++)); do [ "${!k}" = S-- ] && return 0; done    # `--` 後面還有字：一定是路徑
+    _prg_opts bB "--orphan --conflict --pathspec-from-file" "$@"
+    for k in ${_ON[@]+"${_ON[@]}"}; do
+        case "$k" in -b|-B|--orphan|-t|--track|-d|--detach) return 1 ;; esac
+    done
+    [ "${#_PS[@]}" -ge 2 ] || [ "${_PS[0]:-}" = S. ]
+}
+
+# _prg_expand <_rm_tokenize 的輸出> <原始指令> → REPLY：雙引號裡的 `$(…)` 會執行，但切字後整串是一個字。
+# 從原始指令把裡面的內容另外切段，插在它所在的那一段前面，深度往內加
+_prg_expand() {
+    local line rest head t l d out="" i=0 j used=" " stop=$'\n\t"\')\\'
+    local -a w subs=()
+    REPLY="$1"
+    [[ $1 == *$'\tU'*'$('* ]] || return 0
+    rest="$2"
+    while [[ $rest == *'$('* ]]; do
+        head="${rest%%'$('*}"; rest="${rest#*'$('}"
+        [[ $head == *'\' ]] || subs+=("$rest")
+    done
+    while IFS= read -r line; do
+        IFS=$'\t' read -r -a w <<< "$line"
+        for t in ${w[@]+"${w[@]:1}"}; do
+            [[ $t == U*'$('* && ( $t =~ $re_cli || $t =~ $re_push ) ]] || continue
+            for ((j = 0; j < ${#subs[@]}; j++)); do
+                head="${subs[j]%%["$stop"]*}"
+                [[ $used != *" $j "* && $t == *'$('"$head"* ]] || continue
+                used="$used$j "
+                # 前面補 `(`：回到深度 0 就是這個 `$(…)` 收尾了
+                while IFS= read -r l; do
+                    d="${l%%$'\t'*}"; d="${d#D}"
+                    [ "$d" -gt 0 ] || break
+                    i="${w[0]#D}"
+                    out="${out}D$((i + d))"$'\t'"${l#*$'\t'}"$'\n'
+                done < <(_rm_tokenize "(${subs[j]}")
+            done
+        done
+        out="$out$line"$'\n'
+    done <<< "$1"
+    REPLY="$out"
+}
+
 pr_gate() {
     local tool="$1" cmd="$2" start="${3:-$4}" common toks line segs
     local re_cli='(gh|glab|gh\.exe|glab\.exe|""|'"''"')[[:space:]]([^'$'\n'']*[[:space:]])?(pr|mr)[[:space:]]([^'$'\n'']*[[:space:]])?(create|new)([^[:alnum:]_-]|$)'
     local re_push='git(\.exe)?[[:space:]]([^'$'\n'']*[[:space:]])?push([^[:alnum:]_-]|$)'
     [ "${PR_GATE:-on}" = off ] && return 0
-    declare -F _rm_tokenize >/dev/null 2>&1 && declare -F cmd_split >/dev/null 2>&1 || return 0
+    declare -F _rm_tokenize >/dev/null 2>&1 && declare -F cmd_split >/dev/null 2>&1 && declare -F _ds_ps_tokenize >/dev/null 2>&1 \
+        || { _prg_log "切字函式載入失敗，放行"; return 0; }
     command -v git >/dev/null 2>&1 || return 0
     _prg_root "$5" || return 0
     common="$REPLY2"
 
     if [ "$tool" = PowerShell ]; then
-        declare -F _ds_ps_tokenize >/dev/null 2>&1 || return 0
         toks=$(_ds_ps_tokenize "$cmd")
     else
         segs=$'\n'"${CMD_SEGS-}"
         if [[ $segs != *$'\ngit push'* ]]; then
             segs=$(cmd_split "${cmd//$'\\\n'/ }")
+            # 雙引號裡的 `$(…)` 被 cmd_split 清掉了，看原始指令
+            [[ $cmd == *'$('* ]] && segs="$segs"$'\n'"${cmd//$'\\\n'/ }"
             [[ $segs =~ $re_cli || $segs =~ $re_push ]] || return 0
         fi
         toks=$(_rm_tokenize "$cmd")
     fi
     toks="${toks//$'\r'/}"
-    [[ $toks == *$'\tX' ]] && return 0      # 引號或 heredoc 沒配對
+    [[ $toks == *$'\tX' ]] && { _prg_log "引號或 heredoc 沒配對，判斷不了，放行"; return 0; }
+    if [ "$tool" != PowerShell ]; then _prg_expand "$toks" "$cmd"; toks="$REPLY"; fi
 
     # 括號裡的 cd 出了括號就不算，所以每一層各記一個目錄
     local -a w dirs=("$start") pushes=() pushdirs=() pushremotes=() pushpre=()
-    local depth last=0 k i name pre=0 created=0 gdir j sub base src mr n v
+    local depth last=0 k i name pre=0 created=0 gdir j sub base src mr n v switched=0
     local -a _ON _OV _PS refs
     while IFS= read -r line; do
+        [ -n "$line" ] || continue
         IFS=$'\t' read -r -a w <<< "$line"
         depth=0
         [[ ${w[0]} == D* ]] && depth="${w[0]#D}"
         for ((k = last + 1; k <= depth; k++)); do dirs[k]="${dirs[last]}"; done
         last=$depth
+        [ "${#w[@]}" -gt 1 ] || continue
         w=("${w[@]:1}")
         _prg_lead "${w[@]}"; i=$REPLY
         [ "$i" -lt "${#w[@]}" ] || continue
@@ -401,16 +476,16 @@ pr_gate() {
             popd|[Pp]op-[Ll]ocation) dirs[depth]="" ;;
             gh|glab)
                 if [ "$name" = gh ]; then
-                    _prg_opts aBbFHlmprTtR "--assignee --attach --base --body --body-file --head --label --milestone --project --recover --reviewer --template --title --repo" "${w[@]:i+1}"
+                    _prg_opts aBbFHlmprTtR "--assignee --attach --base --body --body-file --head --label --milestone --project --recover --reviewer --template --title --repo" ${w[@]+"${w[@]:i+1}"}
                     sub=pr
                 else
-                    _prg_opts adHlmisbtR "--assignee --attach --description --description-file --head --label --merge-after --milestone --related-issue --reviewer --source-branch --target-branch --template --title --repo" "${w[@]:i+1}"
+                    _prg_opts adHlmisbtR "--assignee --attach --description --description-file --head --label --merge-after --milestone --related-issue --reviewer --source-branch --target-branch --template --title --repo" ${w[@]+"${w[@]:i+1}"}
                     sub=mr
                 fi
                 [ "${_PS[0]:-}" = "S$sub" ] || continue
                 case "${_PS[1]:-}" in Screate|Snew) ;; *) continue ;; esac
                 base="" src=""
-                for k in "${!_ON[@]}"; do
+                for k in ${_ON[@]+"${!_ON[@]}"}; do
                     case "$sub ${_ON[k]}" in
                         *" --help"|*" -h"|*" --dry-run") continue 2 ;;
                         "pr --base"|"pr -B"|"mr --target-branch"|"mr -b") base="${_OV[k]}" ;;
@@ -418,6 +493,7 @@ pr_gate() {
                     esac
                 done
                 [ "${src:0:1}" = S ] && { src="${src:1}"; src="S${src##*:}"; }      # gh 的 `使用者:分支`
+                [ "$switched" = 0 ] || { _prg_log "同一條指令前面可能換了分支，放行"; continue; }
                 created=1
                 _prg_check create "${dirs[depth]}" "$base" "$src" "$pre" ;;
             git)
@@ -434,13 +510,14 @@ pr_gate() {
                 done
                 case "${w[j]:-}" in
                     Scommit|Smerge|Srebase|Scherry-pick|Spull) pre=1; continue ;;
-                    Sswitch|Scheckout) return 0 ;;
+                    Sswitch) switched=1; continue ;;
+                    Scheckout) _prg_restores ${w[@]+"${w[@]:j+1}"} || switched=1; continue ;;
                     Spush) ;;
                     *) continue ;;
                 esac
-                _prg_opts o "--push-option --repo --receive-pack --exec" "${w[@]:j+1}"
+                _prg_opts o "--push-option --repo --receive-pack --exec" ${w[@]+"${w[@]:j+1}"}
                 base="" mr=0 v=""
-                for k in "${!_ON[@]}"; do
+                for k in ${_ON[@]+"${!_ON[@]}"}; do
                     case "${_ON[k]}" in
                         --dry-run|-n|--help|-h|--delete|-d) continue 2 ;;
                         --tags) v=tags ;;
@@ -451,6 +528,7 @@ pr_gate() {
                             esac ;;
                     esac
                 done
+                [ "$switched" = 0 ] || { _prg_log "同一條指令前面可能換了分支，放行"; continue; }
                 refs=()
                 for ((k = 1; k < ${#_PS[@]}; k++)); do
                     src="${_PS[k]}"
@@ -477,7 +555,7 @@ pr_gate() {
 
     # 同一條指令真的有開 PR／MR 時，結論已經在上面講了
     [ "$created" = 0 ] || return 0
-    for k in "${!pushes[@]}"; do
+    for k in ${pushes[@]+"${!pushes[@]}"}; do
         [ -z "$PR_NOTICE" ] || break
         _prg_check push "${pushdirs[k]}" "" "${pushes[k]}" "${pushpre[k]}" "${pushremotes[k]}"
     done

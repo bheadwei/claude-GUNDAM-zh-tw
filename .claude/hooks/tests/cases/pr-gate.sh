@@ -72,6 +72,18 @@ o=$(pg_run 'gh pr create --fill')
 expect_decision "critical plan 已歸檔、沒有紀錄 → deny" deny "$o"
 expect_contains "擋下的訊息有 plan 檔名" "9.1-pay.md" "$o"
 expect_contains "擋下的訊息有下一步" "/verify pre-pr" "$o"
+# pg_logged <名稱> <子字串> —— 前一次 hook 在 hooks.log 留了原因；看完清空
+PG_LOG="$PG/.claude/logs/hooks.log"
+pg_logged() { expect_contains "$1" "$2" "$(cat "$PG_LOG" 2>/dev/null)"; : > "$PG_LOG"; }
+: > "$PG_LOG"
+for c in 'git switch other && gh pr create' 'git checkout -b other && gh pr create' 'git checkout other && gh pr create' 'git checkout other -- && gh pr create'; do
+    expect_silent "$c → 判斷不了，放行" "$(pg_run "$c" Bash "$PG" BRANCH_SWITCH_GATE=off)"
+    pg_logged "  並記 log" "pr gate: "
+done
+for c in 'git checkout -- package-lock.json && gh pr create' 'git checkout HEAD -- a.py 2>/dev/null; gh pr create' \
+    'git checkout HEAD a.py && gh pr create' 'git checkout . && gh pr create' 'gh pr create; git checkout main'; do
+    expect_decision "$c → 沒有換分支，照擋" deny "$(pg_run "$c")"
+done
 pg_on crit2
 o=$(pg_run 'gh pr create --fill')
 expect_decision "critical plan 還在 plans/、沒有紀錄 → deny" deny "$o"
@@ -87,7 +99,10 @@ expect_silent "驗證後只 commit wbs.md → 仍有效" "$(pg_run 'gh pr create
 o=$(pg_run 'git commit -am x && gh pr create --fill')
 expect_decision "紀錄有效，但同一條指令前面有 git commit → deny" deny "$o"
 expect_contains "訊息要求拆成兩步" "拆成兩步" "$o"
-expect_silent "前面有 git switch → 判斷不了，放行" "$(pg_run 'git switch other && gh pr create --fill')"
+for c in merge rebase cherry-pick pull; do
+    expect_contains "紀錄有效，但前面有 git $c → 擋下並要求拆成兩步" "拆成兩步" \
+        "$(pg_run "git $c other && gh pr create --fill" Bash "$PG" MERGE_NOFF_GATE=off GIT_BACKUP_GATE=off)"
+done
 for c in 'glab mr create --fill' 'git push -o merge_request.create'; do
     expect_silent "有效紀錄：$c → 放行" "$(pg_run "$c")"
 done
@@ -153,6 +168,12 @@ pg_branch msg-miss
 pg_commit src/l.py a 'chore: 升到 v2.1'; pg_commit src/l.py b 'chore: 12.1 與 2.1.3 與 2.10'
 expect_silent "commit 訊息只有 v2.1、12.1、2.1.3、2.10 → 不算" "$(pg_run 'gh pr create --fill')"
 
+pg_on main
+pg_commit .claude/taskmaster-data/plans/7-n.md "$(pg_plan critical '🔄 進行中' 7)" 'docs: 計畫'
+pgit update-ref refs/remotes/origin/main main
+pg_branch msg-num; pg_commit src/n.py a 'fix: 修掉 7 個錯字'
+expect_silent "wbs_task 是純數字 → 不比對 commit 訊息" "$(pg_run 'gh pr create --fill')"
+
 # 本機 main 落後：critical plan 已在 origin/main，不算這條分支的
 pg_branch behind-src
 pg_commit .claude/taskmaster-data/plans/9.6-z.md "$(pg_plan critical '✅ 完成' 9.6)" 'docs: 別人的'
@@ -166,7 +187,9 @@ expect_decision "gh --base=release → 用 release 當基底" deny "$(pg_run 'gh
 expect_decision "push option 的 target → 用 release 當基底" deny \
     "$(pg_run 'git push -o merge_request.create -o merge_request.target=release')"
 expect_silent "gh -b 是內文，不影響基底" "$(pg_run 'gh pr create -b release')"
+: > "$PG_LOG"
 expect_silent "指定的目標分支本機沒有 → 判斷不了，放行" "$(pg_run 'gh pr create --base nope')"
+pg_logged "  並記 log" "找不到目標分支"
 expect_silent "--base 是變數 → 用預設基底" "$(pg_run 'gh pr create --base "$BASE"')"
 pgit update-ref -d refs/remotes/origin/release
 
@@ -178,6 +201,11 @@ done <<'T'
 X=1 gh pr create
 env X=1 gh pr create
 timeout 60 gh pr create
+winpty gh pr create
+sudo -u me gh pr create
+URL="$(gh pr create --fill)"
+echo "url: $(cd src && gh pr create --title "a b" --fill)"
+URL="$(git push -o merge_request.create 2>&1)"
 gh.exe pr create
 gh pr new
 gh -R o/r pr create
@@ -209,6 +237,7 @@ EOF
 T
 )
 expect_decision "內文用 heredoc 帶 → deny" deny "$(pg_run "$c")"
+expect_decision "整條包在 \"\$(…)\" 裡、內文用 heredoc 帶 → deny" deny "$(pg_run "URL=\"\$(${c//it\'s/it is})\"; echo \"\$URL\"")"
 while IFS= read -r c; do
     expect_decision "PowerShell：$c → deny" deny "$(pg_run "$(printf '%b' "$c")" PowerShell)"
 done <<'T'
@@ -225,12 +254,17 @@ gh pr create --help
 gh pr create --dry-run
 gh issue create --title "pr create"
 echo "gh pr create"
+echo "$(echo gh pr create)"
+echo '"$(gh pr create)"'
+echo "$HOME \\\\$(gh pr create)"
 git commit -m "gh pr create 說明"
 glab mr list
 glab mr create --help
 echo "glab mr create"
 git push --dry-run -o merge_request.create
 T
+expect_silent "commit 訊息用 \"\$(cat <<EOF)\" 帶、內文提到 → 沒有輸出" \
+    "$(pg_run "$(printf '%s\n' 'git commit -m "$(cat <<'"'EOF'" 'docs: 說明' 'URL=$(gh pr create --fill)' 'EOF' ')"')")"
 expect_silent "heredoc 內文提到 → 沒有輸出" "$(pg_run $'cat > a.md <<EOF\ngh pr create\nEOF')"
 
 # 目錄
@@ -241,14 +275,37 @@ pg_verified "$PG_WT" PASS yes partial
 expect_silent "cd 到 worktree：讀那裡的紀錄，suite=partial 也算" "$(pg_run "cd \"$PG_WT\" && gh pr create")"
 expect_silent "cwd 就在 worktree 的子目錄 → 同上" "$(pg_run 'gh pr create' Bash "$PG_WT/src")"
 expect_silent "git -C <worktree> push -o … → 看那個 worktree" "$(pg_run "git -C \"$PG_WT\" push -o merge_request.create")"
+expect_silent "從主 checkout 用 --head 開 → 讀那條分支自己的 worktree 的紀錄" "$(pg_run 'gh pr create --head wt-crit')"
 rm -f "$PG_WT/.claude/taskmaster-data/.last-verify"
 pg_verified "$PG" PASS yes full
+o=$(pg_run 'gh pr create --head wt-crit')
+expect_decision "那個 worktree 沒有紀錄 → deny，不看目前這份" deny "$o"
+expect_contains "訊息寫出要到哪個目錄跑" "$PG_WT" "$o"
 expect_decision "(cd worktree && …)、那裡沒有紀錄 → deny" deny "$(pg_run "(cd \"$PG_WT\" && gh pr create)")"
 rm -f "$PG_LV"
 expect_silent "cd 到別的 repo → 不管" "$(pg_run "cd $PG_OTHER && gh pr create")"
 expect_silent "Set-Location 到別的 repo → 不管" "$(pg_run "Set-Location '$PG_OTHER'; gh pr create" PowerShell)"
 expect_silent 'cd $D → 判斷不了，放行' "$(pg_run 'cd $D && gh pr create')"
 expect_decision "子 shell 裡的 cd 不影響後面" deny "$(pg_run "(cd $PG_OTHER && ls); gh pr create")"
+
+# 出錯而放行要留 log
+rm -f "$PG_LV"; : > "$PG_LOG"
+PG_BADGIT="$SANDBOX/prg-badgit"; mkdir -p "$PG_BADGIT"
+printf '#!/bin/bash\nfor a in "$@"; do [ "$a" = grep ] && exit 128; done\nexec "%s" "$@"\n' "$(type -P git)" > "$PG_BADGIT/git"
+chmod +x "$PG_BADGIT/git"
+expect_silent "git grep 失敗 → 放行" "$(pg_run 'gh pr create' Bash "$PG" PATH="$PG_BADGIT:$PATH")"
+pg_logged "  並記 log" "git grep"
+pg_on docs; echo critical > "$PGD/.current-task-mode"; pgit checkout -q --orphan lone; pgit commit -qm lone
+expect_silent "跟目標分支沒有共同起點 → 放行" "$(pg_run 'gh pr create')"
+pg_logged "  並記 log" "git diff"
+pg_on few
+expect_silent "沒有 plan 命中（git grep 回 1）→ 沒有輸出" "$(pg_run 'gh pr create')"
+expect_eq "  不記 log" "" "$(grep 'pr gate' "$PG_LOG")"
+pg_on crit
+mkdir -p "$SANDBOX/prg-hooks/lib"; cp "$HOOK_DIR/pre-tool-use.sh" "$SANDBOX/prg-hooks/"; cp "$HOOK_DIR"/lib/*.sh "$SANDBOX/prg-hooks/lib/"
+rm -f "$SANDBOX/prg-hooks/lib/pr-gate.sh"
+expect_silent "lib 載不到 → 放行" "$(HOOK_DIR="$SANDBOX/prg-hooks"; pg_run 'gh pr create')"
+pg_logged "  並記 log" "pr-gate.sh"
 
 # 逃生門與判斷不了
 expect_silent "PR_GATE=off → 放行" "$(pg_run 'gh pr create' Bash "$PG" PR_GATE=off)"
@@ -271,6 +328,8 @@ expect_silent "同一個 HEAD 再推 → 沒有輸出" "$(pg_run 'git push')"
 expect_notice "同一條指令先 commit 再推 → 推的是新 commit，照樣提醒" "/verify pre-pr" "$(pg_run 'git commit -m x && git push')"
 pg_commit src/p.py a 'feat: p'
 expect_notice "新 commit 後再推 → 又提醒一次" "/verify pre-pr" "$(pg_run 'git push')"
+rm -f "$PG_WARNED"
+expect_notice "推完才切分支 → 前面那次推送照樣提醒" "/verify pre-pr" "$(pg_run 'git push; git switch -')"
 rm -f "$PG_WARNED"
 expect_decision "同一條指令有 rm → 先輸出 rm 的詢問" ask "$(pg_run 'git push; rm -rf src')"
 expect_notice "被 rm 的詢問蓋掉的提醒不算提醒過" "/verify pre-pr" "$(pg_run 'git push')"

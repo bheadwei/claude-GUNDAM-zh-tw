@@ -238,7 +238,8 @@ if [ "$IS_SHELL" -eq 1 ] && [ -n "$COMMAND" ]; then
     esac
     if [ "$_pr_gate" = 1 ] && [ "${PR_GATE:-on}" != off ]; then
         source "$HOOK_HOME/lib/pr-gate.sh" 2>/dev/null || true
-        declare -F pr_gate >/dev/null 2>&1 && pr_gate "$TOOL_NAME" "$COMMAND" "$CWD" "$WORK_ROOT" "$MAIN_ROOT"
+        if declare -F pr_gate >/dev/null 2>&1; then pr_gate "$TOOL_NAME" "$COMMAND" "$CWD" "$WORK_ROOT" "$MAIN_ROOT"
+        else log "pr gate: lib/pr-gate.sh 載入失敗，放行"; fi
     fi
 
     # rm 權限排在 git 閘門、整套測試閘門與 PR 檢查之後：同一條指令裡的這些問題該先被 deny 講清楚，
