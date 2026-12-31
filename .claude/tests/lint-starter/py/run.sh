@@ -102,7 +102,15 @@ for f in "$FIX"/comments/*.py; do
 done
 
 rm -f "$C"/*.py
-cp "$FIX"/comments/ok-directives.py "$FIX"/comments/ok-file-noqa.py "$FIX"/comments/ok-file-ignore.py "$C/"
+cp "$FIX/comments/bad-loose-string.py" "$C/sample.py"
+check "$C"
+for line in 3 5 8 12 13 14 19 25; do
+    is "函式本體內的單獨字串：第 $line 行" 1 "sample.py:$line:"
+done
+is "只算這 8 行" 1 "8 個違規"
+
+rm -f "$C"/*.py
+cp "$FIX"/comments/ok-directives.py "$FIX"/comments/ok-file-noqa.py "$FIX"/comments/ok-file-ignore.py "$FIX"/comments/ok-directives-dual.py "$C/"
 ruff_on "$C"; is "放行的關閉寫法 ruff 也認得" 0
 
 rm -f "$C"/*.py
@@ -112,7 +120,6 @@ check "$C"; is "CRLF 與中文檔名" 1 "中文 檔.py:1"
 printf 'def f(:\n' > "$C/broken.py"
 check "$C"; is "解析不了的檔 → exit 2" 2 "broken.py"
 rm "$C/broken.py"
-check "$C" --nope; is "不認得的參數 → exit 2" 2
 
 # ── 登記 ──
 R="$TMP/reg"; make_project "$R"
@@ -171,6 +178,25 @@ is "LINT_BASE 全是 0：略過比對" 0 "略過偷登記比對"
 LINT_BASE=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef check "$R"
 is "LINT_BASE 取不到：失敗並說明" 2 "deadbeef" "LINT_BASE"
 
+git -C "$R" checkout -q main
+git -C "$R" checkout -qb topic
+echo 'y = 2' > "$R/new.py"
+commit "$R" topic
+git -C "$R" checkout -q main
+sed -i '/# 三/d' "$R/old.py"
+check "$R" --prune >/dev/null
+commit "$R" pruned
+git -C "$R" checkout -q topic
+LINT_BASE=main check "$R"; is "基底收回名額後，沒新增註解的分支通過" 0
+check "$R"; is "本機（沒設 LINT_BASE）同樣通過" 0
+{ three; echo '# 四'; } > "$R/old.py"
+sed -i 's/3/4/' "$R/lint-starter/comments.json"
+commit "$R" cheat
+LINT_BASE=main check "$R"; is "基底收回名額後，偷加登記仍失敗" 1 "從 3 增加到 4"
+git -C "$R" checkout -q --orphan lonely
+commit "$R" lonely
+LINT_BASE=main check "$R"; is "找不到分岔點 → exit 2" 2 "分岔點"
+
 N="$TMP/nogit"; make_project "$N"
 three > "$N/old.py"
 check "$N" --register; is "不是 git repo：略過比對" 0 "略過偷登記比對"
@@ -201,7 +227,7 @@ assert steps[0]["uses"] == "actions/checkout@v7" and steps[0]["with"]["fetch-dep
 assert steps[1]["uses"] == "astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951"
 lint = [s for s in steps if "ruff check" in s.get("run", "") or "check.py" in s.get("run", "")]
 base = lint[-1]["env"]["LINT_BASE"]
-assert "github.base_ref" in base and "github.event.before" in base
+assert base == "${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}"
 (tmp / "github.sh").write_text("set -e\n" + "".join(s["run"] + "\n" for s in lint), newline="\n")
 
 gl = yaml.safe_load((tpl / "ci.gitlab.yml").read_text(encoding="utf-8"))

@@ -46,10 +46,10 @@ DIRECTIVES = [
         rf"#\s*type\s*:\s*ignore\[[\w\-, ]+\](?:[ \t]+#)?{REASON}",
     )
 ]
-# why: ruff 與 mypy 會讀註解中段的指令，放行的註解裡不能再藏一個
+# why: ruff 與 mypy 會讀註解中段的指令，每一段都要單獨查
 HIDDEN = re.compile(r"#\s*(?:noqa|ruff\s*:|flake8\s*:|type\s*:\s*ignore)", re.I)
 WHY = re.compile(r"#\s*why:\s*\S")
-CODING = re.compile(r"#\s*(?:-\*-\s*)?coding[:=]\s*[-\w.]+(?:\s*-\*-)?\s*$")
+CODING = re.compile(r"#\s*(?:-\*-\s*)?coding[:=]\s*[-A-Za-z0-9_.]+(?:\s*-\*-)?\s*$")
 LICENSE = re.compile(r"SPDX-License-Identifier|Copyright")
 
 
@@ -121,6 +121,14 @@ def header_license_lines(tokens):
     }
 
 
+def is_directive(text):
+    starts = [match.start() for match in HIDDEN.finditer(text)]
+    if not starts or starts[0] != 0:
+        return False
+    segments = [text[a:b].rstrip() for a, b in zip(starts, [*starts[1:], len(text)], strict=True)]
+    return all(any(p.match(segment) for p in DIRECTIVES) for segment in segments)
+
+
 def comment_violations(tokens):
     licensed = header_license_lines(tokens)
     last_why, run = 0, 0
@@ -129,34 +137,55 @@ def comment_violations(tokens):
             continue
         line, column = token.start
         text = token.string
+        whole_line = not token.line[:column].strip()
+        if is_directive(text):
+            continue
         allowed = False
-        if not token.line[:column].strip() and WHY.match(text):
+        if whole_line and WHY.match(text):
             run = run + 1 if line == last_why + 1 else 1
             last_why = line
             allowed = run <= 2 and len(text) <= 120
         elif line in licensed:
             allowed = True
-        elif any(pattern.match(text) for pattern in DIRECTIVES):
-            allowed = True
         elif line == 1 and column == 0 and text.startswith("#!"):
             allowed = True
-        elif line <= 2 and CODING.match(text):
+        elif line <= 2 and whole_line and CODING.match(text):
             allowed = True
         if not allowed or HIDDEN.search(text, 1):
             yield line, text
 
 
-def private_docstrings(tree):
-    stack = [(tree, False)]
+def is_string(node):
+    if not isinstance(node, ast.Expr):
+        return False
+    value = node.value
+    if isinstance(value, ast.JoinedStr):
+        return True
+    return isinstance(value, ast.Constant) and isinstance(value.value, (str, bytes))
+
+
+def string_violations(tree):
+    stack = [(tree, False, False)]
     while stack:
-        node, inside_function = stack.pop()
+        node, inside_function, in_body = stack.pop()
         for child in ast.iter_child_nodes(node):
-            is_function = isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
-            if is_function and ast.get_docstring(child, clean=False) is not None:
-                dunder = child.name.startswith("__") and child.name.endswith("__")
-                if inside_function or (child.name.startswith("_") and not dunder):
-                    yield child.body[0].lineno, f"{child.name}() 的 docstring"
-            stack.append((child, inside_function or is_function))
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if ast.get_docstring(child, clean=False) is not None:
+                    dunder = child.name.startswith("__") and child.name.endswith("__")
+                    if inside_function or (child.name.startswith("_") and not dunder):
+                        yield child.body[0].lineno, f"{child.name}() 的 docstring"
+                stack.append((child, True, True))
+            elif isinstance(child, ast.ClassDef):
+                stack.append((child, inside_function, False))
+            else:
+                docstring = (
+                    isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and child is node.body[0]
+                    and ast.get_docstring(node, clean=False) is not None
+                )
+                if in_body and is_string(child) and not docstring:
+                    yield child.lineno, "單獨一行的字串"
+                stack.append((child, inside_function, in_body))
 
 
 def violations(name):
@@ -167,7 +196,7 @@ def violations(name):
         tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
     except (OSError, SyntaxError, ValueError, tokenize.TokenError) as error:
         raise CannotRun(f"{name} 讀不了或解析不了：{error}") from error
-    return sorted([*comment_violations(tokens), *private_docstrings(tree)])
+    return sorted([*comment_violations(tokens), *string_violations(tree)])
 
 
 def parse_registry(text, where):
@@ -221,7 +250,13 @@ def base_commit(repo):
                 f"LINT_BASE={value} 取不到這個 commit，無法比對登記檔。"
                 "CI 要抓完整歷史與目標分支。"
             )
-        return commit
+        fork = git_line("merge-base", commit, "HEAD")
+        if not fork:
+            raise CannotRun(
+                f"找不到 LINT_BASE={value} 與 HEAD 的分岔點，無法比對登記檔。"
+                "CI 要抓完整歷史。"
+            )
+        return fork
     if not repo or not resolve("HEAD"):
         print("不是 git repo 或還沒有任何 commit，略過偷登記比對")
         return None
