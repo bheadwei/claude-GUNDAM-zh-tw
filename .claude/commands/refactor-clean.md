@@ -54,6 +54,14 @@ description: 安全識別並移除死碼，每步都有測試驗證。
 - 無附加值的包裝函式 -- 內聯
 - 無用途的 re-export -- 移除間接層
 
+## 既有註解清理（可選）
+
+只在有 `lint-starter/` 的專案做，使用者要清舊註解時才做。一次一個資料夾：
+
+- 有原因的改寫成 `why:`，其他照 `rules/coding-style.md`「註解」刪掉；不確定就留
+- 每批跑測試，通過後跑 `uv run python lint-starter/check.py --prune`（TypeScript：`node lint-starter/check.mjs --prune`），
+  連同 `lint-starter/comments.json` 一起 commit
+
 ## 步驟 6: 摘要
 
 ```

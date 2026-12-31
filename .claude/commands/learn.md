@@ -8,7 +8,7 @@ description: 分析當前 session 並擷取值得保存的可重用模式作為�
 
 ## 觸發時機
 
-在 session 中解決非平凡問題的任何時刻執行 `/learn`。
+在 session 中解決非平凡問題、或使用者糾正了 AI 的寫法時，執行 `/learn`。
 
 ## 擷取目標
 

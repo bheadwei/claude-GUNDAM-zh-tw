@@ -17,8 +17,24 @@ description: 對當前程式碼庫狀態執行全面驗證檢查。
 - 報告所有錯誤含檔案:行號
 
 ### 3. Lint 檢查
-- 執行 linter
-- 報告警告和錯誤
+
+每個語言根目錄（`pyproject.toml` 或 `package.json` 所在的資料夾）都做，`quick` 也做。
+
+**找指令**，第一個有的就用：
+
+1. CI 裡跑在這個語言根目錄的 lint 指令（`.github/workflows/`、`.gitlab-ci.yml`）。兩種 CI 都有 →
+   `origin` 是 `github.com` 用 GitHub 那份，其他用 `.gitlab-ci.yml`
+2. `package.json` 的 `lint`
+3. 有 linter 設定檔（含 `pyproject.toml` 的 `[tool.ruff]`、`package.json` 的 `eslintConfig`）就跑該工具
+
+`lint-starter/check.*` 存在而上面沒跑到就補跑（指令見 `.claude/templates/lint/README.md`「指令」）。
+不加 `--fix`，指令本身帶了就拿掉。
+
+**判定**：
+
+- 結束碼不是 0 → `VERIFICATION: FAIL`，列檔案:行號；跑不起來也是 FAIL，寫原因
+- 只有警告（結束碼 0）→ 列出，不算 FAIL
+- 沒有 linter → `Lint: none`，加一行「要裝跑 `/check-quality`」，不算 FAIL
 
 ### 4. 測試套件
 
@@ -111,7 +127,7 @@ VERIFICATION: [PASS/FAIL]
 
 Build:    [OK/FAIL]
 Types:    [OK/X errors]
-Lint:     [OK/X issues]
+Lint:     [OK/X errors/none]
 Tests:    [X/Y passed, Z% coverage]
 Secrets:  [OK/X found/skipped]
 Logs:     [OK/X console.logs]
@@ -643,7 +659,7 @@ bash .claude/skills/doc-diagrams/scripts/svg-diagram.sh drift
 ## 參數
 
 $ARGUMENTS 可以是：
-- `quick` - 建置 + 型別 + **只跑這次改到的測試檔**（`git diff --name-only` 裡的測試檔，以及和被改檔案對應的測試檔）。quick 要求寫的那 1 個 happy-path 測試就是在這裡被執行；一個都找不到就在報告寫 `Tests: none` 並提醒補上（純文案／樣式改動除外）
+- `quick` - 建置 + 型別 + lint + **只跑這次改到的測試檔**（`git diff --name-only` 裡的測試檔，以及和被改檔案對應的測試檔）。quick 要求寫的那 1 個 happy-path 測試就是在這裡被執行；一個都找不到就在報告寫 `Tests: none` 並提醒補上（純文案／樣式改動除外）
 - `full` - 所有檢查（預設）
 - `pre-commit` - 與 commit 相關的檢查
 - `pre-pr` - 完整檢查加安全掃描，**再跑規格收斂的 A+B**（載入 `spec-convergence` skill；跳過檢查 C，太慢）。

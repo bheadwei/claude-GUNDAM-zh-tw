@@ -24,6 +24,7 @@
 - 套件管理：<讀 .claude/taskmaster-data/package-manager.json，例：pnpm>
 - 測試指令：<例：pnpm vitest run>（只跑指定檔的寫法見下方「必讀」）
 - 型別檢查：<例：pnpm tsc --noEmit>
+- Lint 指令：<例：pnpm lint；找法見 `commands/verify.md` 步驟 3，沒有 linter 寫「無」>
 
 ## 你要做的階段
 
@@ -62,6 +63,7 @@
 
 - `.claude/rules/coding-style.md`：克制原則（只做被要求的事）、**註解預設不寫**、不可變性
 - 照 `tdd-workflow` 做 RED → GREEN → 重整。真的要改測試讓它通過，必須在回報的「疑慮」寫出理由
+- 階段結束前 lint 要通過
 - 每個邏輯單元完成就 commit，訊息用 `<type>: <描述>`（type: feat/fix/refactor/test/chore）
 - **不要**修改 plan 檔、WBS、或 `.claude/taskmaster-data/` 下任何檔案——階段狀態由主模型更新
 - 你沒有 `AskUserQuestion`。需要使用者決定的事寫進回報，不要停下來等人回答
