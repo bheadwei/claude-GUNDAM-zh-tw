@@ -77,7 +77,7 @@ _changed_rule() {
         *.md|docs/*|workshop/*|.claude/templates/*|.claude/ui/*|.claude/skills/*|.claude/output-styles/*) echo NONE ;;
         tools/vscode-claude-attention/*)                     echo "=attention-notify" ;;
         .claude/context/*|.claude/coordination/*|.claude/qa-history/*|.claude/taskmaster-data/*|.claude/logs/*) echo NONE ;;
-        .claude/scripts/*|scripts/*|.claude/tests/skill-compliance/*|.github/*|.claude/statusline*.sh) echo NONE ;;
+        .claude/scripts/*|scripts/*|.claude/tests/*|.github/*|.claude/statusline*.sh) echo NONE ;;
         .gitignore|.worktreeinclude|LICENSE)                 echo NONE ;;
         # 對應不到的：保守跑整套
         *) echo ALL ;;
@@ -1700,7 +1700,7 @@ RT="$HOOK_DIR/tests/run-tests.sh"
 sel() { printf '%s\n' "$1" | bash "$RT" --changed - --dry-run 2>&1; }
 
 expect_contains "只改文件／範本 → 不跑 hook 測試" "不跑" \
-    "$(sel $'README.md\ndocs/a.md\n.claude/commands/verify.md\n.claude/templates/wbs.template.md\n.claude/ui/x/DESIGN.md')"
+    "$(sel $'README.md\ndocs/a.md\n.claude/commands/verify.md\n.claude/templates/wbs.template.md\n.claude/ui/x/DESIGN.md\n.claude/tests/lint-starter/ts/run.sh')"
 SEL_PW=$(sel ".claude/hooks/post-""write.sh")
 expect_contains "改一支 hook → 部分執行"               "部分執行"                    "$SEL_PW"
 expect_contains "改一支 hook → 挑到標題是它的節"       "post-""write.sh — 文件影響偵測" "$SEL_PW"
