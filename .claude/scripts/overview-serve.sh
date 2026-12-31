@@ -5,6 +5,10 @@
 #   bash .claude/scripts/overview-serve.sh --stop [<工作目錄>]   經 POST /<token>/.shutdown 關掉；沒在跑也 exit 0
 #   bash .claude/scripts/overview-serve.sh --rotate [<工作目錄>] 關掉、刪 .serve-keep、重起（換新 token，網址外洩時用；會開瀏覽器）
 #
+# 預設只有本機連得到。要讓內網其他電腦直接開（遠端主機），在這台機器建一次設定檔，之後所有專案共用：
+#   mkdir -p ~/.config/taskmaster && echo <這台機器的內網 IP> > ~/.config/taskmaster/overview-host
+# 改完先 --stop 再重跑才生效；防火牆要自己放行（ADR-2026-12-31-001）。
+#
 # 網址固定：token 與 port 記在 overview/.serve-keep，重起沿用（ADR-2026-11-16-001）。
 #
 # 只在「新起」時開瀏覽器；伺服器已在跑只印網址。開瀏覽器失敗不影響 exit code。
@@ -40,7 +44,7 @@ SELF="${BASH_SOURCE[0]}"; [[ $SELF == */* ]] || SELF="./$SELF"
 SCRIPT_DIR="$(cd "${SELF%/*}" && pwd)"
 
 # 讀 .serve 的欄位（Python 寫成單行 JSON）
-serve_field() { sed -n "s/.*\"$1\": *\"\{0,1\}\([A-Za-z0-9_-]*\).*/\1/p;/\"$1\"/q" "$SERVE" 2>/dev/null; }
+serve_field() { sed -n "s/.*\"$1\": *\"\{0,1\}\([A-Za-z0-9._-]*\).*/\1/p;/\"$1\"/q" "$SERVE" 2>/dev/null; }
 
 # http_status <port> <GET|POST> <路徑> —— 印狀態碼，連不上印空
 http_status() {
@@ -52,13 +56,13 @@ http_status() {
     printf '%s' "${2:-}"
 }
 
-# 讀 .serve，身分確認通過才設 PORT／TOKEN 並回 0
+# 讀 .serve，身分確認通過才設 HOST／PORT／TOKEN 並回 0
 running() {
-    PORT=$(serve_field port) TOKEN=$(serve_field token)
+    HOST=$(serve_field host) PORT=$(serve_field port) TOKEN=$(serve_field token)
     [ -n "$PORT" ] && [ -n "$TOKEN" ] && [ "$(http_status "$PORT" GET "/$TOKEN/.serve-id")" = 200 ]
 }
 
-url() { printf 'http://127.0.0.1:%s/%s/index.html' "$PORT" "$TOKEN"; }
+url() { printf 'http://%s:%s/%s/index.html' "${HOST:-127.0.0.1}" "$PORT" "$TOKEN"; }
 
 fallback() {
     local p="$OV/index.html"
@@ -142,6 +146,8 @@ if [ "$STARTED" != 1 ]; then
     reason=$(sed -n '$p' "$OV/.serve.err" 2>/dev/null)
     fallback "本機伺服器起不來${reason:+（$reason）}，改用檔案開啟；SSH 遠端請改用 Live Preview"
 fi
+lan_err=$(sed -n 's/^lan-mode: //p' "$OV/.serve.err" 2>/dev/null)
+[ -n "$lan_err" ] && echo "內網模式沒有開啟，只有本機連得到（$lan_err）"
 rm -f "$OV/.serve.err"
 
 URL=$(url)
@@ -160,8 +166,9 @@ else
         MINGW*|MSYS*|CYGWIN*) open_with cmd //c start "" "$URL" ;;
     esac
 fi
-if [ "$opened" = 0 ] && [ -n "${SSH_CONNECTION:-}" ]; then
-    echo "遠端機器沒有桌面，在你自己的電腦另開終端機轉發 port 後貼上網址："
+# 不看 SSH_CONNECTION：herdr、tmux 這類常駐終端機裡它是空的，人卻在遠端
+if [ "$opened" = 0 ] && [ "${HOST:-127.0.0.1}" = 127.0.0.1 ]; then
+    echo "沒有自動開瀏覽器。瀏覽器在別台電腦時，在那台電腦另開終端機轉發 port 後貼上網址："
     echo "ssh -L $PORT:127.0.0.1:$PORT <你的主機>"
 fi
 echo "$URL"

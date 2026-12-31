@@ -6,12 +6,14 @@
   OVERVIEW_SERVE_IDLE_MIN   閒置幾分鐘後自行結束，接受小數，預設 30
   OVERVIEW_SERVE_PORT_BASE  起始 port，預設 8765（最多往後試 20 個；測試用來避開真的伺服器）
 
-只綁 127.0.0.1、只服務 /<token>/ 底下的路徑，其他一律 404。起停由 overview-serve.sh 負責。
+預設只綁 127.0.0.1、只服務 /<token>/ 底下的路徑，其他一律 404。起停由 overview-serve.sh 負責。
+內網模式（ADR-2026-12-31-001）：~/.config/taskmaster/overview-host 寫一個這台機器的內網 IPv4，就同時聽那個 IP。
 token 與 port 記在 overview/.serve-keep，重起時沿用；閒置結束不刪它。
 最低 Python 3.7。
 """
 import functools
 import hmac
+import ipaddress
 import json
 import os
 import re
@@ -38,6 +40,7 @@ def env_float(name, default):
 class Handler(SimpleHTTPRequestHandler):
     token = ""
     activity = None
+    local_server = None
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
@@ -91,7 +94,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         rest = self._route()
-        if rest != ".shutdown":
+        if rest != ".shutdown" or self.server is not Handler.local_server:
             if rest is not None:
                 self.send_error(404)
             return
@@ -104,18 +107,47 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = os.name != "nt"
 
 
-def bind(handler, base, preferred=None):
+def load_lan_host():
+    """讀這台機器的內網模式設定，回傳 IP 或 None；有設定但不能用時把原因寫到 stderr（overview-serve.sh 靠 lan-mode: 前綴認）。"""
+    config = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    path = os.path.join(config, "taskmaster", "overview-host")
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            host = f.read().strip()
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as e:
+        sys.stderr.write("lan-mode: 讀不到 %s：%s\n" % (path, e))
+        return None
+    try:
+        ip = ipaddress.IPv4Address(host)
+        if not ip.is_private or ip.is_loopback or ip.is_unspecified or ip.is_link_local:
+            raise ValueError("不是內網 IP")
+        Server((host, 0), Handler).server_close()
+    except (OSError, ValueError) as e:
+        sys.stderr.write("lan-mode: %s 的 %r 不能用：%s\n" % (path, host, e))
+        return None
+    return host
+
+
+def bind(handler, base, preferred=None, lan_host=None):
+    """回傳同一個 port 的伺服器清單：第一個聽 127.0.0.1，有 lan_host 時第二個聽它；都不能用回空清單。"""
     last = None
     ports = list(range(base, base + PORT_TRIES))
     if preferred is not None and 1024 <= preferred <= 65535:
         ports.insert(0, preferred)
     for port in ports:
+        servers = []
         try:
-            return Server(("127.0.0.1", port), handler)
+            for host in ["127.0.0.1"] + ([lan_host] if lan_host else []):
+                servers.append(Server((host, port), handler))
+            return servers
         except OSError as e:
             last = e
+            for s in servers:
+                s.server_close()
     sys.stderr.write("從 %d 起的 %d 個 port 都不能用（%s）\n" % (base, PORT_TRIES, last))
-    return None
+    return []
 
 
 def write_serve(serve_file, info):
@@ -154,14 +186,16 @@ def main():
     token = token or secrets.token_urlsafe(16)
     Handler.token = token
     Handler.activity = [time.monotonic()]
-    server = bind(functools.partial(Handler, directory=directory),
-                  int(env_float("OVERVIEW_SERVE_PORT_BASE", 8765)), keep_port)
-    if server is None:
+    lan_host = load_lan_host()
+    servers = bind(functools.partial(Handler, directory=directory),
+                   int(env_float("OVERVIEW_SERVE_PORT_BASE", 8765)), keep_port, lan_host)
+    if not servers:
         return 3
 
+    server = Handler.local_server = servers[0]
     port = server.server_address[1]
     write_serve(keep_file, {"token": token, "port": port})
-    info = {"port": port, "token": token, "pid": os.getpid(),
+    info = {"host": lan_host or "127.0.0.1", "port": port, "token": token, "pid": os.getpid(),
             "started": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
     write_serve(serve_file, info)
 
@@ -174,10 +208,15 @@ def main():
         server.shutdown()
 
     threading.Thread(target=watch_idle, daemon=True).start()
+    for lan in servers[1:]:
+        threading.Thread(target=lan.serve_forever, daemon=True).start()
     try:
         server.serve_forever(poll_interval=min(0.5, interval))
     finally:
-        server.server_close()
+        for lan in servers[1:]:
+            lan.shutdown()
+        for s in servers:
+            s.server_close()
         try:
             with open(serve_file, encoding="utf-8") as f:
                 mine = json.load(f).get("pid") == os.getpid()

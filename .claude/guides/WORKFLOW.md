@@ -154,7 +154,7 @@ wbs-archive.md  已完成里程碑的完整任務列（含實際耗時，可回�
 資料流清單的每一條都連到架構文件；`Esc` 或麵包屑的「全圖」回到全圖。
 兩份產物（`data.js`、`overview.md`）都不進 git。
 
-**網址怎麼來**：`/task-status` 會起一個本機伺服器（`.claude/scripts/overview-serve.sh`，只綁 127.0.0.1、
+**網址怎麼來**：`/task-status` 會起一個本機伺服器（`.claude/scripts/overview-serve.sh`，預設只綁 127.0.0.1、
 網址帶 token、閒置 30 分鐘自己結束），最後一行是 `http://127.0.0.1:<port>/<token>/index.html`，要整段複製。
 網址固定（同一個專案重起也一樣），可加書籤；外洩時跑 `bash .claude/scripts/overview-serve.sh --rotate` 換一個。新起時會自動開瀏覽器；已在跑只印網址。需要 Python 3.7 以上，沒有時退回 `file://` 路徑。
 VS Code 的 Simple Browser（Ctrl+Shift+P → `Simple Browser: Show`）貼網址也能看。
@@ -162,7 +162,18 @@ VS Code 的 Simple Browser（Ctrl+Shift+P → `Simple Browser: Show`）貼網址
 
 **在 SSH 遠端機器上開發時**：伺服器跑在遠端，本機瀏覽器要經 port 轉發才連得到。
 用 VS Code Remote 開的終端機跑 `/task-status`，port 會自動轉發、瀏覽器在本機打開；
-純 SSH 時 `/task-status` 會多印一行 `ssh -L <port>:127.0.0.1:<port> <你的主機>`，在自己電腦另開終端機執行後貼上網址。
+沒有桌面的機器上 `/task-status` 會多印一行 `ssh -L <port>:127.0.0.1:<port> <你的主機>`，在自己電腦另開終端機執行後貼上網址。
+
+不想每次轉發，可以在遠端機器開**內網模式**（每台機器做一次，所有專案共用；沒設定的機器不受影響）：
+
+```bash
+mkdir -p ~/.config/taskmaster && echo <遠端機器的內網 IP> > ~/.config/taskmaster/overview-host
+bash .claude/scripts/overview-serve.sh --stop   # 正在跑的要先關，下次 /task-status 才會套用
+```
+
+之後 `/task-status` 直接印 `http://<內網 IP>:<port>/…`，點了就能開。防火牆擋住時要自己放行 port（從 8765 起，每個同時開的專案多用一個）。
+開啟後，內網裡**拿到完整網址的人**都看得到地圖，而且是沒加密的 HTTP；關閉就刪掉那個檔再 `--stop`。
+
 關閉伺服器：`bash .claude/scripts/overview-serve.sh --stop`。
 
 舊專案用 `gd` 更新後，下一次開 session 就會自動產生第一份。
@@ -582,5 +593,5 @@ bash .claude/scripts/check-counts.sh --tests 2177         # 文件計數一致�
 CI（`.github/workflows/template-ci.yml`）會在 push 與 PR 時自動跑整套與計數檢查，
 加上 Windows/Git Bash 的回歸測試、shell 與 PowerShell 語法、`gd` 三平台測試與沙箱實跑。
 
-整套 2177 個案例，全綠才算沒破壞閘門；什麼時候跑整套、什麼時候依改動挑，唯一來源是
+整套 2200 個案例，全綠才算沒破壞閘門；什麼時候跑整套、什麼時候依改動挑，唯一來源是
 `commands/verify.md` 步驟 4。詳見 `.claude/hooks/tests/README.md`。

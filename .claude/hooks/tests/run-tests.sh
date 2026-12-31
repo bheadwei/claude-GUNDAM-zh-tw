@@ -6313,7 +6313,7 @@ sv_reset() {
 }
 sv_run() {
     env -u BROWSER -u DISPLAY -u WAYLAND_DISPLAY -u SSH_CONNECTION -u OVERVIEW_SERVE_PLATFORM \
-        PATH="$SV_BIN:$PATH" OVERVIEW_SERVE_PORT_BASE="$SV_BASE" ${SV_X[@]+"${SV_X[@]}"} \
+        PATH="$SV_BIN:$PATH" XDG_CONFIG_HOME="$SV/config" OVERVIEW_SERVE_PORT_BASE="$SV_BASE" ${SV_X[@]+"${SV_X[@]}"} \
         bash "$SVS" "$@" "$SV" 2>/dev/null
 }
 sv_stop() {
@@ -6322,7 +6322,7 @@ sv_stop() {
     SV_X=(); sv_run --stop >/dev/null
 }
 sv_http() {
-    ( exec 3<>"/dev/tcp/127.0.0.1/$1" && printf '%s %s HTTP/1.0\r\nHost: x\r\nContent-Length: 0\r\n\r\n' "$2" "$3" >&3 \
+    ( exec 3<>"/dev/tcp/${SV_HOST:-127.0.0.1}/$1" && printf '%s %s HTTP/1.0\r\nHost: x\r\nContent-Length: 0\r\n\r\n' "$2" "$3" >&3 \
         && { while IFS= read -r -t 3 l <&3; do printf '%s\n' "$l"; done; } ) 2>/dev/null
 }
 sv_code() { sv_http "$@" | sed -n '1{s/\r//;s/^[^ ]* //;s/ .*//;p;}'; }
@@ -6439,7 +6439,7 @@ sv_stop; sv_unoccupy
 
 # --- 沒有 3.7 以上的 Python
 sv_reset
-out=$(env -u BROWSER -u DISPLAY -u WAYLAND_DISPLAY -u SSH_CONNECTION PATH="$SV_FP" OVERVIEW_SERVE_PORT_BASE="$SV_BASE" "$BASH" "$SVS" "$SV" 2>/dev/null); rc=$?
+out=$(env -u BROWSER -u DISPLAY -u WAYLAND_DISPLAY -u SSH_CONNECTION PATH="$SV_FP" XDG_CONFIG_HOME="$SV/config" OVERVIEW_SERVE_PORT_BASE="$SV_BASE" "$BASH" "$SVS" "$SV" 2>/dev/null); rc=$?
 expect_eq "只有印不出 True 的假 python3 → exit 0" 0 "$rc"
 expect_eq "…最後一行是 file:// 網址" "$SV_FILE" "$(sv_last "$out")"
 expect_contains "…印出原因" "找不到 Python 3.7 以上，改用檔案開啟；SSH 遠端請改用 Live Preview" "$out"
@@ -6492,7 +6492,9 @@ sv_stop
 sv_reset; SV_X=(OVERVIEW_SERVE_PLATFORM=Linux)
 out=$(sv_run); url=$(sv_last "$out")
 expect_eq "Linux、沒有 DISPLAY 也沒有 WAYLAND_DISPLAY → 不呼叫任何開瀏覽器指令" "" "$(sv_calls)"
-expect_eq "…只印網址（一行）" "$url" "$out"
+port=$(sv_url_port "$url")
+expect_contains "…沒有 SSH_CONNECTION 也印 ssh -L 轉發指令" "ssh -L $port:127.0.0.1:$port" "$out"
+[[ $url =~ $SV_URL_RE ]] && ok "…最後一行仍是網址" || ng "…最後一行仍是網址" "$SV_URL_RE" "$url"
 sv_stop
 sv_reset; SV_X=(OVERVIEW_SERVE_PLATFORM=Linux SSH_CONNECTION="1 2 3 4")
 out=$(sv_run); url=$(sv_last "$out"); port=$(sv_url_port "$url")
@@ -6593,6 +6595,75 @@ expect_eq "--rotate → exit 0" 0 "$rc"
 expect_eq "…舊網址 → 404" 404 "$(sv_code "$(sv_url_port "$url2")" GET "$(sv_url_path "$url1")")"
 expect_eq "…新網址 → 200" 200 "$(sv_code "$(sv_url_port "$url2")" GET "$(sv_url_path "$url2")")"
 expect_eq "…\$BROWSER 呼叫 1 次" "fake-browser $url2" "$(sv_calls)"
+sv_stop
+
+# --- 內網模式（ADR-2026-12-31-001）：這台機器的 overview-host 寫了 IP 才多聽那個 IP
+sv_lan_conf() { mkdir -p "$SV/config/taskmaster"; printf '%s\n' "$1" > "$SV/config/taskmaster/overview-host"; }
+sv_reset
+# UDP connect 不送封包，只用來問系統對外會用哪個 IP
+SV_LAN=$("$SV_BIN/python3" -c '
+import ipaddress, socket
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+try:
+    s.connect(("192.0.2.1", 9)); ip = ipaddress.ip_address(s.getsockname()[0])
+    if ip.is_private and not ip.is_loopback and not ip.is_link_local: print(ip)
+except OSError: pass' 2>/dev/null | tr -d '\r')
+if [ -z "$SV_LAN" ]; then
+    echo "  （這台機器沒有內網 IP，略過內網模式實際連線的案例）"
+else
+    expect_eq "沒有設定檔 → 從內網 IP 連不到" "" "$(sv_run >/dev/null; SV_HOST=$SV_LAN sv_code "$SV_BASE" GET /)"
+    sv_stop
+    sv_reset; sv_lan_conf "$SV_LAN"
+    out=$(sv_run); url=$(sv_last "$out"); r=${url#http://$SV_LAN:}; port=${r%%/*}; upath="/${r#*/}"
+    expect_eq "內網模式 → 只印一行，是內網 IP 的網址" "http://$SV_LAN:$SV_BASE$upath" "$out"
+    expect_eq "…從內網 IP GET → 200" 200 "$(SV_HOST=$SV_LAN sv_code "$port" GET "$upath")"
+    expect_eq "…從 127.0.0.1 GET → 仍是 200" 200 "$(sv_code "$port" GET "$upath")"
+    expect_eq "…從內網 IP 不帶 token → 404" 404 "$(SV_HOST=$SV_LAN sv_code "$port" GET /index.html)"
+    expect_eq "…從內網 IP POST .shutdown → 404" 404 "$(SV_HOST=$SV_LAN sv_code "$port" POST "${upath%index.html}.shutdown")"
+    expect_eq "…之後伺服器還在" 200 "$(sv_code "$port" GET "$upath")"
+    expect_eq "…再呼叫一次 → 同一個網址" "$url" "$(sv_last "$(sv_run)")"
+    sv_stop
+    expect_eq "…--stop → 內網 IP 也不再回應" "" "$(SV_HOST=$SV_LAN sv_code "$port" GET "$upath")"
+    expect_eq "…重起 → 網址不變" "$url" "$(sv_last "$(sv_run)")"
+    sv_stop
+fi
+for h in 203.0.113.7 0.0.0.0 8.8.8.8 not-an-ip; do
+    sv_reset; sv_lan_conf "$h"
+    out=$(sv_run); rc=$?; url=$(sv_last "$out")
+    [[ $rc -eq 0 && $url =~ $SV_URL_RE ]] && ok "overview-host 是 $h → 退回 127.0.0.1" || ng "overview-host 是 $h → 退回 127.0.0.1" "$SV_URL_RE" "rc=$rc $out"
+    expect_contains "…印出原因" "內網模式沒有開啟" "$out"
+    sv_stop
+done
+sv_reset; sv_lan_conf 10.255.255.254
+out=$(sv_run)
+[[ $(sv_last "$out") =~ $SV_URL_RE ]] && ok "overview-host 是別台機器的 IP → 退回 127.0.0.1" || ng "overview-host 是別台機器的 IP → 退回 127.0.0.1" "$SV_URL_RE" "$out"
+expect_contains "…印出原因" "內網模式沒有開啟" "$out"
+sv_stop
+
+# 上面的 IP 都不是本機的，綁不到就會退回；這裡讓試綁一定成功，才驗得到 IP 過濾本身
+sv_reset; mkdir -p "$SV/config/taskmaster"
+lan_filter=$(XDG_CONFIG_HOME="$SV/config" PYTHONDONTWRITEBYTECODE=1 "$SV_BIN/python3" - "${SVS%.sh}.py" 2>/dev/null <<'EOF' | tr -d '\r'
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("serve", sys.argv[1])
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+class FakeServer:
+    def __init__(self, *a): pass
+    def server_close(self): pass
+m.Server = FakeServer
+conf = os.path.join(os.environ["XDG_CONFIG_HOME"], "taskmaster", "overview-host")
+for raw in ["192.168.1.5", "\ufeff10.0.0.5\n", "8.8.8.8", "0.0.0.0", "127.0.0.1", "169.254.1.1", "::1"]:
+    with open(conf, "w", encoding="utf-8") as f: f.write(raw)
+    print(m.load_lan_host())
+EOF
+)
+expect_eq "IP 過濾：內網（含 BOM）接受；公開、0.0.0.0、loopback、link-local、IPv6 拒絕" \
+    "192.168.1.5 10.0.0.5 None None None None None" "$(echo $lan_filter)"
+
+sv_reset
+printf '#!/bin/sh\necho "Error processing line 1 of x.pth" >&2\nexec "%s" "$@"\n' "$(sv_pick_py)" > "$SV_BIN/python3"
+out=$(sv_run)
+case "$out" in *內網模式*) r="有" ;; *) r="沒有" ;; esac
+expect_eq "沒有設定檔、直譯器自己印了 stderr → 不提內網模式" "沒有" "$r"
 sv_stop
 
 # --- 沒有 project.json
