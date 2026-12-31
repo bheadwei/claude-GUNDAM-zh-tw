@@ -1,0 +1,33 @@
+# 裝到 repo 的 .github/workflows/。還沒有測試就刪掉最後一步。
+# 語言根目錄不是 repo 根目錄：在 job 加 defaults.run.working-directory。
+# pnpm：setup-node 後跑 corepack enable（package.json 要有 packageManager），
+#   指令換成 pnpm install --frozen-lockfile、pnpm run lint、pnpm exec tsc --noEmit、pnpm test。
+# bun：加 oven-sh/setup-bun@v2（保留 setup-node，lint-starter 用 node 跑），
+#   指令換成 bun install --frozen-lockfile、bun run lint、bun x tsc --noEmit、bun run test。
+name: lint-typescript
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-typescript:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run lint
+        env:
+          LINT_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before || '0000000000000000000000000000000000000000' }}
+      - run: npx tsc --noEmit
+      - run: npm test

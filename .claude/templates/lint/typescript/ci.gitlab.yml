@@ -1,0 +1,27 @@
+# 併到 repo 根目錄的 .gitlab-ci.yml；已經有別的語言時只搬 job，workflow 留一段。
+# 還沒有測試就刪掉 npm test。語言根目錄不是 repo 根目錄：script 第一行加 cd <資料夾>。
+# pnpm：npm ci 前改跑 corepack enable（package.json 要有 packageManager），
+#   指令換成 pnpm install --frozen-lockfile、pnpm run lint、pnpm exec tsc --noEmit、pnpm test。
+# bun：映像檔照用 node，先 npm i -g bun，
+#   指令換成 bun install --frozen-lockfile、bun run lint、bun x tsc --noEmit、bun run test。
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+lint-typescript:
+  image: node:24
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - npm ci
+    - |
+      if [ -n "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" ]; then
+        git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+        export LINT_BASE=FETCH_HEAD
+      else
+        export LINT_BASE="$CI_COMMIT_BEFORE_SHA"
+      fi
+    - npm run lint
+    - npx tsc --noEmit
+    - npm test
