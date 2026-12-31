@@ -283,7 +283,7 @@ rm -f "$PG_WT/.claude/taskmaster-data/.last-verify"
 pg_verified "$PG" PASS yes full
 o=$(pg_run 'gh pr create --head wt-crit')
 expect_decision "那個 worktree 沒有紀錄 → deny，不看目前這份" deny "$o"
-expect_contains "訊息寫出要到哪個目錄跑" "$PG_WT" "$o"
+expect_contains "訊息寫出要到哪個目錄跑" "$(git -C "$PG_WT" rev-parse --show-toplevel)" "$o"
 expect_decision "(cd worktree && …)、那裡沒有紀錄 → deny" deny "$(pg_run "(cd \"$PG_WT\" && gh pr create)")"
 rm -f "$PG_LV"
 expect_silent "cd 到別的 repo → 不管" "$(pg_run "cd $PG_OTHER && gh pr create")"
