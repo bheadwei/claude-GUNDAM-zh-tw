@@ -1,0 +1,25 @@
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+python-lint:
+  image: ghcr.io/astral-sh/uv:python3.12-trixie
+  variables:
+    GIT_DEPTH: "0"
+    UV_LINK_MODE: copy
+  script:
+    # 語言根目錄不是 repo 根目錄時，在最前面加一行 cd backend
+    - |
+      if [ -n "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" ]; then
+        git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+        export LINT_BASE=FETCH_HEAD
+      else
+        export LINT_BASE="$CI_COMMIT_BEFORE_SHA"
+      fi
+    - uv sync
+    - uv run ruff check .
+    - uv run python lint-starter/check.py
+    # 本機跑得過才打開
+    # - uv run mypy .
+    # - uv run pytest

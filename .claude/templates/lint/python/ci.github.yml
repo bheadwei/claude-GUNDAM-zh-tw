@@ -1,0 +1,30 @@
+name: lint-python
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    # 語言根目錄不是 repo 根目錄時打開
+    # defaults:
+    #   run:
+    #     working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync
+      - run: uv run ruff check .
+      - run: uv run python lint-starter/check.py
+        env:
+          LINT_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+      # 本機跑得過才打開
+      # - run: uv run mypy .
+      # - run: uv run pytest
