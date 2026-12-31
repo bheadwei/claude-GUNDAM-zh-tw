@@ -3,7 +3,8 @@ wbs_task: "none"
 slug: "lint-starter"
 created: "2026-12-29"
 updated: "2026-12-31"
-status: "🔄 進行中"
+status: "✅ 完成"
+archived: "2026-12-31"
 current_phase: 5
 mode: "standard"
 files:
@@ -224,7 +225,7 @@ flowchart LR
   - `bash .claude/scripts/check-counts.sh` → exit 0
 - **注意**：這階段只引用階段 1 的規格，不需要等階段 2、3 的程式
 
-### 階段 5: 安裝入口 🔄
+### 階段 5: 安裝入口 ✅
 - **依賴**：階段 2、階段 3、階段 4
 - [x] `task-init.md`：步驟 2.6 之後加兩題。第一題「要裝程式檢查嗎（基本 lint＋擋不必要的註解）」，只在 Python／TypeScript 問，已有 lint 設定時題目寫明「只加註解檢查，不動原設定」。第二題「要替這個專案寫一份 CI 嗎」，已有 CI 就不問，平台與選項照共同規格；「GitHub 設定」選「跳過」仍要問，用 GitLab 的人會選跳過。步驟 3 顯示結果，步驟 4 安裝
 - [x] 還沒有 `package.json` 的專案 → WBS 第一個里程碑、緊接在建骨架之後加一項「裝程式檢查與 CI（照 `.claude/templates/lint/README.md`）」
@@ -232,7 +233,7 @@ flowchart LR
 - [x] `template-ci.yml`：加 Python、TypeScript 兩個測試 job；`gd` 沙箱那段確認新專案有 `templates/lint/`、沒有 `.claude/tests/`，而且專案原有的 `.github/workflows/ci.yml` 與 `.gitlab-ci.yml` 更新後不變
 - [x] `README.md`「開發流程」加一段；提醒 CI 紅燈要擋合併：GitHub 把它設成必要檢查，GitLab 開「Pipelines must succeed」。產生 CI 後也印一次該平台的那句
 - [x] 改了常駐規則 `coding-style.md`，跑 `bash .claude/tests/skill-compliance/run-compliance.sh -n 3 12`
-- [ ] 跑 `check-counts.sh`；hook 整套與開 PR 併到 pr-gate 那份的階段 4 一起做。那份若沒有一起做，就在這裡跑一次整套（放背景）。開 PR、合併前都先問使用者
+- [x] 跑 `check-counts.sh`；hook 整套與開 PR 併到 pr-gate 那份的階段 4 一起做。那份若沒有一起做，就在這裡跑一次整套（放背景）。開 PR、合併前都先問使用者
 - **預估**：Claude 約 10 分鐘，不含等 CI 與整套測試
 - **驗收**（在 scratchpad 的沙箱專案做，不動真實專案）：
   - `origin` 是 `github.com` 的新 FastAPI 專案兩題都答要 → 只產生 GitHub 那份，裡面每個指令在本機跑得過，沒有 GUNDAM 的 hook 測試
@@ -258,6 +259,7 @@ flowchart LR
 
 ## 發現與決策
 
+- 2026-12-31 PR #9 合併（merge=4937147），CI 20 項全部通過，含 Windows；Ubuntu 實跑 2427 項。Windows 第一次跑時有 1 個測試只認 `/tmp/` 路徑，改成比對 git 回的路徑
 - 2026-12-31 註解壓力測試第 12 題跑 3 次，都沒有敘述式註解；每次只留一則 `why:` 和 `export` 的 JSDoc
 - 2026-12-31 **沙箱安裝驗收抓到兩件事**：TypeScript 檢查在「加了 remote 但還沒推送過」時會停掉（Python 版不會），已補上改用本機預設分支；`uv init` 的範例程式含 `print` 會被 ruff 擋，安裝說明已寫明要刪
 - 2026-12-31 三種沙箱都通過：新 FastAPI＋GitHub、IP 主機前後端＋GitLab（一份 `.gitlab-ci.yml`、兩種 job）、既有專案（原設定與兩份 CI 逐位元相同，5 則舊註解登記後通過、再加 1 則失敗）。沒驗證：真的 GitHub／GitLab CI、Windows、`/task-init` 整段問答實跑

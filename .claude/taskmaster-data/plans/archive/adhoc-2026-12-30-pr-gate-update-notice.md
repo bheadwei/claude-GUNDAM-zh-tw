@@ -3,7 +3,8 @@ wbs_task: "none"
 slug: "pr-gate-update-notice"
 created: "2026-12-30"
 updated: "2026-12-31"
-status: "🔄 進行中"
+status: "✅ 完成"
+archived: "2026-12-31"
 current_phase: 4
 mode: "standard"
 files:
@@ -262,11 +263,11 @@ flowchart LR
   - `TEMPLATE_UPDATE_CHECK=off` → 不提醒、不建快取檔
 - **注意**：`session-start.sh` 與它載入的檔要能在 bash 3.2 跑，取時間不能只靠 `printf '%(%s)T'`。Windows 的 `System32\timeout.exe` 是另一個程式，要先確認拿到的是 Git Bash 那支
 
-### 階段 4: 文件、整套測試、PR 🔄
+### 階段 4: 文件、整套測試、PR ✅
 - **依賴**：階段 2, 3
 - [x] `hooks/README.md` 的檔案清單與兩支 hook 的說明；`WORKFLOW.md` 逃生門表加 `PR_GATE`、`TEMPLATE_UPDATE_CHECK`
 - [x] `KNOWN-GAPS.md`：GitHub MCP、`gh api`／`glab api`、網頁開 PR／MR（強制點是 GitLab CI 加「Pipelines must succeed」）、寫在 git 設定裡的 `push.pushOption`、包在引號或 `bash -c` 裡的 `gh pr create`、plan 沒進版控而且模式檔已清掉時認不出 critical、hook 逾時等於放行
-- [ ] 整套測試跑一次（放背景）；開 PR、合併前都先問使用者；案例數以 CI Ubuntu 為準更新
+- [x] 整套測試跑一次（放背景）；開 PR、合併前都先問使用者；案例數以 CI Ubuntu 為準更新
 - **預估**：Claude 約 3 分鐘，不含整套測試與 CI 的時間
 - **驗收**：
   - 用 `gd` 建的新專案有 `lib/pr-gate.sh`、`lib/template-update.sh`，沒有 `hooks/tests/`；`scope_rules` 不用改
@@ -303,6 +304,7 @@ flowchart LR
 
 ## 發現與決策
 
+- 2026-12-31 PR #9 合併（merge=4937147），CI 20 項全部通過，含 Windows；Ubuntu 實跑 2427 項。Windows 第一次跑時有 1 個測試只認 `/tmp/` 路徑，改成比對 git 回的路徑
 - 2026-12-31 整套測試 2306 通過、0 失敗（Linux，8 份同時跑 135 秒）。文件裡的案例數等 PR 的 Ubuntu CI 出來再改；`svg-diagram` 測試在這台要用 Python 3.7 以上跑（系統 `python3` 是 3.6.8）
 
 - 2026-12-31 **`glab` 與 push option 已查官方文件，規格的旗標表正確**：`glab mr create`／`mr new`，`-b/--target-branch`、`-s/--source-branch`、`--draft`（`--wip` 同義，也要認）、`-d` 是描述不是草稿、`-H` 是來源專案、`-h/--help`；`merge_request.create`、`.target`（11.10）、`.draft`（15.0）。push option 的值不能含換行；`glab auth status --hostname <主機>`
