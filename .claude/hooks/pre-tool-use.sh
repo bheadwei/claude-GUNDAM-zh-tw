@@ -18,7 +18,8 @@
 #   7. 刪除範圍（Bash／PowerShell）—— 只刪 hook 狀態檔 → allow，其他 rm → ask（lib/rm-state-gate.sh；
 #      取代 settings.json 的 `ask: Bash(rm:*)`，理由見該檔檔頭）；find -delete 與 Remove-Item
 #      刪專案外 → ask，遞迴刪根目錄／家目錄 → deny（lib/delete-scope.sh）
-#   8. 輕量 log
+#   8. 開 PR／MR 前沒有有效的 /verify 紀錄（Bash／PowerShell）—— critical 擋、standard 提醒（lib/pr-gate.sh）
+#   9. 輕量 log
 #
 # 逃生門（任一成立即完全不攔）：
 #   - .suggest-mode 內容為 off
@@ -33,6 +34,7 @@
 #   GIT_BACKUP_GATE=off  只關 backup tag 閘門
 #   BRANCH_SWITCH_GATE=off  只關分支切換閘門
 #   FULL_SUITE_GATE=off  只關整套測試閘門
+#   PR_GATE=off          只關開 PR／MR 的檢查
 #   RM_STATE_GATE        刪除要不要問：strict（預設）／project（專案內不問）／off，見 guides/WORKFLOW.md
 
 set -u
@@ -228,9 +230,24 @@ if [ "$IS_SHELL" -eq 1 ] && [ -n "$COMMAND" ]; then
         fi
     fi
 
-    # rm 權限排在 git 閘門與整套測試閘門之後：同一條指令裡的這些問題該先被 deny 講清楚，
+    # 開 PR／MR 的檢查：先用內建比對篩，跟 PR、push 無關的指令不載入
+    _pr_gate=0
+    case "$COMMAND" in
+        *git*push*) _pr_gate=1 ;;
+        *gh*pr*|*glab*mr*) case "$COMMAND" in *create*|*new*) _pr_gate=1 ;; esac ;;
+    esac
+    if [ "$_pr_gate" = 1 ] && [ "${PR_GATE:-on}" != off ]; then
+        source "$HOOK_HOME/lib/pr-gate.sh" 2>/dev/null || true
+        if declare -F pr_gate >/dev/null 2>&1; then pr_gate "$TOOL_NAME" "$COMMAND" "$CWD" "$WORK_ROOT" "$MAIN_ROOT"
+        else log "pr gate: lib/pr-gate.sh 載入失敗，放行"; fi
+    fi
+
+    # rm 權限排在 git 閘門、整套測試閘門與 PR 檢查之後：同一條指令裡的這些問題該先被 deny 講清楚，
     # 輪不到這裡回 allow／ask
     rm_gate
+
+    # 一次只能輸出一個 JSON：rm_gate 有決定時已經 exit，走到這裡才印提醒
+    if declare -F pr_gate_notice >/dev/null 2>&1; then pr_gate_notice; fi
 fi
 
 # 非 Write/Edit → 到此為止

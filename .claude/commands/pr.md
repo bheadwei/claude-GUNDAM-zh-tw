@@ -6,6 +6,8 @@ description: 建立 Pull Request。分析完整 commit 歷史與 diff、可選�
 
 **PR 流程以本檔為唯一來源。** commit message 格式見 `.claude/rules/coding-style.md`
 （那條常駐，因為 commit 是高頻動作，不能靠 skill 喚起）。
+GitLab 的 MR 走同一套流程。不經過本指令、直接跑建立指令（`gh pr create`、`glab mr create`、
+`git push -o merge_request.create`）時，由 `.claude/hooks/lib/pr-gate.sh` 檢查有沒有通過 `/verify`。
 
 ## 前置檢查（自動，失敗就停）
 
@@ -14,9 +16,29 @@ description: 建立 Pull Request。分析完整 commit 歷史與 diff、可選�
 | 不在預設分支（main/master） | 提示先開分支：`git checkout -b <type>/<slug>`，停止 |
 | 有 commit 領先 base | 沒有變更 → 提示無事可做，停止 |
 | 工作目錄乾淨 | 有未提交變更 → 問「先 commit / 暫存 / 取消」 |
-| `gh` 可用（`gh auth status`） | 不可用 → 改為只 push 並給出手動開 PR 的網址 |
 | 有 remote | 無 remote → 提示先設定，停止 |
+| 決定用哪個工具（下方「選工具」） | 不會失敗：沒有可用的 CLI 就走 `TOOL=push` |
 | 不在 linked worktree 裡（`git rev-parse --git-dir` 不含 `/worktrees/`） | 在 worktree 裡 → 建議先合回主 checkout 再跑 `/pr`：worktree 裡的 `pre-pr` 不跑整套（`commands/verify.md` 步驟 4）。使用者堅持從 worktree 開 → 照做，但 PR 的測試計畫要寫明「這次沒跑整套」 |
+
+### 選工具
+
+```bash
+# pr:tool
+HOST=$(git remote get-url origin | sed -E 's#^[A-Za-z+]+://##; s#^[^/]*@##; s#[:/].*$##')
+if [ "$HOST" = github.com ]; then
+  if gh auth status --hostname github.com >/dev/null 2>&1; then TOOL=gh; else TOOL=push; fi
+elif command -v glab >/dev/null 2>&1 && glab auth status --hostname "$HOST" >/dev/null 2>&1; then TOOL=glab
+else TOOL=push; fi
+echo "TOOL=$TOOL HOST=$HOST"
+```
+
+| `TOOL` | 步驟 4 怎麼做 |
+|---|---|
+| `gh` | `gh pr create` |
+| `glab` | `glab mr create` |
+| `push` | 一般的 `git push`，把遠端回傳的開 PR／MR 連結給使用者，並印出確認過的標題與內容讓他貼上 |
+
+remote 網址可能帶憑證：不要把 `git remote -v` 的輸出貼進回覆或 PR 內容，也不要用會印出 token 的參數（`--show-token`）。
 
 ## 步驟 1：分析完整變更（**不是只看最新 commit**）
 
@@ -70,7 +92,9 @@ fi
   code-quality-specialist 的審查範圍見下方 2c
 - **跳過，直接開** — 適合文件變更或已經驗過
 
-**critical 時把關鏈不可跳過**——直接執行，不問。判定 critical 的條件（任一成立）：
+**critical 時把關鏈不可跳過**——直接執行，不問。2a 是 `REUSE: no` → **先跑 `/verify pre-pr`，PASS 後再走把關鏈**：
+把關鏈不寫 `.last-verify`，少了這份紀錄，步驟 4 的建立指令會被 `lib/pr-gate.sh` 擋下。
+把關鏈之後又改了程式碼並 commit → 紀錄失效，再跑一次 `/verify pre-pr`。判定 critical 的條件（任一成立）：
 
 - 本分支涵蓋的任一 plan frontmatter 為 `mode: critical`——**含 `plans/archive/`**
   （`/verify` 完成時會把 plan 歸檔、清掉模式檔，所以到 `/pr` 時通常只剩歸檔的那份）。
@@ -157,22 +181,51 @@ done
 使用者在 `/verify` 確認過的寫「使用者確認：<結果>」；沒有實際跑過、也重跑不了的寫「未驗證：<原因>」，不要照驗收句編結果。
 
 畫面類的圖不進版控，PR 內文只寫文字，也不貼本機圖檔路徑。要附圖由使用者自己拖進 PR，提醒他附之前先看圖裡
-有沒有個資、憑證、內部網址。公開 repo（`gh repo view --json visibility`；查不到當公開）不附圖。
+有沒有個資、憑證、內部網址。公開 repo（`TOOL=gh` 用 `gh repo view --json visibility` 查；其他工具或查不到都當公開）不附圖。
 
 ## 步驟 4：推送並建立
+
+依「選工具」印出的 `TOOL` 挑一段。
+
+`TOOL=gh`：
 
 ```bash
 git push -u origin "$(git branch --show-current)"     # 新分支必須 -u
 gh pr create --base "$BASE" --title "<標題>" --body "<內容>"
 ```
 
-草稿 PR 加 `--draft`。指定審查者加 `--reviewer <user>`。
+`TOOL=glab`：
+
+```bash
+git push -u origin "$(git branch --show-current)"
+glab mr create --target-branch "$BASE" --title "<標題>" --description "<內容>" --yes
+```
+
+草稿加 `--draft`，指定審查者加 `--reviewer <user>`（兩個工具相同）。
+
+`TOOL=push`：
+
+```bash
+# pr:push
+BRANCH=$(git branch --show-current)
+if OUT=$(git push -u origin "$BRANCH" 2>&1); then
+  LINK=$(printf '%s\n' "$OUT" | grep '^remote:' | grep -oE 'https?://[^[:space:]]+' | head -n 1)
+  WEB=$(git remote get-url origin | sed -E 's#^(https?://)([^/]*@)?#\1#; s#^ssh://([^/]*@)?([^:/]+)(:[0-9]+)?/#https://\2/#; s#^[^/:]*@([^:/]+):#https://\1/#; s#\.git$##')
+  if [ -n "$LINK" ]; then echo "開 PR／MR：$LINK"; else echo "遠端沒有回傳連結。專案與分支：$WEB $BRANCH"; fi
+else
+  printf '%s\n' "$OUT"
+fi
+```
+
+接著把確認過的標題與內容各印成一個程式碼區塊，請使用者貼到那個頁面。推送失敗 → 回報錯誤，停止。
+不要改用 `git push -o merge_request.create` 直接建立：push option 的值不能換行，多段內容放不進去。
 
 ## 步驟 5：回報
 
-給出 PR 網址，並提示：
+給出 PR／MR 網址（`TOOL=push` 給上一步印的連結，寫明要由使用者按下建立），並提示：
 
-- 有 CI 的話用 `gh pr checks --watch` 追蹤
+- 有 CI 的話怎麼追蹤：`TOOL=gh` 用 `gh pr checks --watch`；`TOOL=glab` 用 `glab ci status --live`；
+  `TOOL=push` 到專案網頁的 pipeline 頁面看
 - `/deploy` 走部署（合併後）
 
 ## 使用方式

@@ -252,6 +252,8 @@ PreToolUse 閘門攔截（.current-task-mode 不存在）
 | `PITFALL_GATE=off` | 只關坑閘門，保留任務模式閘門 |
 | `DOC_SYNC_GATE=off` | 只關文件影響偵測與 `/verify` 的文件關卡 |
 | `REPORT_AUDIT=off` | 只關 agent 報告稽核 |
+| `PR_GATE=off` | 關掉「critical 沒通過 `/verify` 就擋開 PR／MR」與推送提醒 |
+| `TEMPLATE_UPDATE_CHECK=off` | 關掉「模板有新版」的提醒與背景檢查（每天最多一次，只連 GitHub 讀版本） |
 | `RM_STATE_GATE=project`／`off` | 放寬或關掉刪除確認，見下方「刪除要不要問」 |
 | `ATTENTION_NOTIFY=off` | 關掉「需要你時的通知」（放使用者層 `~/.claude/settings.json` 的 `env`，見下方小節） |
 
@@ -593,5 +595,5 @@ bash .claude/scripts/check-counts.sh --tests 2177         # 文件計數一致�
 CI（`.github/workflows/template-ci.yml`）會在 push 與 PR 時自動跑整套與計數檢查，
 加上 Windows/Git Bash 的回歸測試、shell 與 PowerShell 語法、`gd` 三平台測試與沙箱實跑。
 
-整套 2200 個案例，全綠才算沒破壞閘門；什麼時候跑整套、什麼時候依改動挑，唯一來源是
+整套 2427 個案例，全綠才算沒破壞閘門；什麼時候跑整套、什麼時候依改動挑，唯一來源是
 `commands/verify.md` 步驟 4。詳見 `.claude/hooks/tests/README.md`。

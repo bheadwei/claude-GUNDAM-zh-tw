@@ -1,0 +1,25 @@
+extend-exclude = [".claude", "lint-starter"]
+
+[lint]
+select = ["E", "F", "B", "I", "UP", "BLE001", "S110", "T201", "ANN401", "PGH003", "PGH004"]
+ignore = ["E501"]
+
+[lint.per-file-ignores]
+"**/scripts/**" = ["T201"]
+"**/bin/**" = ["T201"]
+"**/cli/**" = ["T201"]
+"**/cli.py" = ["T201"]
+"**/__main__.py" = ["T201"]
+
+[lint.flake8-bugbear]
+extend-immutable-calls = [
+    "fastapi.Body",
+    "fastapi.Cookie",
+    "fastapi.Depends",
+    "fastapi.File",
+    "fastapi.Form",
+    "fastapi.Header",
+    "fastapi.Path",
+    "fastapi.Query",
+    "fastapi.Security",
+]

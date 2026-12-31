@@ -77,7 +77,7 @@ _changed_rule() {
         *.md|docs/*|workshop/*|.claude/templates/*|.claude/ui/*|.claude/skills/*|.claude/output-styles/*) echo NONE ;;
         tools/vscode-claude-attention/*)                     echo "=attention-notify" ;;
         .claude/context/*|.claude/coordination/*|.claude/qa-history/*|.claude/taskmaster-data/*|.claude/logs/*) echo NONE ;;
-        .claude/scripts/*|scripts/*|.claude/tests/skill-compliance/*|.github/*|.claude/statusline*.sh) echo NONE ;;
+        .claude/scripts/*|scripts/*|.claude/tests/*|.github/*|.claude/statusline*.sh) echo NONE ;;
         .gitignore|.worktreeinclude|LICENSE)                 echo NONE ;;
         # 對應不到的：保守跑整套
         *) echo ALL ;;
@@ -1486,14 +1486,14 @@ done
 # 換成一定過期的來源資料：真實的 _sources.json 哪天全部剛同步過，下面的反向測試就會變成空跑
 printf '{"sources":[{"id":"voltagent","repo":"VoltAgent/awesome-design-md","last_synced":null}]}\n' \
     > "$NEWPROJ/app/.claude/ui/_sources.json" 2>/dev/null
-np_ctx=$(printf '{}' | env CLAUDE_PROJECT_DIR="$NEWPROJ/app" bash "$NEWPROJ/app/.claude/hooks/session-start.sh" 2>/dev/null \
+np_ctx=$(printf '{}' | env CLAUDE_PROJECT_DIR="$NEWPROJ/app" TEMPLATE_UPDATE_CHECK=off bash "$NEWPROJ/app/.claude/hooks/session-start.sh" 2>/dev/null \
     | jq -r '.hookSpecificOutput.additionalContext // ""' 2>/dev/null)
 expect_contains     "新專案的 session-start 正常注入"          "using-taskmaster"   "$np_ctx"
 expect_not_contains "新專案不出現同步提醒"                     "sync-ui-sources.sh" "$np_ctx"
 expect_not_contains "新專案不出現設計走向提醒"                 "設計走向"           "$np_ctx"
 expect_contains     "新專案（還沒 project.json）出現 /task-init 提示" "/task-init"   "$np_ctx"
 mkdir -p "$NEWPROJ/app/scripts" && : > "$NEWPROJ/app/scripts/sync-ui-sources.sh"
-np_ctx=$(printf '{}' | env CLAUDE_PROJECT_DIR="$NEWPROJ/app" bash "$NEWPROJ/app/.claude/hooks/session-start.sh" 2>/dev/null \
+np_ctx=$(printf '{}' | env CLAUDE_PROJECT_DIR="$NEWPROJ/app" TEMPLATE_UPDATE_CHECK=off bash "$NEWPROJ/app/.claude/hooks/session-start.sh" 2>/dev/null \
     | jq -r '.hookSpecificOutput.additionalContext // ""' 2>/dev/null)
 expect_contains "對照組：同一個新專案補上那支腳本 → 提醒出現（證明上面不是空跑）" "sync-ui-sources.sh" "$np_ctx"
 expect_not_contains "對照組：補上那支腳本就判成模板 repo → /task-init 提示消失" "/task-init" "$np_ctx"
@@ -1700,7 +1700,7 @@ RT="$HOOK_DIR/tests/run-tests.sh"
 sel() { printf '%s\n' "$1" | bash "$RT" --changed - --dry-run 2>&1; }
 
 expect_contains "只改文件／範本 → 不跑 hook 測試" "不跑" \
-    "$(sel $'README.md\ndocs/a.md\n.claude/commands/verify.md\n.claude/templates/wbs.template.md\n.claude/ui/x/DESIGN.md')"
+    "$(sel $'README.md\ndocs/a.md\n.claude/commands/verify.md\n.claude/templates/wbs.template.md\n.claude/ui/x/DESIGN.md\n.claude/tests/lint-starter/ts/run.sh')"
 SEL_PW=$(sel ".claude/hooks/post-""write.sh")
 expect_contains "改一支 hook → 部分執行"               "部分執行"                    "$SEL_PW"
 expect_contains "改一支 hook → 挑到標題是它的節"       "post-""write.sh — 文件影響偵測" "$SEL_PW"
@@ -7559,6 +7559,16 @@ if [ -n "$EL_CHROME" ] && [ -x "$EL_CHROME" ]; then
 else
     printf '  \033[90mℹ\033[0m 沒有 chrome，略過地圖排版的畫面測試（不計入通過數）\n'
 fi
+
+# =========================================================================
+section "pre-tool-use.sh — PR 閘門（lib/pr-gate.sh）"
+# =========================================================================
+. "$HOOK_DIR/tests/cases/pr-gate.sh"
+
+# =========================================================================
+section "session-start.sh — 模板新版提醒（lib/template-update.sh）"
+# =========================================================================
+. "$HOOK_DIR/tests/cases/template-update.sh"
 
 # =========================================================================
 section "全體 hooks — 語法與健壯性"

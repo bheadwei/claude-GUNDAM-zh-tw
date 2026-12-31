@@ -190,6 +190,11 @@ fi
 _IS_TEMPLATE_REPO=0
 [ -f "$PROJECT_ROOT/scripts/sync-ui-sources.sh" ] && _IS_TEMPLATE_REPO=1
 
+# 模板新版提醒：要早於下面「尚未初始化」那個 finish
+if [ "$_IS_TEMPLATE_REPO" -eq 0 ] && source "$SCRIPT_DIR/lib/template-update.sh" 2>/dev/null; then
+    template_update_notice "$PROJECT_ROOT"
+fi
+
 # ============================================================================
 # 待收割的擴充維護工作
 #

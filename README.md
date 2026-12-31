@@ -117,7 +117,7 @@ claude-GUNDAM-zh-tw/
     ├── agents/       (14 個)         # 專業 Agent 定義
     ├── commands/     (29 個)         # Slash Commands
     ├── skills/       (31 個)         # 按需載入（不佔常駐 context）
-    ├── hooks/                        # Hook 腳本 + lib/ + 2200 案例回歸測試
+    ├── hooks/                        # Hook 腳本 + lib/ + 2427 案例回歸測試
     ├── scripts/                      # context-gc.sh（報告輪替）、check-counts.sh（文件計數一致性）、overview.sh（專案圖解）
     ├── ui/           (104 種風格)     # 設計系統 DESIGN.md（/ui-style 選用）
     │
@@ -167,6 +167,11 @@ claude-GUNDAM-zh-tw/
 **任務分級（quick / standard / critical）由 hook 強制**，不靠自律：`pre-tool-use.sh`
 在你要寫程式碼檔時檢查 `.current-task-mode`，未判級直接擋下。逃生門為
 `/suggest-mode off` 或環境變數 `TASKMODE_GATE=off`。規範見 `.claude/rules/task-mode.md`。
+
+**程式檢查與 CI**（Python、TypeScript）：`/task-init` 會問要不要裝基本 lint、擋不必要註解的檢查，以及一份 GitHub 或
+GitLab 的 CI；既有專案跑 `/check-quality` 安裝，不動原本的 lint 設定與 CI。本機、`/verify`、CI 跑同一組指令，有錯就不算通過。
+CI 紅燈要能擋合併還需要到網頁設定：GitHub 把檢查設成必要，GitLab 開「Pipelines must succeed」。
+做法與註解放行清單見 `.claude/templates/lint/README.md`。
 
 **Plan 持久化**：`/plan` 寫入 `taskmaster-data/plans/`、`/tdd` 按階段接續、
 `/verify` PASS 後標 WBS ✅ 並歸檔至 `plans/archive/`。WBS（What）與 Plan（How）

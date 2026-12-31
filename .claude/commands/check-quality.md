@@ -38,6 +38,19 @@ description: 對整個專案做品質評估與 agent 路由推薦（不直接執
 
 （依評估結果決定推薦順序，問題可設 `multiSelect: true` 允許同時選多個 Agent）
 
+## 還沒裝程式檢查時
+
+有 `pyproject.toml` 或 `package.json`（TypeScript），而該資料夾沒有 `lint-starter/` → 上面那題問完後，再用
+`AskUserQuestion` 問一題要不要裝。步驟與判斷的唯一來源是 `.claude/templates/lint/README.md`「安裝」，先讀它。
+
+1. **問之前先列出**：會新增哪些檔、會裝哪些套件、已有的 lint 設定與 CI 不會動。選項：安裝 ／ 不要
+2. 安裝後登記舊註解，回報有幾個、集中在哪幾個資料夾，並提示可用 `/refactor-clean` 分批清
+3. **已有 CI 不改**，印出該平台要加的那幾行：檢查指令、抓完整歷史、`LINT_BASE`（照範本 `ci.*.yml`）。
+   沒有 CI → 再問一題要不要寫，選項同 `/task-init` 步驟 2.6b 第 2 題
+4. 裝完把每條指令跑一次；寫了 CI 就印出「紅燈要擋合併」的設定方式
+
+不要 → 不新增任何檔案，下次照問。
+
 ## 問答記錄
 
 遵守 `.claude/rules/interactive-qa.md`：

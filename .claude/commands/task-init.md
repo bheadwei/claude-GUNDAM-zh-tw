@@ -113,6 +113,21 @@ description: 專案初始化，建立 WBS 任務清單、分析複雜度、選�
    
    **稍後設定：** 不建立 `package-manager.json`，第一次需要跑 Node 指令時會由 `node-package-manager` skill 自動觸發 `/pm-choose`
 
+### 步驟 2.6b: 程式檢查與 CI（條件式）
+
+**觸發條件：** 主要語言是 Python 或 TypeScript，或前後端含其中之一；否則跳過。
+裝什麼、怎麼裝的唯一來源是 `.claude/templates/lint/README.md`，問之前先讀它的「安裝」。
+
+用 `AskUserQuestion` 依序問（**這兩題跟步驟 1 的「GitHub 設定」無關，選「跳過」也要問**）：
+
+1. **要裝程式檢查嗎？**（基本 lint＋擋不必要的註解）— 選項：安裝 (Recommended) ／ 不要。
+   已有 lint 設定 → 題目寫明「只加註解檢查，不動原設定」
+2. **要替這個專案寫一份 CI 嗎？**（每次推送自動跑同一組檢查）— 選項：GitHub ／ GitLab ／ 不要。
+   依 README「專案的 CI」判斷平台，判得出來的放第一個標 Recommended。
+   已有 CI、或第 1 題選「不要」→ 不問
+
+兩題都「不要」→ 不新增任何檔案。
+
 ### 步驟 2.7: 需求收斂與回述（**不可略過**）
 
 步驟 2 收集了需求，但**收集不等於理解對了**。這一步的存在理由很具體：
@@ -174,6 +189,7 @@ description: 專案初始化，建立 WBS 任務清單、分析複雜度、選�
 複雜度：[依分析結果]
 UI 風格：[primary 或 未設定（使用 fallback）]
 Package Manager：[bun/pnpm/npm 或 未設定（首次 Node 指令時詢問）]
+程式檢查：[基本 lint＋註解檢查／只加註解檢查／不裝]，CI：[GitHub／GitLab／不寫／已有，不動]
 文件產出：[demo：docs/00_brief.md ／ mvp、full：再加 docs/prd.md、docs/architecture.md]
 需求 brief：docs/00_brief.md（步驟 2.7 已確認）
 
@@ -199,7 +215,12 @@ Package Manager：[bun/pnpm/npm 或 未設定（首次 Node 指令時詢問）]
    - 產出 `requirements.txt`：`uv pip compile pyproject.toml -o requirements.txt`
    - **禁止使用 pip / poetry**
 6. 初始化 Git + GitHub（如選擇）
-7. 配置 Agent 協調策略
+7. **安裝程式檢查與 CI**（步驟 2.6b 有選才做）— 照 `.claude/templates/lint/README.md`「安裝」。
+   - 某個語言根目錄還沒有 `pyproject.toml`／`package.json` → 那個語言先不裝，步驟 5 寫 WBS 時在第一個里程碑、
+     緊接建骨架的任務之後加一項「裝程式檢查與 CI（照 `.claude/templates/lint/README.md`）」
+   - 裝完在本機把每條指令跑一次，都通過才算裝好；寫進 CI 的只能是跑得過的指令
+   - 有寫 CI → 印出該平台「紅燈要擋合併」的設定方式（README「專案的 CI」），那要使用者自己到網頁開
+8. 配置 Agent 協調策略
 
 ### 步驟 5: 持久化 WBS（關鍵步驟）
 
