@@ -231,7 +231,7 @@ flowchart LR
 - [x] `check-quality.md`：既有專案的入口，沒裝過才問一題。先列出會新增的檔與套件，確認後登記舊註解，印出有幾個、集中在哪些資料夾，並提示可用 `/refactor-clean` 分批清。已有 CI 的專案不改 CI，只印出該平台要加的那幾行（檢查指令、完整歷史、`LINT_BASE`）
 - [x] `template-ci.yml`：加 Python、TypeScript 兩個測試 job；`gd` 沙箱那段確認新專案有 `templates/lint/`、沒有 `.claude/tests/`，而且專案原有的 `.github/workflows/ci.yml` 與 `.gitlab-ci.yml` 更新後不變
 - [x] `README.md`「開發流程」加一段；提醒 CI 紅燈要擋合併：GitHub 把它設成必要檢查，GitLab 開「Pipelines must succeed」。產生 CI 後也印一次該平台的那句
-- [ ] 改了常駐規則 `coding-style.md`，跑 `bash .claude/tests/skill-compliance/run-compliance.sh -n 3 12`
+- [x] 改了常駐規則 `coding-style.md`，跑 `bash .claude/tests/skill-compliance/run-compliance.sh -n 3 12`
 - [ ] 跑 `check-counts.sh`；hook 整套與開 PR 併到 pr-gate 那份的階段 4 一起做。那份若沒有一起做，就在這裡跑一次整套（放背景）。開 PR、合併前都先問使用者
 - **預估**：Claude 約 10 分鐘，不含等 CI 與整套測試
 - **驗收**（在 scratchpad 的沙箱專案做，不動真實專案）：
@@ -258,6 +258,7 @@ flowchart LR
 
 ## 發現與決策
 
+- 2026-12-31 註解壓力測試第 12 題跑 3 次，都沒有敘述式註解；每次只留一則 `why:` 和 `export` 的 JSDoc
 - 2026-12-31 **沙箱安裝驗收抓到兩件事**：TypeScript 檢查在「加了 remote 但還沒推送過」時會停掉（Python 版不會），已補上改用本機預設分支；`uv init` 的範例程式含 `print` 會被 ruff 擋，安裝說明已寫明要刪
 - 2026-12-31 三種沙箱都通過：新 FastAPI＋GitHub、IP 主機前後端＋GitLab（一份 `.gitlab-ci.yml`、兩種 job）、既有專案（原設定與兩份 CI 逐位元相同，5 則舊註解登記後通過、再加 1 則失敗）。沒驗證：真的 GitHub／GitLab CI、Windows、`/task-init` 整段問答實跑
 
