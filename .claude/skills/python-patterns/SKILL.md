@@ -667,9 +667,7 @@ dev = [
 line-length = 88
 target-version = ['py39']
 
-[tool.ruff]
-line-length = 88
-select = ["E", "F", "I", "N", "W"]
+# ruff 的規則不寫在這裡：用 `.claude/templates/lint/python/ruff.toml`（裝法見 `.claude/templates/lint/README.md`）
 
 [tool.mypy]
 python_version = "3.9"
