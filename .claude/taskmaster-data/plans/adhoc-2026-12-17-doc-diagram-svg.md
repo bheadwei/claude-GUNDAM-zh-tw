@@ -157,7 +157,7 @@ flowchart LR
 - **注意**：14 號題要在互動 session、有架構文件的專案裡跑（`skill-compliance/README.md` 的限制 1、2：`-p` 寫不了檔也跑不了腳本，模板 repo 裡沒有架構文件）。
   本階段不驗 lint，才不用等階段 2；兩階段都合併後再跑一次 14 號題，順便看模型有沒有跑 lint（決定要不要升級成 hook，見「發現與決策」）
 
-### 階段 4: 圖跟 mermaid 的漂移提醒（可獨立取捨）⏳
+### 階段 4: 圖跟 mermaid 的漂移提醒（可獨立取捨）✅
 - **依賴**：階段 2
 - [x] `svg_diagram.py` 加 `stamp <md> <svg>`：在 md 找指向該 SVG 的圖片連結，取它之後、下一個標題之前的第一個 mermaid 區塊，正規化（去 CR、每行去頭尾空白、刪空行與 `%%` 開頭的行）後取 sha256 前 16 位，寫成 `<svg>` 開標籤後的一行註解 `<!-- mermaid-sha256: <hash> -->`（已有就取代）
 - [x] `svg_diagram.py` 加 `drift [<md 或目錄>…]`（預設 `docs/`）：對每個「圖片連結後接 mermaid」的配對比對 hash — 驗證：`bash .claude/tests/svg-diagram/run.sh`

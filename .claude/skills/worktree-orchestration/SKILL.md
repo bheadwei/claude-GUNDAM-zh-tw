@@ -64,6 +64,7 @@ description: Use when deciding whether two tasks or agents can run at the same t
 | `taskmaster-data/.pitfall-seen` | `coordination/handoffs/` — agent 交接 |
 | `taskmaster-data/.report-expectations.jsonl` | `taskmaster-data/.suggest-mode` — 專案級設定 |
 | `taskmaster-data/.last-verify` — 驗的是**這個 checkout** 的 HEAD | `logs/`＋`timelog.jsonl` — 集中一處才查得到；`logs/live-events.jsonl`（`agent-events.sh` 寫，各線事件集中一處，現況分頁才看得到全部） |
+| `taskmaster-data/.pr-gate-warned` — 哪個 commit 推送時提醒過；驗證狀態是各 checkout 自己的 | `taskmaster-data/.template-update` — 模板新版的檢查結果；模板版本屬於整個專案，每個 worktree 各查一次沒有意義 |
 | | `taskmaster-data/.merge-round-open` — 本輪有合併還沒被整套涵蓋；合併只在主 checkout 做（寫入與清除見 `commands/verify.md`） |
 | | `taskmaster-data/.attention-turn-<session_id>` — `attention-notify.sh` 的回合起點；hook 的 `cwd` 會在回合中途跟著 `cd`／`EnterWorktree` 移動，用 `WORK_CLAUDE` 會讓 UserPromptSubmit 與 Stop 讀寫到不同 root。平行 session 靠檔名裡的 `session_id` 隔開 |
 | | `taskmaster-data/.attention-perm-<session_id>` — `attention-notify.sh` 的「最近一次等待是權限確認還是問問題」標記（PermissionRequest 寫、Notification 讀）；跟回合起點同一套理由：它是 session 的旗標、`cwd` 會移動 |

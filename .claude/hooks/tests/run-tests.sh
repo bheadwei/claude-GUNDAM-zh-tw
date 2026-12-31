@@ -1486,14 +1486,14 @@ done
 # 換成一定過期的來源資料：真實的 _sources.json 哪天全部剛同步過，下面的反向測試就會變成空跑
 printf '{"sources":[{"id":"voltagent","repo":"VoltAgent/awesome-design-md","last_synced":null}]}\n' \
     > "$NEWPROJ/app/.claude/ui/_sources.json" 2>/dev/null
-np_ctx=$(printf '{}' | env CLAUDE_PROJECT_DIR="$NEWPROJ/app" bash "$NEWPROJ/app/.claude/hooks/session-start.sh" 2>/dev/null \
+np_ctx=$(printf '{}' | env CLAUDE_PROJECT_DIR="$NEWPROJ/app" TEMPLATE_UPDATE_CHECK=off bash "$NEWPROJ/app/.claude/hooks/session-start.sh" 2>/dev/null \
     | jq -r '.hookSpecificOutput.additionalContext // ""' 2>/dev/null)
 expect_contains     "新專案的 session-start 正常注入"          "using-taskmaster"   "$np_ctx"
 expect_not_contains "新專案不出現同步提醒"                     "sync-ui-sources.sh" "$np_ctx"
 expect_not_contains "新專案不出現設計走向提醒"                 "設計走向"           "$np_ctx"
 expect_contains     "新專案（還沒 project.json）出現 /task-init 提示" "/task-init"   "$np_ctx"
 mkdir -p "$NEWPROJ/app/scripts" && : > "$NEWPROJ/app/scripts/sync-ui-sources.sh"
-np_ctx=$(printf '{}' | env CLAUDE_PROJECT_DIR="$NEWPROJ/app" bash "$NEWPROJ/app/.claude/hooks/session-start.sh" 2>/dev/null \
+np_ctx=$(printf '{}' | env CLAUDE_PROJECT_DIR="$NEWPROJ/app" TEMPLATE_UPDATE_CHECK=off bash "$NEWPROJ/app/.claude/hooks/session-start.sh" 2>/dev/null \
     | jq -r '.hookSpecificOutput.additionalContext // ""' 2>/dev/null)
 expect_contains "對照組：同一個新專案補上那支腳本 → 提醒出現（證明上面不是空跑）" "sync-ui-sources.sh" "$np_ctx"
 expect_not_contains "對照組：補上那支腳本就判成模板 repo → /task-init 提示消失" "/task-init" "$np_ctx"
@@ -7559,6 +7559,16 @@ if [ -n "$EL_CHROME" ] && [ -x "$EL_CHROME" ]; then
 else
     printf '  \033[90mℹ\033[0m 沒有 chrome，略過地圖排版的畫面測試（不計入通過數）\n'
 fi
+
+# =========================================================================
+section "pre-tool-use.sh — PR 閘門（lib/pr-gate.sh）"
+# =========================================================================
+. "$HOOK_DIR/tests/cases/pr-gate.sh"
+
+# =========================================================================
+section "session-start.sh — 模板新版提醒（lib/template-update.sh）"
+# =========================================================================
+. "$HOOK_DIR/tests/cases/template-update.sh"
 
 # =========================================================================
 section "全體 hooks — 語法與健壯性"

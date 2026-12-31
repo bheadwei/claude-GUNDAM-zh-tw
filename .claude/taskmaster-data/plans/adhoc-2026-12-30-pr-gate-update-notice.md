@@ -2,9 +2,9 @@
 wbs_task: "none"
 slug: "pr-gate-update-notice"
 created: "2026-12-30"
-updated: "2026-12-30"
-status: "⏳ 未開始"
-current_phase: 1
+updated: "2026-12-31"
+status: "🔄 進行中"
+current_phase: 2
 mode: "standard"
 files:
   - ".claude/hooks/lib/pr-gate.sh"
@@ -196,12 +196,12 @@ flowchart LR
 | p6 | 開對話時提醒 | 3 | `.claude/hooks/session-start.sh` | 落後 2 個 commit → 下次開對話提醒一次，再開一次不提醒 |
 | p7 | 說明、已知缺口、案例數 | 4 | `.claude/hooks/README.md`, `.claude/guides/WORKFLOW.md`, `.claude/context/decisions/KNOWN-GAPS.md`, `.claude/hooks/tests/README.md`, `README.md` | `check-counts.sh --tests <CI Ubuntu 的數字>` → exit 0 |
 
-### 階段 1: 共用檔先改好，讓兩條線不互撞 ⏳
+### 階段 1: 共用檔先改好，讓兩條線不互撞 ✅
 - **依賴**：無
-- [ ] `run-tests.sh` 在「全體 hooks」那節之前加兩節，內容只有一行載入：「pre-tool-use.sh — PR 閘門（lib/pr-gate.sh）」載入 `cases/pr-gate.sh`、「session-start.sh — 模板新版提醒（lib/template-update.sh）」載入 `cases/template-update.sh` — 驗證：`bash .claude/hooks/tests/run-tests.sh --list`
-- [ ] 建兩個案例檔，先放一條會通過的案例
-- [ ] 「初始化狀態只看 project.json」那節用 `gd` 建的新專案有 lock，兩處執行 `session-start.sh` 都加 `TEMPLATE_UPDATE_CHECK=off`，測試才不會連外網
-- [ ] `.gitignore` 加 `.claude/taskmaster-data/.template-update*`、`.claude/taskmaster-data/.pr-gate-warned`；`worktree-orchestration` 狀態表加兩列：前者留主 checkout，後者跟著 worktree
+- [x] `run-tests.sh` 在「全體 hooks」那節之前加兩節，內容只有一行載入：「pre-tool-use.sh — PR 閘門（lib/pr-gate.sh）」載入 `cases/pr-gate.sh`、「session-start.sh — 模板新版提醒（lib/template-update.sh）」載入 `cases/template-update.sh` — 驗證：`bash .claude/hooks/tests/run-tests.sh --list`
+- [x] 建兩個案例檔，先放一條會通過的案例
+- [x] 「初始化狀態只看 project.json」那節用 `gd` 建的新專案有 lock，兩處執行 `session-start.sh` 都加 `TEMPLATE_UPDATE_CHECK=off`，測試才不會連外網
+- [x] `.gitignore` 加 `.claude/taskmaster-data/.template-update*`、`.claude/taskmaster-data/.pr-gate-warned`；`worktree-orchestration` 狀態表加兩列：前者留主 checkout，後者跟著 worktree
 - **預估**：Claude 約 2 分鐘
 - **驗收**：
   - 把 `.claude/hooks/tests/cases/pr-gate.sh` 餵給 `--changed - --dry-run` → 挑到 PR 閘門那節，不是整套
